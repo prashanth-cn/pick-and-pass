@@ -103,7 +103,7 @@ The effort list is: `low`, `medium`, `high`, `xhigh`, `max`.
 - When you press Send, your prompt, the screenshot and the picked page data go to the target you chose. That program then handles them under its own terms.
 - Files stay in one private folder (folders 0700, files 0600; not applied on Windows). The bridge deletes a pick after 7 days by default. You can set 1 to 30 days in the options.
 - A pick holds at most 5 attached files and 20 MB of attachments in total.
-- History stays in this browser profile (IndexedDB): prompts, targets, the page address, thumbnails, screenshots and the picked page data. It keeps 30 days by default (1 to 365), at most 500 sends and 200 MB. Turn it off or clear it in the options and the history page.
+- History stays in this browser profile (IndexedDB): prompts, targets, the page address, thumbnails, screenshots and the picked page data. It keeps 30 days by default (1 to 365), at most 500 sends and 200 MB. Turn it off in the options (new sends are then not kept; kept ones still expire after the set days), or delete entries on the history page.
 
 The full policy is in [docs/privacy.md](docs/privacy.md).
 

@@ -186,7 +186,10 @@ test('hist-i: prune on the real database applies the count, byte and age limits 
 test('hist-j: the options page shows the history controls and checks the days', async () => {
   const p = await h.context.newPage();
   await p.goto(`chrome-extension://${h.extensionId}/options.html`);
-  assert.equal(await p.locator('label:has(#history)').textContent(), ' Keep a history of what you send');
+  assert.equal(
+    await p.locator('label:has(#history)').textContent(),
+    ' Keep a history of what you send (the prompt, a screenshot and the page HTML, only in this browser)',
+  );
   assert.equal(await p.locator('#history').isChecked(), true);
   assert.equal(await p.locator('#history-days').inputValue(), '30');
   const saved = () => h.sw.evaluate(() => chrome.storage.local.get({ historyOn: 'unset', historyDays: 'unset' }));
@@ -651,7 +654,7 @@ test('guard-a: a message from the picker content script, or from the prompt page
   await pp.close();
 });
 
-test('page-j: Delete sends one discard with the bridge pick id, and none while another send shares the pick', async () => {
+test("page-j: Delete discards the send's own resend copy; the shared pick goes only with its last send", async () => {
   await seed([{ t: Date.now(), prompt: 'solo', status: 'sent', target: pane('A') }]);
   await h.sw.evaluate(async () => {
     const P = globalThis.P2C;
@@ -666,12 +669,15 @@ test('page-j: Delete sends one discard with the bridge pick id, and none while a
   await hp.locator('.row', { hasText: 'twin' }).getByRole('button', { name: 'Delete' }).click();
   await hp.waitForFunction(() => document.querySelectorAll('.row').length === 1);
   await new Promise((r) => setTimeout(r, 300));
-  assert.deepEqual(await nativeCalls(), []); // seed-0 is still used by 'solo'
+  assert.deepEqual(await nativeCalls(), [{ op: 'discard', pickId: 'bridge-twin' }]); // seed-0 is still used by 'solo'
   await hp.locator('.row', { hasText: 'solo' }).getByRole('button', { name: 'Delete' }).click();
   await hp.waitForFunction(() => document.querySelectorAll('.row').length === 0);
-  await waitFor(async () => (await nativeCalls()).length === 1, { what: 'one discard' });
+  await waitFor(async () => (await nativeCalls()).length === 2, { what: 'two discards' });
   await new Promise((r) => setTimeout(r, 300));
-  assert.deepEqual(await nativeCalls(), [{ op: 'discard', pickId: 'seed-0' }]);
+  assert.deepEqual(await nativeCalls(), [
+    { op: 'discard', pickId: 'bridge-twin' },
+    { op: 'discard', pickId: 'seed-0' },
+  ]);
 });
 
 test('page-k: Delete all sends a discard for each stored pick and each send copy, one at a time', async () => {
@@ -699,4 +705,118 @@ test('page-k: Delete all sends a discard for each stored pick and each send copy
     ['discard', 'discard', 'discard'],
   );
   assert.deepEqual(calls.map((c) => c.pickId).sort(), ['bridge-resent', 'seed-0', 'seed-1']);
+});
+
+// --- history page: re-renders, thumbnails, the database ---
+const DAY = 86_400_000;
+const reloadHistory = () =>
+  h.sw.evaluate(() => chrome.runtime.sendMessage({ type: 'history-changed' }).catch(() => {}));
+
+test('page-l: a history reload keeps an open Resend form, its focus and its result', async () => {
+  await realSend('keep the form');
+  await openHistory();
+  await hp.locator('.row').getByRole('button', { name: 'Resend' }).click();
+  const sel = hp.locator('.resend .resend-target');
+  await sel.waitFor();
+  await sel.focus();
+  await reloadHistory();
+  await hp.waitForTimeout(400);
+  assert.equal(await hp.locator('.resend .resend-target').count(), 1);
+  assert.equal(await hp.evaluate(() => document.activeElement?.classList.contains('resend-target')), true);
+  await hp.locator('.resend .resend-target').selectOption(`rex:${ids().C}`);
+  await hp.locator('.resend').getByRole('button', { name: 'Send' }).click();
+  await hp.waitForFunction(
+    () => document.querySelector('.resend [role=status]')?.textContent.length > 'Sending…'.length,
+  );
+  const text = await hp.locator('.resend [role=status]').textContent();
+  await hp.waitForTimeout(600);
+  assert.equal(await hp.locator('.resend [role=status]').count(), 1);
+  assert.equal(await hp.locator('.resend [role=status]').textContent(), text);
+});
+
+test('page-m: a reload keeps the focus on an expanded prompt; its title says what a click does', async () => {
+  await seed([{ t: Date.now(), prompt: 'long prompt', status: 'sent', target: pane('A') }]);
+  await openHistory();
+  const prompt = hp.locator('.row .prompt');
+  await prompt.click();
+  assert.equal(await prompt.getAttribute('aria-expanded'), 'true');
+  assert.equal(await prompt.getAttribute('title'), 'Show less of the prompt');
+  await reloadHistory();
+  await hp.waitForTimeout(400);
+  assert.equal(await hp.evaluate(() => document.activeElement?.classList.contains('prompt')), true);
+  assert.equal(await prompt.getAttribute('aria-expanded'), 'true');
+  await prompt.click();
+  assert.equal(await prompt.getAttribute('title'), 'Show the whole prompt');
+});
+
+test('page-n: Delete all keeps the bridge copy of a pick whose prompt is open', async () => {
+  await seed([{ t: Date.now(), prompt: 'older', status: 'sent', target: pane('A') }]); // enables Delete all
+  const frame = await pickCard();
+  const openId = await h.sw.evaluate(async () => {
+    const all = await chrome.storage.session.get(null);
+    return Object.entries(all).find(([k]) => k.startsWith('pending:'))?.[1].pickId;
+  });
+  assert.ok(openId);
+  await recordNative();
+  await openHistory();
+  await hp.locator('#clear').click();
+  await hp.locator('#confirm-ok').click();
+  await hp.waitForTimeout(500);
+  const discards = async () => (await nativeCalls()).filter((c) => c.op === 'discard' && c.pickId === openId);
+  assert.deepEqual(await discards(), []);
+  await frame.locator('#prompt').press('Escape');
+  await gone();
+  await waitFor(async () => (await discards()).length > 0, { what: 'the discard after Escape' });
+});
+
+test('page-o: re-renders read each thumbnail once', async () => {
+  await seed([
+    { t: Date.now(), prompt: 'one', status: 'sent', target: pane('A') },
+    { t: Date.now() - MIN, prompt: 'two', status: 'sent', target: pane('A') },
+  ]);
+  await openHistory();
+  await hp.waitForFunction(() => document.querySelectorAll('.thumb img').length === 2);
+  await hp.evaluate(() => {
+    window.__gets = 0;
+    const orig = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (...a) {
+      if (this.name === 'picks') window.__gets++;
+      return orig.apply(this, a);
+    };
+  });
+  await reloadHistory();
+  await hp.waitForTimeout(400);
+  await reloadHistory();
+  await hp.waitForTimeout(400);
+  assert.equal(await hp.evaluate(() => window.__gets), 0);
+  assert.equal(await hp.locator('.thumb img').count(), 2);
+});
+
+test('hist-l: lowering historyDays prunes even with history off', async () => {
+  await setSettings({ historyOn: false, historyDays: 30 });
+  await seed([{ t: Date.now() - 10 * DAY, prompt: 'old', status: 'sent', target: pane('A') }]);
+  await setSettings({ historyDays: 5 });
+  await waitFor(async () => (await dump()).sends.length === 0, { what: 'the old send pruned' });
+  await setSettings({ historyOn: true, historyDays: 30 });
+});
+
+test('db-a: deleting the history database while the worker holds it is not blocked', async () => {
+  await hp?.close();
+  hp = undefined;
+  await setSettings({ historyOn: true });
+  const r = await h.sw.evaluate(async () => {
+    await recordSend({ pickId: 'x', prompt: 'p', target: { kind: 'desktop' } }, { ok: true });
+    const deleted = await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase('p2c-history');
+      req.onsuccess = () => resolve('deleted');
+      req.onerror = () => resolve('error');
+      req.onblocked = () => setTimeout(() => resolve('blocked'), 1000);
+    });
+    await recordSend({ pickId: 'y', prompt: 'p', target: { kind: 'desktop' } }, { ok: true });
+    const db = await globalThis.P2C.openDb();
+    const n = (await globalThis.P2C.listSends(db)).length;
+    db.close();
+    return { deleted, n };
+  });
+  assert.deepEqual(r, { deleted: 'deleted', n: 1 });
 });

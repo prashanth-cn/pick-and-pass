@@ -37,6 +37,8 @@ let db;
 let sends = [];
 let shortcut = 'the toolbar button';
 const expanded = new Set();
+const openForms = new Map(); // send id -> its open Resend box, kept across re-renders
+const thumbCache = new Map(); // pick id -> thumbnail data URL ('' = none): a re-render does not read the pick record again
 let shotUrl;
 
 function el(tag, { text, cls, attrs } = {}, ...kids) {
@@ -80,9 +82,14 @@ const thumbs = new IntersectionObserver((entries) => {
 
 async function loadThumb(box) {
   try {
-    const pick = await getPick(db, box.dataset.pick);
-    if (!pick?.thumb?.startsWith('data:image/jpeg;base64,')) return;
-    const img = el('img', { attrs: { alt: 'Screenshot of the picked element', src: pick.thumb } });
+    const id = box.dataset.pick;
+    if (!thumbCache.has(id)) {
+      const pick = await getPick(db, id);
+      thumbCache.set(id, pick?.thumb?.startsWith('data:image/jpeg;base64,') ? pick.thumb : '');
+    }
+    const thumb = thumbCache.get(id);
+    if (!thumb) return;
+    const img = el('img', { attrs: { alt: 'Screenshot of the picked element', src: thumb } });
     box.textContent = '';
     box.append(img);
   } catch {}
@@ -99,7 +106,11 @@ function row(s) {
   const prompt = el('button', {
     cls: 'prompt',
     text: s.prompt,
-    attrs: { type: 'button', 'aria-expanded': String(expanded.has(s.id)), title: 'Show the whole prompt' },
+    attrs: {
+      type: 'button',
+      'aria-expanded': String(expanded.has(s.id)),
+      title: expanded.has(s.id) ? 'Show less of the prompt' : 'Show the whole prompt',
+    },
   });
   prompt.addEventListener('click', () => {
     if (expanded.delete(s.id)) prompt.setAttribute('aria-expanded', 'false');
@@ -107,6 +118,7 @@ function row(s) {
       expanded.add(s.id);
       prompt.setAttribute('aria-expanded', 'true');
     }
+    prompt.title = expanded.has(s.id) ? 'Show less of the prompt' : 'Show the whole prompt';
   });
   const note = s.error ?? s.detail;
   const attachments = s.attachments?.length ?? 0;
@@ -116,13 +128,13 @@ function row(s) {
     b.addEventListener('click', fn);
     buttons.append(b);
   };
-  const formBox = el('div', { cls: 'resend' });
-  formBox.hidden = true;
+  const formBox = openForms.get(s.id) ?? el('div', { cls: 'resend' });
+  if (!openForms.has(s.id)) formBox.hidden = true;
   add('Resend', () => toggleResend(s, formBox));
   add('Open screenshot', () => openScreenshot(s));
   add('Copy prompt', () => copyPrompt(s));
   add('Delete', () => removeSend(s), 'danger');
-  return el(
+  const li = el(
     'li',
     { cls: 'row' },
     thumbBox(s),
@@ -153,6 +165,8 @@ function row(s) {
       formBox,
     ),
   );
+  li.dataset.id = String(s.id);
+  return li;
 }
 
 // --- resend: the stored prompt and pick to the same or another target ---
@@ -192,9 +206,11 @@ async function toggleResend(s, box) {
   if (!box.hidden) {
     box.hidden = true;
     box.textContent = '';
+    openForms.delete(s.id);
     return;
   }
   box.hidden = false;
+  openForms.set(s.id, box);
   box.textContent = 'Loading targets…';
   let reply;
   let recent = {};
@@ -314,7 +330,7 @@ function emptyBlock(title, text, button) {
   return box;
 }
 
-function render() {
+function draw() {
   thumbs.disconnect();
   content.textContent = '';
   content.setAttribute('aria-busy', 'false');
@@ -354,6 +370,28 @@ function render() {
   for (const g of groupsOf(shown)) content.append(el('section', {}, el('h2', { text: g.header }), listOf(g.items)));
 }
 
+// Re-renders keep open Resend boxes (with their status) and the focus (E5).
+function render() {
+  const focused = document.activeElement;
+  const row = focused?.closest?.('li.row');
+  const key =
+    row &&
+    (focused.classList.contains('prompt') ? '.prompt' : focused.closest('.actions') ? focused.textContent : null);
+  for (const id of openForms.keys()) if (!sends.some((s) => s.id === id)) openForms.delete(id);
+  draw();
+  if (focused?.isConnected) {
+    if (document.activeElement !== focused) focused.focus();
+    return;
+  }
+  const fresh = row && content.querySelector(`li.row[data-id="${row.dataset.id}"]`);
+  if (!fresh || !key) return;
+  const target =
+    key === '.prompt'
+      ? fresh.querySelector('.prompt')
+      : [...fresh.querySelectorAll('.actions button')].find((b) => b.textContent === key);
+  target?.focus();
+}
+
 function showError(err) {
   thumbs.disconnect();
   content.textContent = '';
@@ -375,7 +413,13 @@ function showLoading() {
 async function load({ quiet = false } = {}) {
   if (!quiet) showLoading();
   try {
-    db ??= await openDb();
+    if (!db) {
+      db = await openDb();
+      const mine = db;
+      db.addEventListener('versionchange', () => {
+        if (db === mine) db = undefined;
+      });
+    }
     sends = await listSends(db);
     render();
   } catch (err) {
@@ -429,9 +473,14 @@ async function copyPrompt(s) {
 async function removeSend(s) {
   try {
     await deleteSend(db, s.id);
+    // The send's own resend copy goes with it; the shared pick goes with its last send.
+    if (s.bridgePickId && s.bridgePickId !== s.pickId) {
+      chrome.runtime.sendMessage({ type: 'discard', pickId: s.bridgePickId }).catch(() => {});
+    }
     if (await pickUnused(db, s.pickId)) {
       await deletePick(db, s.pickId);
-      chrome.runtime.sendMessage({ type: 'discard', pickId: s.bridgePickId ?? s.pickId }).catch(() => {});
+      thumbCache.delete(s.pickId);
+      chrome.runtime.sendMessage({ type: 'discard', pickId: s.pickId }).catch(() => {});
     }
     sends = sends.filter((x) => x.id !== s.id);
     render();
@@ -453,6 +502,7 @@ $('confirm-ok').addEventListener('click', async () => {
     // Every bridge copy this history knows: the pick of each record and the copy each send was made from.
     bridgeIds = [...new Set([...(await pickIds(db)), ...sends.map((s) => s.bridgePickId ?? s.pickId)])];
     await clearAll(db);
+    thumbCache.clear();
     sends = [];
     render();
     say('Deleted all entries.');

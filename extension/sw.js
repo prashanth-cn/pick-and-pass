@@ -126,10 +126,21 @@ async function canvasBlob(bitmap, crop, size, type) {
 // --- history (IndexedDB of this extension; settings historyOn and historyDays) ---
 let historyDb;
 const history = () => {
-  historyDb ??= openDb().catch((err) => {
-    historyDb = undefined;
-    throw err;
-  });
+  if (!historyDb) {
+    const p = openDb().then((db) => {
+      // A closed connection (deleted or upgraded elsewhere) is opened anew next time.
+      const reset = () => {
+        if (historyDb === p) historyDb = undefined;
+      };
+      db.addEventListener('versionchange', reset);
+      db.addEventListener('close', reset);
+      return db;
+    });
+    p.catch(() => {
+      if (historyDb === p) historyDb = undefined;
+    });
+    historyDb = p;
+  }
   return historyDb;
 };
 const historySettings = () => chrome.storage.local.get({ historyOn: true, historyDays: 30 });
@@ -228,6 +239,19 @@ async function recordSend(msg, reply, error) {
     chrome.runtime.sendMessage({ type: 'history-changed' }).catch(() => {});
   } catch {}
 }
+
+// Applies the history limits; runs at every worker start, when historyOn or historyDays changes and after each send.
+async function pruneHistory() {
+  try {
+    const { historyDays } = await historySettings();
+    const r = await prune(await history(), { days: historyDays, pinned: await openPickIds() });
+    if (r.sendIds.length || r.pickIds.length) chrome.runtime.sendMessage({ type: 'history-changed' }).catch(() => {});
+  } catch {}
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && (changes.historyDays || changes.historyOn)) pruneHistory();
+});
+pruneHistory();
 
 // Crops the screenshot, stages it through the bridge and records the pick for the prompt page.
 async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
@@ -396,12 +420,15 @@ async function onCancel(tabId, notify, { pickId: named, token } = {}) {
 }
 
 // The tab closed or its page went away: the prompt went with it. The pick goes like a cancel, unless it was sent (D1, D2).
-async function dropTab(tabId) {
+// `token`: the pick the caller decided on; a newer pick that landed meanwhile is left alone.
+async function dropTab(tabId, token) {
   const seen = staging.get(tabId);
   let rec;
   try {
     rec = await currentPick(tabId);
   } catch {}
+  const now = rec?.token ?? stagingTokens.get(tabId);
+  if (token !== undefined && now !== undefined && now !== token) return;
   if (rec && !rec.sent) await dropStaged(rec.pickId);
   await forget(tabId, { notify: false, only: seen });
 }
@@ -415,7 +442,7 @@ async function checkTab(tabId) {
   try {
     alive = (await chrome.tabs.sendMessage(tabId, { type: 'alive' }, { frameId: 0 }))?.token;
   } catch {}
-  if (alive !== token) await dropTab(tabId);
+  if (alive !== token) await dropTab(tabId, token);
 }
 
 // At every worker start: the saved picks of tabs that are gone, or whose page went away, are dropped.
@@ -475,6 +502,8 @@ const handlers = {
   },
   // The history page deleted the last entry of a pick: drop the bridge's copy too (best effort, the caller ignores a failure).
   discard: only(['history.html'], async (msg) => {
+    // A prompt still has this pick open: Delete all must not take its files away.
+    if ((await openPickIds()).includes(msg.pickId)) return { ok: true, kept: true };
     await native({ op: 'discard', pickId: msg.pickId });
     return { ok: true };
   }),

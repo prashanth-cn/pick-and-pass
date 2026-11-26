@@ -82,7 +82,7 @@ test('hist-h: README states what history keeps', () => {
   const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
   assert.ok(
     readme.includes(
-      'History stays in this browser profile (IndexedDB): prompts, targets, the page address, thumbnails, screenshots and the picked page data. It keeps 30 days by default (1 to 365), at most 500 sends and 200 MB. Turn it off or clear it in the options and the history page.',
+      'History stays in this browser profile (IndexedDB): prompts, targets, the page address, thumbnails, screenshots and the picked page data. It keeps 30 days by default (1 to 365), at most 500 sends and 200 MB. Turn it off in the options (new sends are then not kept; kept ones still expire after the set days), or delete entries on the history page.',
     ),
   );
 });
