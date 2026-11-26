@@ -79,7 +79,8 @@ test('Press Enter here sets the prompt checkbox default', async () => {
     await p.goto(`chrome-extension://${h.extensionId}/prompt.html`);
     // init() sets the box from storage; wait until the saved value has been applied
     await p.waitForFunction(
-      async () => (await chrome.storage.local.get({ submit: true })).submit === document.querySelector('#submit').checked,
+      async () =>
+        (await chrome.storage.local.get({ submit: true })).submit === document.querySelector('#submit').checked,
     );
     const v = await p.locator('#submit').isChecked();
     await p.close();
