@@ -1,7 +1,8 @@
 import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
 
-const OPS = ['ping', 'stage', 'targets', 'send', 'discard'];
+const OPS = ['ping', 'stage', 'targets', 'send', 'discard', 'attach', 'detach'];
+const ATTACH_FILE = /^[1-5]-[A-Za-z0-9._-]{1,80}$/;
 const KINDS = ['rex-pane', 'new-session', 'desktop', 'mod'];
 const PICK_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
 const BLOCK_ID = /^block:[0-9a-f-]{36}$/;
@@ -107,8 +108,17 @@ export function validateRequest(req) {
   )
     throw new Error('retentionDays must be a whole number from 1 to 30');
   if (req.op === 'stage') validatePick(req.pick);
-  if (req.op === 'send' || req.op === 'discard') {
+  if (req.op === 'send' || req.op === 'discard' || req.op === 'attach' || req.op === 'detach') {
     if (!isPickId(req.pickId)) throw new Error('pickId is invalid');
+  }
+  if (req.op === 'attach') {
+    str(req, 'name', 255, { min: 1 });
+    const b64 = str(req, 'base64', 14_000_000);
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) throw new Error('base64 is not base64');
+    if (decodedLength(b64) > 10 * 1024 * 1024) throw new Error('file is larger than 10 MB');
+  }
+  if (req.op === 'detach') {
+    if (typeof req.file !== 'string' || !ATTACH_FILE.test(req.file)) throw new Error('file is invalid');
   }
   if (req.op === 'send') {
     str(req, 'prompt', 20000, { min: 1 });

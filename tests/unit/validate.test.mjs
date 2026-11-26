@@ -170,3 +170,18 @@ test('retentionDays: whole number 1 to 30, or absent', () => {
     rejects({ op: 'ping', retentionDays: bad }, /retentionDays must be a whole number from 1 to 30/);
   }
 });
+
+test('att-f: attach and detach are validated', () => {
+  const ok = { op: 'attach', pickId: ID, name: 'a.png', base64: PNG };
+  assert.equal(validateRequest(ok), ok);
+  assert.throws(() => validateRequest({ ...ok, pickId: 'bad' }), /pickId is invalid/);
+  assert.throws(() => validateRequest({ ...ok, name: '' }), /name is empty/);
+  assert.throws(() => validateRequest({ ...ok, name: 'a'.repeat(256) }), /name is longer than 255/);
+  assert.throws(() => validateRequest({ ...ok, base64: 'a'.repeat(14_000_001) }), /longer than 14000000/);
+  assert.throws(() => validateRequest({ ...ok, base64: 'a'.repeat(13_999_996) }), /larger than 10 MB/);
+  assert.throws(() => validateRequest({ ...ok, base64: 'not base64!' }), /not base64/);
+  const d = { op: 'detach', pickId: ID, file: '1-a.png' };
+  assert.equal(validateRequest(d), d);
+  for (const file of ['6-a.png', '0-a.png', '1-', '../x', '1-a/b', `1-${'a'.repeat(81)}`, 5, undefined])
+    assert.throws(() => validateRequest({ ...d, file }), /file is invalid/, String(file));
+});
