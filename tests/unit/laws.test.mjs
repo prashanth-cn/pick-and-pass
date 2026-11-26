@@ -62,22 +62,40 @@ test('L4: no innerHTML, outerHTML assignment, insertAdjacentHTML or document.wri
   assert.deepEqual(found, []);
 });
 
+// A bare dynamic import on any line (`return import('pkg')`, `x = import("pkg")`): not preceded by `.` or a word
+// character, so `ObjC.import('AppKit')` in the JXA text is skipped.
+export const dynamicImports = (src) =>
+  src.split('\n').flatMap((line) => [...line.matchAll(/(?<![.\w])import\s*\(\s*['"]([^'"]+)['"]/g)]);
+
+// The specifiers of a source file that are neither `node:` nor relative.
+// import … from '…', import '…', export … from '…', require('…') and any bare import('…') (dynamicImports).
+export function outsideSpecs(src) {
+  const specs = [
+    ...src.matchAll(/^(?:import|export)\s[^;'"]*?\bfrom\s+['"]([^'"]+)['"]/gm),
+    ...src.matchAll(/^import\s+['"]([^'"]+)['"]/gm),
+    ...src.matchAll(/\brequire\s*\(\s*['"]([^'"]+)['"]/g),
+    ...dynamicImports(src),
+  ].map((m) => m[1]);
+  return { specs, bad: specs.filter((x) => !(x.startsWith('node:') || x.startsWith('./') || x.startsWith('../'))) };
+}
+
 test('deps-a: package.json has no "dependencies"; every bridge import is node: or relative', () => {
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
   assert.ok(!('dependencies' in pkg), 'package.json has "dependencies"');
   const bad = [];
   for (const f of files(BRIDGE)) {
     const src = readFileSync(f, 'utf8');
-    // Statements only (a string such as the JXA text may say import('AppKit')):
-    // import … from '…', import '…', export … from '…', await import('…'), require('…').
-    const specs = [
-      ...src.matchAll(/^(?:import|export)\s[^;'"]*?\bfrom\s+['"]([^'"]+)['"]/gm),
-      ...src.matchAll(/^import\s+['"]([^'"]+)['"]/gm),
-      ...src.matchAll(/\b(?:await\s+import|require)\s*\(\s*['"]([^'"]+)['"]/g),
-    ].map((m) => m[1]);
+    const { specs, bad: outside } = outsideSpecs(src);
     assert.ok(specs.length > 0 || !/\bfrom\s+['"]/.test(src), `${f}: no imports parsed`);
-    for (const spec of specs)
-      if (!(spec.startsWith('node:') || spec.startsWith('./') || spec.startsWith('../'))) bad.push(`${f}: ${spec}`);
+    bad.push(...outside.map((x) => `${f}: ${x}`));
   }
   assert.deepEqual(bad, []);
+});
+
+test('deps-a: a bare dynamic import of a package is caught; node: and relative ones and ObjC.import are not', () => {
+  assert.deepEqual(outsideSpecs("async function f() {\n  return import('pkg');\n}").bad, ['pkg']);
+  assert.deepEqual(outsideSpecs("const x = (await import('left-pad')).y;").bad, ['left-pad']);
+  assert.deepEqual(outsideSpecs('const m = import( "pkg" );').bad, ['pkg']);
+  assert.deepEqual(outsideSpecs("const a = await import('node:fs'); const b = import('./x.mjs');").bad, []);
+  assert.deepEqual(outsideSpecs("ObjC.import('AppKit'); reimport('x'); a.import('y')").specs, []);
 });
