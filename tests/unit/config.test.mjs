@@ -32,3 +32,8 @@ test('config loads from a bridge copy whose path has a space', async () => {
 test('loadConfig reads config.json from the dir it is given', () => {
   assert.equal(loadConfig({}, bridgeCopy()).bins.claude, '/x/claude');
 });
+
+test('desktopApp defaults to /Applications/Claude.app and P2C_DESKTOP_APP overrides it', () => {
+  assert.equal(loadConfig({}).desktopApp, '/Applications/Claude.app');
+  assert.equal(loadConfig({ P2C_DESKTOP_APP: '/x/C.app' }).desktopApp, '/x/C.app');
+});

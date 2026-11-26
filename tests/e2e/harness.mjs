@@ -10,8 +10,10 @@ const SRC = new URL('../../extension/', import.meta.url).pathname;
 
 // Loads a temp copy of extension/ with host_permissions added (automation cannot press the shortcut
 // that grants activeTab). The shipped manifest stays untouched.
-export async function launchWithExtension({ env = {}, headless = true, nmhDir } = {}) {
+export async function launchWithExtension({ env: extraEnv = {}, headless = true, nmhDir } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'p2c-e2e-'));
+  // A Mac with Claude desktop installed must not add the desktop entry to the other tests.
+  const env = { P2C_DESKTOP_APP: '/nonexistent/Claude.app', ...extraEnv };
   const extDir = join(root, 'extension');
   const userDataDir = join(root, 'profile');
   cpSync(SRC, extDir, { recursive: true });
