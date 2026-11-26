@@ -800,23 +800,27 @@ test('hist-l: lowering historyDays prunes even with history off', async () => {
   await setSettings({ historyOn: true, historyDays: 30 });
 });
 
-test('db-a: deleting the history database while the worker holds it is not blocked', async () => {
-  await hp?.close();
-  hp = undefined;
-  await setSettings({ historyOn: true });
-  const r = await h.sw.evaluate(async () => {
-    await recordSend({ pickId: 'x', prompt: 'p', target: { kind: 'desktop' } }, { ok: true });
-    const deleted = await new Promise((resolve) => {
-      const req = indexedDB.deleteDatabase('p2c-history');
-      req.onsuccess = () => resolve('deleted');
-      req.onerror = () => resolve('error');
-      req.onblocked = () => setTimeout(() => resolve('blocked'), 1000);
+test(
+  'db-a: deleting the history database while the worker holds it is not blocked',
+  async () => {
+    await hp?.close();
+    hp = undefined;
+    await setSettings({ historyOn: true });
+    const r = await h.sw.evaluate(async () => {
+      await recordSend({ pickId: 'x', prompt: 'p', target: { kind: 'desktop' } }, { ok: true });
+      const deleted = await new Promise((resolve) => {
+        const req = indexedDB.deleteDatabase('p2c-history');
+        req.onsuccess = () => resolve('deleted');
+        req.onerror = () => resolve('error');
+        req.onblocked = () => setTimeout(() => resolve('blocked'), 1000);
+      });
+      await recordSend({ pickId: 'y', prompt: 'p', target: { kind: 'desktop' } }, { ok: true });
+      const db = await globalThis.P2C.openDb();
+      const n = (await globalThis.P2C.listSends(db)).length;
+      db.close();
+      return { deleted, n };
     });
-    await recordSend({ pickId: 'y', prompt: 'p', target: { kind: 'desktop' } }, { ok: true });
-    const db = await globalThis.P2C.openDb();
-    const n = (await globalThis.P2C.listSends(db)).length;
-    db.close();
-    return { deleted, n };
-  });
-  assert.deepEqual(r, { deleted: 'deleted', n: 1 });
-});
+    assert.deepEqual(r, { deleted: 'deleted', n: 1 });
+  },
+  { timeout: 30000 },
+);
