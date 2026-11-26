@@ -16,10 +16,31 @@
     <div id="chips" hidden></div>
     <select id="target" aria-label="Send to" disabled></select>
     <input id="folder" type="text" hidden placeholder="Folder, e.g. ~/projekts/my-app" aria-label="Folder for the new session" spellcheck="false" />
+    <div id="session-opts" class="row" hidden>
+      <select id="model" aria-label="Model">
+        <option value="">Model: default</option>
+        <option>best</option>
+        <option>opus</option>
+        <option>sonnet</option>
+        <option>haiku</option>
+        <option>fable</option>
+        <option>opus[1m]</option>
+        <option>sonnet[1m]</option>
+        <option>opusplan</option>
+      </select>
+      <select id="effort" aria-label="Effort">
+        <option value="">Effort: default</option>
+        <option>low</option>
+        <option>medium</option>
+        <option>high</option>
+        <option>xhigh</option>
+        <option>max</option>
+      </select>
+    </div>
     <div class="row">
       <label><input id="submit" type="checkbox" checked /> Press Enter after pasting</label>
       <button id="attach" type="button" title="Attach images, PDF or text files (up to 5, 10 MB each)">Attach</button>
-      <button id="send" type="button" disabled>Send</button>
+      <button id="send" type="button" title="Enter sends · Shift+Enter adds a line" disabled>Send</button>
     </div>
     <input id="files" type="file" multiple hidden accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md,.csv,.json,.log" />
     <div id="status" role="status"></div>

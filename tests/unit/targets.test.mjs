@@ -226,3 +226,15 @@ test('mod texts say the pick is a message from the plugin and never claim it was
   assert.equal(modQueuedText('Plan tool'), 'Queued in Plan tool. It will run when Claude finishes its current turn.');
   for (const text of [MOD_NOTE, modQueuedText('x')]) assert.doesNotMatch(text, /typed|your own|as you/i);
 });
+
+test('opt-d: sessionOptions keeps only listed, non-empty values', () => {
+  const { sessionOptions, MODELS, EFFORTS } = createRequire(import.meta.url)('../../extension/lib/targets.js');
+  assert.deepEqual(sessionOptions('', ''), {});
+  assert.deepEqual(sessionOptions('sonnet', 'low'), { model: 'sonnet', effort: 'low' });
+  assert.deepEqual(sessionOptions('opus[1m]', ''), { model: 'opus[1m]' });
+  for (const bad of ['opus; rm -rf ~', '--dangerously-skip-permissions', '\x1b[201~', undefined, 7]) {
+    assert.deepEqual(sessionOptions(bad, bad), {});
+  }
+  assert.equal(MODELS.length, 8);
+  assert.equal(EFFORTS.length, 5);
+});

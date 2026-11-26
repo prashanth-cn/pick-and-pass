@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { validateRequest } from '../../bridge/validate.mjs';
+import { EFFORTS, MODELS, validateRequest } from '../../bridge/validate.mjs';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(8)]).toString(
   'base64',
@@ -211,4 +211,56 @@ test('regionSource and canvas rules', () => {
     'canvas',
   ])
     rejects({ op: 'stage', pick: pick({ canvas: bad }) }, /pick\.canvas is invalid/);
+});
+
+const NS = { kind: 'new-session', cwd: '/tmp' };
+const HOSTILE = ['opus; rm -rf ~', '--dangerously-skip-permissions', '\x1b[201~', 'OPUS', '', 7, null];
+
+test('opt-b: every listed model and effort is accepted on a new session', () => {
+  for (const model of MODELS) validateRequest(send({ target: { ...NS, model } }));
+  for (const effort of EFFORTS) validateRequest(send({ target: { ...NS, effort } }));
+  validateRequest(send({ target: { ...NS, model: 'sonnet', effort: 'low' } }));
+});
+
+test('opt-b: unknown model, unknown effort, and model on a rex-pane are refused with the exact texts', () => {
+  for (const bad of HOSTILE) {
+    assert.throws(
+      () => validateRequest(send({ target: { ...NS, model: bad } })),
+      /^Error: target\.model is not supported$/,
+    );
+    assert.throws(
+      () => validateRequest(send({ target: { ...NS, effort: bad } })),
+      /^Error: target\.effort is not supported$/,
+    );
+  }
+  const pane = { kind: 'rex-pane', blockId: BLOCK, sessionId: SESSION };
+  assert.throws(
+    () => validateRequest(send({ target: { ...pane, model: 'opus' } })),
+    /^Error: target\.model is only for a new session$/,
+  );
+  assert.throws(
+    () => validateRequest(send({ target: { ...pane, effort: 'low' } })),
+    /^Error: target\.effort is only for a new session$/,
+  );
+  assert.throws(
+    () => validateRequest(send({ target: { ...pane, model: 'x' } })),
+    /^Error: target\.model is not supported$/,
+  );
+});
+
+test('opt-b: the extension lists, the bridge lists and the prompt.html options are the same', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { createRequire } = await import('node:module');
+  const ext = createRequire(import.meta.url)('../../extension/lib/targets.js');
+  assert.deepEqual(ext.MODELS, MODELS);
+  assert.deepEqual(ext.EFFORTS, EFFORTS);
+  const html = readFileSync(new URL('../../extension/prompt.html', import.meta.url), 'utf8');
+  const opts = (id) =>
+    [
+      ...html
+        .match(new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)</select>`))[1]
+        .matchAll(/<option(?: value="")?>([^<]*)</g),
+    ].map((m) => m[1]);
+  assert.deepEqual(opts('model'), ['Model: default', ...MODELS]);
+  assert.deepEqual(opts('effort'), ['Effort: default', ...EFFORTS]);
 });

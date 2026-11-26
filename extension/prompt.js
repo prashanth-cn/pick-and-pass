@@ -14,6 +14,7 @@ const {
   modAsPane,
   MOD_NOTE,
   modQueuedText,
+  sessionOptions,
 } = globalThis.P2C;
 const { toBase64 } = globalThis.P2C;
 const OTHER = 'new-other';
@@ -28,6 +29,9 @@ const select = $('target');
 const submitBox = $('submit');
 const sendBtn = $('send');
 const folderBox = $('folder');
+const optsBox = $('session-opts');
+const modelSel = $('model');
+const effortSel = $('effort');
 const status = $('status');
 const chipsBox = $('chips');
 const dropBox = $('drop');
@@ -109,6 +113,8 @@ function renderTargets() {
 function onTargetChange() {
   const isNew = select.value.startsWith('new:') || select.value === OTHER;
   submitBox.parentElement.hidden = isNew;
+  optsBox.hidden = !isNew;
+  sendBtn.textContent = isNew ? 'Start session' : 'Send';
   folderBox.hidden = select.value !== OTHER;
   select.title = select.value.startsWith('mod:') ? MOD_NOTE : '';
   if (!folderBox.hidden) folderBox.focus();
@@ -261,6 +267,7 @@ async function send() {
         sessionId: target.sessionId,
         cwd: target.cwd,
         label: cutLabel(isNew ? basename(target.cwd) : targetLabel(target)),
+        ...(isNew && sessionOptions(modelSel.value, effortSel.value)),
       },
     });
     if (!reply?.ok) throw new Error(reply?.error ?? 'No answer from the extension');
@@ -269,7 +276,11 @@ async function send() {
     const keep = Object.entries(recent)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 20);
-    await chrome.storage.local.set({ recent: Object.fromEntries(keep), submit: submitBox.checked });
+    await chrome.storage.local.set({
+      recent: Object.fromEntries(keep),
+      submit: submitBox.checked,
+      ...(isNew && { sessionModel: modelSel.value, sessionEffort: effortSel.value }),
+    });
     setTimeout(() => ask({ type: 'close' }), 1200);
   } catch (err) {
     failure(err.message);
@@ -335,8 +346,11 @@ submitBox.addEventListener('change', () => chrome.storage.local.set({ submit: su
 
 async function init() {
   promptBox.focus();
-  const saved = await chrome.storage.local.get({ submit: true, recent: {} });
+  const saved = await chrome.storage.local.get({ submit: true, recent: {}, sessionModel: '', sessionEffort: '' });
   submitBox.checked = saved.submit;
+  // A stored value outside the lists (an edited store) falls back to default.
+  modelSel.value = sessionOptions(saved.sessionModel, '').model ?? '';
+  effortSel.value = sessionOptions('', saved.sessionEffort).effort ?? '';
   recent = saved.recent;
   const gotPick = ask({ type: 'getPick' }).then((r) => {
     if (!r?.ok) throw new Error(r?.error ?? 'No answer from the extension');
