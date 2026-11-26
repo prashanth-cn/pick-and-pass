@@ -1,12 +1,22 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { makeFakeRex } from '../fixtures/fake-rex-setup.mjs';
 import { launchWithExtension } from './harness.mjs';
 import { startServer } from './server.mjs';
 
+let CLAUDE_BIN; // an executable stand-in; the bridge refuses a claude that is missing or not absolute
 const FAILED_D =
   'Failed: Claude in that pane is waiting for your answer (permission or question). Answer it, then send again.';
 
@@ -74,6 +84,8 @@ const writeCalls = () => fake.calls().filter((c) => c.argv.includes('write'));
 before(async () => {
   home = mkdtempSync(join(tmpdir(), 'p2c-home-'));
   picks = join(home, 'picks');
+  CLAUDE_BIN = join(home, 'claude');
+  writeFileSync(CLAUDE_BIN, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   fake = makeFakeRex();
   server = await startServer();
   cspServer = await startServer({ headers: { 'Content-Security-Policy': "frame-src 'none'; default-src 'self'" } });
@@ -81,7 +93,7 @@ before(async () => {
   slowServer = await startServer({
     slow: { '/slow.png': { file: 'hero.png', delayMs: 2500 }, '/slow2.png': { file: 'hero.png', delayMs: 2500 } },
   });
-  h = await launchWithExtension({ env: { P2C_HOME: home, ...fake.env } });
+  h = await launchWithExtension({ env: { P2C_HOME: home, P2C_CLAUDE_BIN: CLAUDE_BIN, ...fake.env } });
   page = await h.context.newPage();
   await page.goto(`${server.url}/page.html`);
   await page.bringToFront();
@@ -111,7 +123,13 @@ test('a: pick, prompt, send to the idle pane as one bracketed paste', async () =
     'Plan tool — /tmp/p2c-a · work',
     'Busy one — /tmp/p2c-c · work · working',
     'Needs answer — /tmp/p2c-d · other · waiting for you',
+    'New session in /tmp/p2c-a',
+    'New session in /tmp/p2c-c',
+    'New session in /tmp/p2c-d',
+    'New session in another folder…',
   ]);
+  assert.equal(await frame.locator('#folder').isHidden(), true);
+  assert.equal(await frame.locator('#submit').isVisible(), true);
 
   await frame.locator('#prompt').fill('make this blue');
   const t0 = Date.now();
@@ -490,6 +508,96 @@ test('o: Esc before the slow image arrives cancels at once and deletes the pick'
     pickDirs().filter((n) => !known.includes(n)),
     [],
   );
+
+  await p.close();
+});
+
+const nsCalls = () => fake.calls().filter((c) => c.argv[0] === 'window' && c.argv[1] === 'new');
+
+async function openPrompt() {
+  const p = await h.context.newPage();
+  await p.goto(`${server.url}/page.html`);
+  await p.bringToFront();
+  const { frame } = await pickCard(p, server.url);
+  return { p, frame };
+}
+
+test('p: "another folder" takes a typed ~ path and starts Claude there with the prompt as argv', async () => {
+  const name = `p2c-e2e-${process.pid}`;
+  const dir = join(homedir(), '.cache', name);
+  mkdirSync(dir, { recursive: true });
+  try {
+    const { p, frame } = await openPrompt();
+    await frame.locator('#target').selectOption({ label: 'New session in another folder…' });
+    assert.equal(await frame.locator('#folder').isVisible(), true);
+    assert.equal(await frame.locator('#submit').isVisible(), false, 'Press Enter has no meaning for a new session');
+    await frame.locator('#prompt').fill('build this $HOME `x`');
+    await frame.locator('#send').click();
+    await frame.waitForFunction(() => document.querySelector('#status').textContent === 'Enter the folder path first.');
+    assert.equal(nsCalls().length, 0);
+    await frame.locator('#folder').fill(`~/.cache/${name}`);
+    await frame.locator('#folder').press('Enter');
+    await frame.waitForFunction(
+      (t) => document.querySelector('#status').textContent === t,
+      `Started Claude in ${name}`,
+    );
+    const [call] = nsCalls();
+    const argv = call.argv;
+    // The newest rex: entry was pane A in session S1, so the window goes there.
+    assert.deepEqual(argv.slice(0, 8), [
+      'window',
+      'new',
+      '-s',
+      ids().S1,
+      '-c',
+      realpathSync(dir),
+      '--json',
+      `claude-${name}`,
+    ]);
+    assert.deepEqual(argv.slice(8, 11), ['--', CLAUDE_BIN, argv[10]]);
+    assert.equal(argv.length, 11);
+    assert.ok(argv[10].startsWith('build this $HOME `x`\n\n<picked-element'), argv[10].slice(0, 60));
+    assert.ok(argv[10].endsWith('</picked-element>'));
+    const after = fake.calls().slice(fake.calls().findIndex((c) => c.argv[0] === 'window' && c.argv[1] === 'new') + 1);
+    assert.ok(
+      !after.some((c) => c.argv[0] === 'send-key' || c.argv.includes('write')),
+      'nothing is typed or submitted',
+    );
+    await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
+    await p.close();
+
+    // The folder is now a recent entry: listed as "~/…", preselected, and sent without the typed path.
+    const second = await openPrompt();
+    const options = await second.frame.$$eval('#target option', (os) => os.map((o) => o.textContent));
+    assert.ok(options.includes(`New session in ~/.cache/${name}`), options.join(' | '));
+    assert.equal(await second.frame.locator('#target').inputValue(), `new:${dir}`);
+    await second.frame.locator('#prompt').fill('again');
+    await second.frame.locator('#prompt').press('Enter');
+    await second.frame.waitForFunction(
+      (t) => document.querySelector('#status').textContent === t,
+      `Started Claude in ${name}`,
+    );
+    assert.equal(nsCalls().length, 2);
+    assert.equal(nsCalls()[1].argv[5], realpathSync(dir));
+    await waitFor(() => !promptFrame(second.p), { timeout: 3000, what: 'iframe to close' });
+    await second.p.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('q: a folder that does not exist is refused, the text stays', async () => {
+  const { p, frame } = await openPrompt();
+  await frame.locator('#target').selectOption({ label: 'New session in another folder…' });
+  await frame.locator('#prompt').fill('keep me');
+  await frame.locator('#folder').fill('~/p2c-no-such-folder-xyz');
+  await frame.locator('#send').click();
+  await frame.waitForFunction(
+    (t) => document.querySelector('#status').textContent === t,
+    `Failed: Folder not found: ${homedir()}/p2c-no-such-folder-xyz`,
+  );
+  assert.equal(await frame.locator('#prompt').inputValue(), 'keep me');
+  assert.equal(nsCalls().length, 2);
   await p.close();
 });
 
