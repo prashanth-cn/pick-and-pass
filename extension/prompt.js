@@ -180,8 +180,19 @@ function checkFile(name, size) {
     throw new Error('Attachments are limited to 20 MB in total.');
 }
 
+const PASTED_EXT = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'application/pdf': 'pdf',
+  'text/plain': 'txt',
+};
+// A pasted file often has no name; the extension comes from its type, and an unknown type gets .bin (refused by checkFile).
+const pastedName = (type) => `pasted.${PASTED_EXT[type] ?? 'bin'}`;
+
 async function attachOne(file) {
-  const name = file.name || 'pasted.png';
+  const name = file.name || pastedName(file.type);
   checkFile(name, file.size);
   setStatus(`Attaching ${name}…`);
   const base64 = toBase64(await file.arrayBuffer());
@@ -243,7 +254,6 @@ async function send() {
       pickId: pick.pickId,
       prompt: text,
       submit: isNew || submitBox.checked,
-      attachments: attached.map(({ name, bytes }) => ({ name, bytes })),
       target: {
         kind: target.kind,
         blockId: target.blockId,

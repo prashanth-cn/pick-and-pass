@@ -158,6 +158,8 @@ function writeList(dir, ctx, list) {
 
 export function addAttachment(home, pickId, name, bytes) {
   const dir = pickDir(home, pickId);
+  // A cancel may have removed the pick while this request was in flight: never recreate it.
+  if (!existsSync(join(dir, 'context.json'))) throw new Error('This pick no longer exists.');
   const ctx = loadPick(home, pickId);
   const ext = extname(String(name)).slice(1).toLowerCase();
   const type = Object.hasOwn(ATTACH_TYPES, ext) ? ATTACH_TYPES[ext] : undefined;
@@ -177,7 +179,8 @@ export function addAttachment(home, pickId, name, bytes) {
     st = lstatSync(folder);
   } catch {}
   if (st && (st.isSymbolicLink() || !st.isDirectory())) throw new Error('attachments folder is invalid');
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  // Not recursive: it creates only attachments/ and fails when the pick folder is gone.
+  if (!st) mkdirSync(folder, { mode: 0o700 });
   chmodSync(folder, 0o700);
   const file = `${n}-${safeName(name)}`;
   writeFileSync(join(folder, file), bytes, { mode: 0o600, flag: 'wx' });

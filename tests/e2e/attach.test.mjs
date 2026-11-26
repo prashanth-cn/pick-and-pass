@@ -239,3 +239,78 @@ test('attach-g: Send stays disabled while an upload runs, and the status names t
   await frame.waitForFunction(() => document.querySelectorAll('#chips .chip').length === 1);
   await frame.waitForFunction(() => !document.querySelector('#send').disabled);
 });
+
+// Wraps sendMessage in the prompt frame: each attach/detach takes `ms`, and the peak number in flight is counted.
+const slowAttach = (frame, ms) =>
+  frame.evaluate((delay) => {
+    const real = chrome.runtime.sendMessage.bind(chrome.runtime);
+    window.__inflight = 0;
+    window.__max = 0;
+    chrome.runtime.sendMessage = async (msg) => {
+      if (msg.type !== 'attach' && msg.type !== 'detach') return real(msg);
+      window.__max = Math.max(window.__max, ++window.__inflight);
+      try {
+        await new Promise((r) => setTimeout(r, delay));
+        return await real(msg);
+      } finally {
+        window.__inflight--;
+      }
+    };
+  }, ms);
+
+test('attach-h: attach and detach never overlap across calls', async () => {
+  const frame = await openPrompt();
+  await frame.locator('#files').setInputFiles(png('first.png'));
+  await frame.waitForFunction(() => document.querySelectorAll('#chips .chip').length === 1);
+  await slowAttach(frame, 300);
+  await frame.evaluate(
+    (bytes) => {
+      for (const name of ['x.png', 'y.png']) {
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array(bytes)], name, { type: 'image/png' }));
+        document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      }
+      document.querySelector('#chips button').click();
+    },
+    [...HERO],
+  );
+  await frame.waitForFunction(() => window.__inflight === 0 && document.querySelectorAll('#chips .chip').length === 2);
+  assert.equal(await frame.evaluate(() => window.__max), 1);
+});
+
+test('attach-i: Esc during a slow attach leaves no pick folder', async () => {
+  const frame = await openPrompt();
+  const [id] = readdirSync(picks).sort().slice(-1);
+  await slowAttach(frame, 800);
+  await frame.locator('#files').setInputFiles(png('late.png'));
+  await frame.waitForFunction(() => window.__inflight === 1);
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
+  await waitFor(() => !readdirSync(picks).includes(id), { what: 'pick folder removed' });
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(readdirSync(picks).includes(id), false);
+});
+
+test('attach-j: a pasted file with no name is named from its type; an unknown type is refused', async () => {
+  const frame = await openPrompt();
+  const paste = (type, text) =>
+    frame.evaluate(
+      ({ type: t, text: x }) => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([x], '', { type: t }));
+        document
+          .querySelector('#prompt')
+          .dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      },
+      { type, text },
+    );
+  await paste('application/pdf', '%PDF-1.4 x');
+  await frame.waitForFunction(() => document.querySelectorAll('#chips .chip').length === 1);
+  assert.match((await chipTexts(frame))[0], /^pasted\.pdf /);
+  await paste('application/x-foo', 'abc');
+  await frame.waitForFunction(() => document.querySelector('#status').className === 'error');
+  assert.equal(
+    await statusText(frame),
+    'Failed: pasted.bin: this file type is not supported (images, PDF and text files only).',
+  );
+});
