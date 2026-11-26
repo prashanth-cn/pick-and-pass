@@ -410,7 +410,7 @@ test('stale-b: a picker removed during its frame wait sends no pick', async () =
   const box = await p.locator('#card').boundingBox();
   await p.mouse.click(box.x + 10, box.y + 10);
   await h.sw.evaluate((tabId) => chrome.tabs.sendMessage(tabId, { type: 'close' }), tabId);
-  await sleep(2500);
+  await sleep(4000); // the picker's two frame waits take 1.5 s each
   assert.deepEqual(
     pickDirs().filter((n) => !known.includes(n)),
     [],
