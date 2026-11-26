@@ -36,6 +36,34 @@
     });
   }
 
+  // /Users/me/x -> ~/x when it sits under home (whole path segments only).
+  function tildePath(path, home) {
+    if (home && path === home) return '~';
+    return home && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+  }
+
+  function expandHome(path, home) {
+    return home && (path === '~' || path.startsWith('~/')) ? home + path.slice(1) : path;
+  }
+
+  const NEW_SESSION_LIMIT = 6;
+
+  // The "New session" entries: each distinct cwd of (recent `new:` keys, newest first) then (pane cwds, in
+  // orderTargets order), at most `limit`. sessionId = session of the most recent `rex:` key whose pane is still listed.
+  function newSessionTargets({ panes, sessions, recent = {}, home = '', limit = NEW_SESSION_LIMIT }) {
+    const listed = new Set(sessions.map((s) => s.sessionId));
+    const lastPane = panes
+      .filter((p) => recent[targetKey(p)] !== undefined && listed.has(p.sessionId))
+      .sort((a, b) => recent[targetKey(b)] - recent[targetKey(a)])[0];
+    const recentCwds = Object.keys(recent)
+      .filter((k) => k.startsWith('new:'))
+      .sort((a, b) => recent[b] - recent[a])
+      .map((k) => expandHome(k.slice(4), home));
+    const paneCwds = orderTargets(panes, recent).map((p) => p.cwd);
+    const cwds = [...new Set([...recentCwds, ...paneCwds].filter(Boolean))].slice(0, limit);
+    return cwds.map((cwd) => ({ kind: 'new-session', cwd, ...(lastPane && { sessionId: lastPane.sessionId }) }));
+  }
+
   const HOST_MISSING = 'Specified native messaging host not found.';
 
   // Plain text for an error from chrome.runtime.sendNativeMessage.
@@ -44,7 +72,17 @@
     return message;
   }
 
-  const api = { basename, targetKey, targetLabel, cutLabel, orderTargets, nativeError };
+  const api = {
+    basename,
+    targetKey,
+    targetLabel,
+    cutLabel,
+    orderTargets,
+    tildePath,
+    expandHome,
+    newSessionTargets,
+    nativeError,
+  };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else globalThis.P2C = Object.assign(globalThis.P2C || {}, api);
 })();

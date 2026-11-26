@@ -53,7 +53,8 @@ header {
   font-size: 11px;
 }
 textarea,
-select {
+select,
+input[type="text"] {
   width: 100%;
   padding: 5px 6px;
   border: 1px solid var(--line);
@@ -111,4 +112,8 @@ button {
 #status.error {
   color: var(--error);
   white-space: normal;
+}
+label[hidden],
+input[hidden] {
+  display: none;
 }

@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
-const { cutLabel, nativeError, orderTargets, targetKey, targetLabel } = createRequire(import.meta.url)(
-  '../../extension/lib/targets.js',
-);
+const { cutLabel, expandHome, nativeError, newSessionTargets, orderTargets, targetKey, targetLabel, tildePath } =
+  createRequire(import.meta.url)('../../extension/lib/targets.js');
 
 const pane = (blockId, state, title, cwd = '/tmp/x') => ({
   kind: 'rex-pane',
@@ -68,4 +67,57 @@ test('cutLabel keeps a label of 200 characters or fewer and cuts a longer one to
   assert.equal(cutLabel('a'.repeat(200)).length, 200);
   assert.equal(cutLabel('a'.repeat(250)).length, 200);
   assert.equal(cutLabel(targetLabel(pane('b', 'idle', 'T'.repeat(250)))), 'T'.repeat(200));
+});
+
+test('tildePath and expandHome only touch whole path segments', () => {
+  assert.equal(tildePath('/Users/x/p', '/Users/x'), '~/p');
+  assert.equal(tildePath('/Users/x', '/Users/x'), '~');
+  assert.equal(tildePath('/Users/xy/p', '/Users/x'), '/Users/xy/p');
+  assert.equal(tildePath('/tmp/p', ''), '/tmp/p');
+  assert.equal(expandHome('~/p', '/Users/x'), '/Users/x/p');
+  assert.equal(expandHome('~', '/Users/x'), '/Users/x');
+  assert.equal(expandHome('~y/p', '/Users/x'), '~y/p');
+});
+
+const S1 = 's1';
+const S2 = 's2';
+const sessions = [{ sessionId: S1 }, { sessionId: S2 }];
+const inS = (blockId, sessionId, cwd, state = 'idle') => ({ ...pane(blockId, state, '', cwd), sessionId });
+const cwds = (list) => list.map((t) => t.cwd);
+
+test('newSessionTargets: recent new: cwds first (newest first), then pane cwds, no duplicates', () => {
+  const panes = [inS('b1', S1, '/p/a'), inS('b2', S1, '/p/b'), inS('b3', S2, '/p/a', 'working')];
+  const recent = { 'new:/p/z': 100, 'new:/p/b': 200 };
+  const out = newSessionTargets({ panes, sessions, recent });
+  assert.deepEqual(cwds(out), ['/p/b', '/p/z', '/p/a']);
+  assert.ok(out.every((t) => t.kind === 'new-session'));
+});
+
+test('newSessionTargets: at most 6, recent ones kept first', () => {
+  const panes = ['a', 'b', 'c', 'd', 'e'].map((n, i) => inS(`b${i}`, S1, `/p/${n}`));
+  const recent = { 'new:/p/old1': 1, 'new:/p/old2': 2, 'new:/p/old3': 3 };
+  const out = newSessionTargets({ panes, sessions, recent });
+  assert.equal(out.length, 6);
+  assert.deepEqual(cwds(out).slice(0, 3), ['/p/old3', '/p/old2', '/p/old1']);
+  assert.equal(newSessionTargets({ panes, sessions, recent, limit: 2 }).length, 2);
+});
+
+test('newSessionTargets: sessionId is the session of the most recent rex: key that is still listed', () => {
+  const panes = [inS('b1', S1, '/p/a'), inS('b2', S2, '/p/b')];
+  const ids = (recent, ss = sessions) => newSessionTargets({ panes, sessions: ss, recent }).map((t) => t.sessionId);
+  assert.deepEqual(ids({ 'rex:b1': 5, 'rex:b2': 9 }), [S2, S2]);
+  assert.deepEqual(ids({ 'rex:b1': 5, 'rex:gone': 99 }), [S1, S1]);
+  assert.deepEqual(ids({ 'rex:b2': 9 }, [{ sessionId: S1 }]), [undefined, undefined]);
+  assert.deepEqual(ids({}), [undefined, undefined]);
+  assert.ok(!('sessionId' in newSessionTargets({ panes, sessions, recent: {} })[0]));
+});
+
+test('newSessionTargets: a recent ~ path and the pane cwd under home are one entry', () => {
+  const panes = [inS('b1', S1, '/Users/x/p')];
+  const out = newSessionTargets({ panes, sessions, recent: { 'new:~/p': 1 }, home: '/Users/x' });
+  assert.deepEqual(cwds(out), ['/Users/x/p']);
+});
+
+test('newSessionTargets: nothing known gives an empty list', () => {
+  assert.deepEqual(newSessionTargets({ panes: [], sessions: [], recent: {} }), []);
 });
