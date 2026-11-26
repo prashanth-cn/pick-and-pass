@@ -21,4 +21,5 @@ The extension (`extension/`), the bridge (`bridge/`) and the Claude Code mod (`m
 
 ## Known limits
 
-<!-- Empty for now; the security review fills this list. -->
+- Scene values that are not quoted (a Chart.js value, a Konva node, a D3 datum) are page data on one line inside the block. A page can make them read like extra fields (for example `, label "x"`); they are cut to 200 characters and never leave the block.
+- A saved original.svg is cleaned by a text filter (scripts, foreignObject, event handlers and script URLs are removed) and marked as untrusted. It is still page data: open it in a browser only if you trust the page.

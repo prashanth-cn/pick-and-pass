@@ -66,6 +66,36 @@ export function pickDir(home, pickId) {
   return dir;
 }
 
+const SAFE_URL =
+  /^(#[\w.:-]*|https?:\/\/[^\s"'<>]*|[\w./-]*|data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]*)$/i;
+// Browsers ignore tabs, newlines and other control characters inside a URL scheme.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
+const CTRL_WS = /[\x00-\x20]/g;
+const unquote = (v) => v.replace(/^(["'])([\s\S]*)\1$/, '$2').trim();
+// Best effort, by text (an svg opened in a browser runs its scripts): removes <script> and <foreignObject> with their
+// content (and stray tags of both), on* attributes, and any href, xlink:href or src that is not '#…', http(s), a
+// plain relative path or a data: image; empties to/from/values that name a script URL. Element removal repeats on
+// its own first, so a nested trick cannot rebuild a tag.
+export function cleanSvg(text) {
+  let out = String(text);
+  for (let i = 0; i < 20; i++) {
+    const before = out;
+    out = out.replace(/<(script|foreignObject)\b[\s\S]*?<\/\1\s*>/gi, '');
+    if (out !== before) continue;
+    out = out
+      .replace(/<\/?(script|foreignObject)\b[^>]*>/gi, '')
+      .replace(/([\s/])on[a-z0-9_:-]*\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, (m, sep) => (sep === '/' ? '/' : ''))
+      .replace(/([\s/])((?:xlink:)?href|src)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, (m, sep, name, v) =>
+        SAFE_URL.test(unquote(v)) ? m : `${sep}${name}="#"`,
+      )
+      .replace(/([\s/])(to|from|values)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, (m, sep, name, v) =>
+        /(?:javascript|vbscript|data):|&#/i.test(unquote(v).replace(CTRL_WS, '')) ? `${sep}${name}=""` : m,
+      );
+    if (out === before) break;
+  }
+  return out;
+}
+
 export function stage(home, pick, now) {
   const pickId = newPickId(now);
   const root = picksRoot(home);
@@ -87,8 +117,14 @@ export function stage(home, pick, now) {
   else if (pick.image) {
     const bytes = Buffer.from(pick.image.base64, 'base64');
     files.original = `original.${EXT[pick.image.mime.toLowerCase()] ?? 'bin'}`;
-    // Inline svg is page markup: mark it like element.html. A fetched svg stays verbatim (it may start with <?xml).
-    const out = pick.image.url === 'inline svg' ? Buffer.concat([Buffer.from(untrusted), bytes]) : bytes;
+    // An svg (inline or fetched) is markup a reader may open: cleaned, and marked like element.html, after an XML
+    // declaration when there is one. Raster images and .bin stay verbatim.
+    let out = bytes;
+    if (files.original === 'original.svg') {
+      const text = cleanSvg(bytes.toString('utf8'));
+      const decl = text.match(/^\uFEFF?<\?xml[^>]*\?>/);
+      out = Buffer.from(decl ? `${decl[0]}\n${untrusted}${text.slice(decl[0].length)}` : `${untrusted}${text}`);
+    }
     put(files.original, out);
     image = { url: pick.image.url, mime: pick.image.mime, bytes: out.length };
   }

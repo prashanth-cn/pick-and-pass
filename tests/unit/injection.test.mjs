@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildMessage } from '../../bridge/message.mjs';
 import { loadPick, safeName, stage } from '../../bridge/store.mjs';
+import { send as desktopSend } from '../../bridge/targets/desktop.mjs';
 import { validateRequest } from '../../bridge/validate.mjs';
 import { fakeSession } from '../fixtures/fake-mod.mjs';
 
@@ -486,4 +487,20 @@ test('inj-f: the mod refuses a message text with a control character and does no
   await s.fire();
   assert.equal(s.submitted.length, 1);
   s.stop();
+});
+
+// ---- inj-g: the desktop target writes the built message to message.txt ----
+
+test('inj-g: the desktop message.txt holds the built message: one block, no escape or bell', async () => {
+  for (const evil of ATTACKS) {
+    const dir = mkdtempSync(join(tmpdir(), 'p2c-injdesk-'));
+    const prompt = `before ${evil} after`;
+    const text = build(base({ url: `https://e.com/${evil}` }), prompt);
+    const ctx = {
+      run: async () => ({ code: 0, stdout: 'ok', stderr: '' }),
+      config: { bins: { osascript: 'osascript', open: 'open' } },
+    };
+    await desktopSend(ctx, { kind: 'desktop' }, { text, dir });
+    assertSafe(readFileSync(join(dir, 'message.txt'), 'utf8'), prompt);
+  }
 });

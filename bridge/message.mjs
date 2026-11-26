@@ -6,13 +6,23 @@ export function stripControl(s) {
   return String(s).replace(/\r\n?/g, '\n').replace(CONTROL, '');
 }
 
-// Bidi controls, zero-width characters and the BOM hide or reorder text for a reader; U+2028/2029 are line breaks.
-const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+// Characters that hide or reorder text, or carry text a reader cannot see: soft hyphen, combining grapheme joiner,
+// Arabic letter mark, Hangul and Khmer fillers, Mongolian format characters, zero-width and bidi controls, word
+// joiners and invisible operators, variation selectors, the BOM, interlinear annotation marks, musical formatting
+// and the tag block (U+E0000-E0FFF, which can spell ASCII invisibly).
+export const INVISIBLE =
+  // biome-ignore lint/suspicious/noMisleadingCharacterClass: every listed code point is removed on its own
+  /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}]/gu;
+// Look-alikes of < and >: no look-alike tag can form either.
+const LOOKALIKE = /[\u2039\u203A\u2329\u232A\u276C-\u2771\u27E8\u27E9\u3008\u3009\uFE64\uFE65\uFF1C\uFF1E]/gu;
+// The prompt is the owner's own text: it loses only the tag characters (its emoji joiners and RTL marks stay).
+const TAGS = /[\u{E0000}-\u{E007F}]/gu;
 
 // keepGt: leave '>' (a selector's child combinator and ' >>> '); '<' always goes, so no tag can form.
 export function field(s, max, { keepGt = false } = {}) {
   const t = stripControl(s)
     .replace(INVISIBLE, '')
+    .replace(LOOKALIKE, '')
     .replace(/[\u2028\u2029]/g, ' ')
     .replace(keepGt ? /</g : /[<>]/g, '')
     .replace(/\n+/g, ' ');
@@ -82,7 +92,7 @@ export function buildMessage({ prompt, ctx, dir }) {
       '</attachments>',
     );
   }
-  return `${stripControl(prompt).trim()}\n\n${lines.join('\n')}`;
+  return `${stripControl(prompt).replace(TAGS, '').trim()}\n\n${lines.join('\n')}`;
 }
 
 export function bracketed(text) {
