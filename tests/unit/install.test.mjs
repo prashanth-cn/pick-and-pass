@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,6 +28,7 @@ import {
   protectedNode,
   removeLegacy,
   runtimeFiles,
+  stableNode,
   uninstallHost,
   uninstallMod,
   uninstallSummary,
@@ -254,5 +256,28 @@ test('install and uninstall text', () => {
   assert.equal(
     nodeWarning('/h/Documents/node'),
     'Warning: node is at /h/Documents/node, in a folder macOS keeps from Chrome. Install node elsewhere (for example with Homebrew) and run "just install" again.',
+  );
+});
+
+test('stableNode picks the link that reaches the running binary', () => {
+  const t = realpathSync(mkdtempSync(join(tmpdir(), 'ptc-node-')));
+  mkdirSync(join(t, 'Cellar', '26', 'bin'), { recursive: true });
+  mkdirSync(join(t, 'other'), { recursive: true });
+  mkdirSync(join(t, 'bin'));
+  const exec = join(t, 'Cellar', '26', 'bin', 'node');
+  const otherBin = join(t, 'other', 'node');
+  writeFileSync(exec, 'a');
+  writeFileSync(otherBin, 'b');
+  symlinkSync(exec, join(t, 'bin', 'node'));
+  symlinkSync(exec, join(t, 'bin', 'node2'));
+  symlinkSync(otherBin, join(t, 'bin', 'diff'));
+  assert.equal(stableNode(exec, [join(t, 'bin', 'node')]), join(t, 'bin', 'node'));
+  assert.equal(stableNode(exec, [join(t, 'bin', 'diff')]), exec);
+  assert.equal(stableNode(exec, [join(t, 'bin', 'missing')]), exec);
+  assert.equal(stableNode(exec, ['bin/node']), exec);
+  assert.equal(stableNode(exec, []), exec);
+  assert.equal(
+    stableNode(exec, [join(t, 'bin', 'diff'), join(t, 'bin', 'node2'), join(t, 'bin', 'node')]),
+    join(t, 'bin', 'node2'),
   );
 });
