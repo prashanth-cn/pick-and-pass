@@ -17,3 +17,8 @@ test('L5: no host_permissions and no content_scripts', () => {
 test('L5: web_accessible_resources is only prompt.html for all URLs', () => {
   assert.deepEqual(manifest.web_accessible_resources, [{ resources: ['prompt.html'], matches: ['<all_urls>'] }]);
 });
+
+test('options_page is options.html and the file exists', () => {
+  assert.equal(manifest.options_page, 'options.html');
+  readFileSync(new URL('../../extension/options.html', import.meta.url));
+});

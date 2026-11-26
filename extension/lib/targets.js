@@ -79,6 +79,13 @@
     return message;
   }
 
+  // Status line of the options page from a `ping` reply.
+  function pingText(r) {
+    const part = (name, found) =>
+      found ? `${name} found` : `${name} not found (install ${name}, then run "just install" again)`;
+    return `Bridge OK (v${r.version}), ${part('rex', r.rex)}, ${part('claude', r.claude)}`;
+  }
+
   const api = {
     basename,
     targetKey,
@@ -90,6 +97,7 @@
     expandHome,
     newSessionTargets,
     nativeError,
+    pingText,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else globalThis.P2C = Object.assign(globalThis.P2C || {}, api);

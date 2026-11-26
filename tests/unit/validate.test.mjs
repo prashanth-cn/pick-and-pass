@@ -147,3 +147,11 @@ test('image: 10 MB decoded cap, html, text and styles limits', () => {
   rejects({ op: 'stage', pick: pick({ styles: keys(41) }) }, /styles/);
   rejects({ op: 'stage', pick: pick({ styles: [] }) }, /styles/);
 });
+
+test('retentionDays: whole number 1 to 30, or absent', () => {
+  for (const ok of [1, 7, 30]) assert.ok(validateRequest({ op: 'ping', retentionDays: ok }));
+  assert.ok(validateRequest({ op: 'ping' }));
+  for (const bad of [0, 31, 1.5, '7', null, -1, Number.NaN]) {
+    rejects({ op: 'ping', retentionDays: bad }, /retentionDays must be a whole number from 1 to 30/);
+  }
+});

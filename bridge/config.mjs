@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { extensionId } from './extension-id.mjs';
 
 export const NAME = 'com.pick_to_claude.bridge';
-export const VERSION = '0.1.0';
 
 const HERE = new URL('.', import.meta.url).pathname;
 
@@ -15,6 +14,9 @@ function readJson(path) {
     return {};
   }
 }
+
+// One source for the version: the extension manifest.
+export const VERSION = readJson(join(HERE, '..', 'extension', 'manifest.json')).version ?? '0.0.0';
 
 // bridge/config.json (written by install) with env overrides; tests use the overrides.
 export function loadConfig(env = process.env) {

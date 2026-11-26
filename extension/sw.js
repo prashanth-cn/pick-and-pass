@@ -42,7 +42,13 @@ chrome.commands.onCommand.addListener((command, tab) => {
 chrome.action.onClicked.addListener((tab) => startFrom(tab));
 
 // One native request; rejects with a plain message on a missing host, a timeout or {ok:false}.
-function native(msg) {
+// Every request carries the owner's keep-picks setting (options page) as retentionDays.
+async function native(msg) {
+  const { retentionDays } = await chrome.storage.local.get({ retentionDays: 7 });
+  return nativeCall({ ...msg, retentionDays });
+}
+
+function nativeCall(msg) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('The bridge did not answer within 15 seconds')), NATIVE_TIMEOUT_MS);
     chrome.runtime.sendNativeMessage(HOST, msg, (reply) => {
@@ -146,6 +152,7 @@ const handlers = {
     return { ok: true };
   },
   getPick: async (msg) => ({ ok: true, pick: await currentPick(msg.tabId) }),
+  ping: async () => ({ ok: true, ...(await native({ op: 'ping' })) }),
   targets: async () => ({ ok: true, ...(await native({ op: 'targets' })) }),
   send: async (msg) => {
     const { ok, detail, queued } = await native({
