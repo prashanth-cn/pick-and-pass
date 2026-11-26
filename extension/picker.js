@@ -737,6 +737,8 @@
 
   function onEvent(e) {
     if (!picking) return;
+    // A page script can dispatch events too: only the user's own clicks and keys may pick, probe, nudge or cancel.
+    if (!e.isTrusted && (e.type === 'click' || e.type === 'keydown')) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.type === 'pointerdown') {

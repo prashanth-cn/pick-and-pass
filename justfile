@@ -31,11 +31,11 @@ test:
 
 # DOM tests (Playwright Chromium pages)
 test-dom:
-    node --test 'tests/dom/**/*.test.mjs'
+    node --test --test-timeout=60000 'tests/dom/**/*.test.mjs'
 
 # End-to-end tests (Chromium with the extension loaded)
 e2e:
-    node --test 'tests/e2e/**/*.test.mjs'
+    node --test --test-timeout=120000 'tests/e2e/**/*.test.mjs'
 
 # Everything a commit needs: format and lint check, then all three test suites
 check:
