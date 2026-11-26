@@ -2,7 +2,7 @@
 
 ## Setup
 
-You need macOS, Node.js 22.2 or newer, and [just](https://github.com/casey/just).
+You need Node.js 22.2 or newer and [just](https://github.com/casey/just). The owner develops on macOS. The Linux and Windows code has unit tests with a fake platform, and the owner has not run it on a real machine.
 
 1. Run `just setup` to install the packages and the Playwright Chromium.
 2. Run `just check` to confirm that everything passes.
@@ -17,7 +17,7 @@ You need macOS, Node.js 22.2 or newer, and [just](https://github.com/casey/just)
 - `just test-dom`: DOM tests (Playwright Chromium pages)
 - `just e2e`: End-to-end tests (Chromium with the extension loaded)
 - `just check`: Everything a commit needs: format and lint check, then all three test suites
-- `just install`: Copy the bridge to ~/Library/Application Support/pick-to-claude, register the native messaging host, print the setup steps (owner only; builders never run this)
+- `just install`: Copy the bridge to the app folder of your OS (on macOS ~/Library/Application Support/pick-to-claude), register the native messaging host, print the setup steps (owner only; builders never run this)
 - `just uninstall`: Remove the native messaging host, the bridge copy and the Claude Code mod (owner only)
 - `just smoke-rex`: Check the real rex adapter in a throwaway Rex session (owner or main session only)
 - `just smoke-mod`: Send a test line to a Claude Code session with the mod (owner or main session only)
