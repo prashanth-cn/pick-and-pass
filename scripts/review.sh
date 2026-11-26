@@ -186,7 +186,7 @@ if $dry; then
     if [ -n "$text_paths" ]; then echo "text check on added lines in: $text_paths"; fi
     if $have_old; then echo "+ git branch -D $rel"; fi
     echo "+ git switch -c $rel main"
-    echo "+ git merge --no-ff --no-edit -m \"Merge branch 'feat/$feature' into $rel\" feat/$feature"
+    echo "+ git merge -S --no-ff --no-edit -m \"Merge branch 'feat/$feature' into $rel\" feat/$feature"
     i=0
     while [ $i -lt "$count" ]; do
         echo "+ bash -c '${cmds[$i]}'  (log: $state/${names[$i]}.log)"
@@ -315,7 +315,7 @@ rm -f "$state"/*.log "$summary"
 if $have_old; then git branch -D -q "$rel"; fi
 git switch -q -c "$rel" main
 created=true
-if ! git merge --no-ff --no-edit -m "Merge branch 'feat/$feature' into $rel" "feat/$feature" >"$state/merge.log" 2>&1; then
+if ! git merge -S --no-ff --no-edit -m "Merge branch 'feat/$feature' into $rel" "feat/$feature" >"$state/merge.log" 2>&1; then
     files=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
     files=${files% }
     git merge --abort >/dev/null 2>&1 || true
