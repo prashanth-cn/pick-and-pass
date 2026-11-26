@@ -4,7 +4,7 @@ import { basename, dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BROWSERS, hostDirs, onlyFromArgv, registeredLine } from './browsers.mjs';
 import { APP_DIR, MIN_CLAUDE, NAME } from './config.mjs';
-import { extensionId } from './extension-id.mjs';
+import { allowedIds, extensionId, STORE_IDS } from './extension-id.mjs';
 import { platformPaths } from './platform.mjs';
 import { run } from './run.mjs';
 
@@ -13,13 +13,13 @@ const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '')
 // Chrome's NativeMessagingHosts folder on this OS (undefined on win32, which uses the registry).
 export const nmhDir = (opts = {}) => hostDirs({ ...opts, only: ['chrome'] })[0]?.dir;
 
-export function hostManifest({ hostSh, id }) {
+export function hostManifest({ hostSh, id, storeIds = [] }) {
   return {
     name: NAME,
     description: 'pick-to-claude bridge',
     path: hostSh,
     type: 'stdio',
-    allowed_origins: [`chrome-extension://${id}/`],
+    allowed_origins: allowedIds(id, storeIds).map((i) => `chrome-extension://${i}/`),
   };
 }
 
@@ -81,16 +81,23 @@ export function installHost({
   const files = runtimeFiles(src);
   const dest = join(base, 'bridge');
   rmSync(dest, { recursive: true, force: true });
+  mkdirSync(dest, { recursive: true, mode: 0o700 });
   for (const f of files) {
     mkdirSync(dirname(join(dest, f)), { recursive: true });
     copyFileSync(join(src, f), join(dest, f));
   }
-  writeFileSync(join(dest, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
+  // config.json is private to this user (L7): mode 0600 at creation, then chmod because the creation mode is masked by umask.
+  const configFile = join(dest, 'config.json');
+  writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  if (!win) {
+    chmodSync(configFile, 0o600);
+    chmodSync(dest, 0o700);
+  }
   const hostSh = join(dest, hostFile);
   writeFileSync(hostSh, win ? hostCmd(node, dest) : hostScript(node, dest));
-  if (!win) chmodSync(hostSh, 0o755);
+  if (!win) chmodSync(hostSh, 0o700);
   // win32 keeps the manifest next to the bridge copy; the registry points each browser at it.
-  const text = `${JSON.stringify(hostManifest({ hostSh, id: config.extensionId }), null, 2)}\n`;
+  const text = `${JSON.stringify(hostManifest({ hostSh, id: config.extensionId, storeIds: config.storeIds }), null, 2)}\n`;
   const manifestFiles = (win ? [base] : nmhs).map((dir) => {
     mkdirSync(dir, { recursive: true });
     const file = join(dir, `${NAME}.json`);
@@ -162,6 +169,12 @@ export function removeLegacy(repo) {
   rmSync(join(repo, 'bridge', 'config.json'), { force: true });
   rmSync(join(repo, 'bridge', 'host.sh'), { force: true });
 }
+
+// The first install line: the pinned ID, plus how many store IDs the host also accepts.
+export const installedLine = (id, storeIds = []) =>
+  `Installed the native messaging host for extension ${id}${
+    storeIds.length ? ` and ${storeIds.length} store ID${storeIds.length === 1 ? '' : 's'}` : ''
+  }.`;
 
 export const installNote = (dir) =>
   `The bridge runs from a copy in ${dir}. After changing bridge code, run "just install" again.`;
@@ -314,6 +327,7 @@ async function main() {
   const home = platformPaths().cacheDir;
   const config = {
     extensionId: id,
+    storeIds: allowedIds(id, Object.values(STORE_IDS)).slice(1),
     version: manifest.version,
     home,
     retentionDays: 7,
@@ -331,7 +345,7 @@ async function main() {
   mkdirSync(join(home, 'picks'), { recursive: true, mode: 0o700 });
   mkdirSync(join(home, 'mod', 'sessions'), { recursive: true, mode: 0o700 });
   mkdirSync(join(home, 'mod', 'inbox'), { recursive: true, mode: 0o700 });
-  console.log(`Installed the native messaging host for extension ${id}.`);
+  console.log(installedLine(id, config.storeIds));
   console.log(registered);
   console.log(installNote(dest));
   if (protectedNode(node, homedir())) console.log(nodeWarning(node));

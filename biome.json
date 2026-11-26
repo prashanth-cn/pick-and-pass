@@ -5,6 +5,7 @@
       "**",
       "!node_modules",
       "!test-results",
+      "!dist",
       "!.worktrees",
       "!package-lock.json",
       "!extension/icons",

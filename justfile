@@ -49,6 +49,10 @@ install:
 bump *args:
     node scripts/bump.mjs "$@"
 
+# Build the store zip (no manifest key)
+package:
+    node scripts/package.mjs
+
 # Remove the native messaging host, the bridge copy and the Claude Code mod (owner only)
 uninstall:
     node bridge/uninstall.mjs

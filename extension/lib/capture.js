@@ -82,7 +82,7 @@
     return text.slice(0, 2000);
   }
 
-  // Fetches the image with the page's own credentials; resolves {mime, base64} or {error}, never rejects.
+  // Fetches the image (cookies only for same-origin URLs); resolves {mime, base64} or {error}, never rejects.
   async function fetchImage(url) {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);

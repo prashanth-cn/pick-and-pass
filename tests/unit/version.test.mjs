@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -28,7 +28,21 @@ test('ver-b: bump on a temp copy writes all four; "1.2" is refused', () => {
   }
   assert.throws(() => bump(tmp, '1.2'), /not a version/);
   assert.throws(() => bump(tmp, '1.2.3-beta'), /not a version/);
+  for (const bad of ['01.2.3', '1.02.3', '1.2.03', '00.0.0']) assert.throws(() => bump(tmp, bad), /not a version/, bad);
   assert.deepEqual(versions(tmp), versions(REPO));
   assert.deepEqual(bump(tmp, '1.2.3'), VERSION_FILES);
   assert.deepEqual(versions(tmp), ['1.2.3', '1.2.3', '1.2.3', '1.2.3']);
+});
+
+test('ver-c: a file with no version line fails the bump and leaves every file as it was', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'p2c-bump-'));
+  for (const f of VERSION_FILES) {
+    mkdirSync(dirname(join(tmp, f)), { recursive: true });
+    cpSync(join(REPO, f), join(tmp, f));
+  }
+  const last = VERSION_FILES.at(-1);
+  writeFileSync(join(tmp, last), '{}\n');
+  const before = VERSION_FILES.map((f) => readFileSync(join(tmp, f)));
+  assert.throws(() => bump(tmp, '9.9.9'), new RegExp(`${last} has no "version" line`));
+  for (const [i, f] of VERSION_FILES.entries()) assert.deepEqual(readFileSync(join(tmp, f)), before[i], f);
 });
