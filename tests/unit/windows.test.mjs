@@ -36,6 +36,16 @@ test('win-a: hostCmd text, and a path with a cmd metacharacter is refused', () =
     assert.throws(() => hostCmd(`C:\\a${c}b\\node.exe`, 'C:\\b'), /cannot go into host\.cmd/, c);
     assert.throws(() => hostCmd('C:\\node.exe', `C:\\a${c}b`), /cannot go into host\.cmd/, c);
   }
+  {
+    const msg = (() => {
+      try {
+        hostCmd('C:\\a!b\\node.exe', 'C:\\b');
+      } catch (e) {
+        return e.message;
+      }
+    })();
+    assert.match(msg, /any of " % \^ & \| < > ! or a line break cannot go into host\.cmd$/);
+  }
 });
 
 test('win-b: reg add argv per browser, exactly, through an injected run', async () => {

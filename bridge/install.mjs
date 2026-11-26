@@ -35,7 +35,9 @@ const CMD_META = /["%^&|<>\r\n!]/;
 export function hostCmd(node, bridgeDir) {
   for (const p of [node, bridgeDir]) {
     if (CMD_META.test(p)) {
-      throw new Error(`refusing to use ${JSON.stringify(p)}: a path with any of " % ^ & | < > cannot go into host.cmd`);
+      throw new Error(
+        `refusing to use ${JSON.stringify(p)}: a path with any of " % ^ & | < > ! or a line break cannot go into host.cmd`,
+      );
     }
   }
   return `@echo off\r\n"${node}" "${bridgeDir}\\host.mjs" %*\r\n`;
