@@ -792,6 +792,156 @@ test('glow-c: the selection follows a scroll', async () => {
   await closePrompt(page, frame);
 });
 
+// scroll and resize listeners on the page's window, whichever script world added them
+async function windowListeners(p) {
+  const cdp = await h.context.newCDPSession(p);
+  try {
+    const { result } = await cdp.send('Runtime.evaluate', { expression: 'window' });
+    const { listeners } = await cdp.send('DOMDebugger.getEventListeners', { objectId: result.objectId });
+    return listeners.filter((l) => l.type === 'scroll' || l.type === 'resize').length;
+  } finally {
+    await cdp.detach();
+  }
+}
+
+test('glow-d: cancel during a slow capture leaves no selection listeners', async () => {
+  const page = await glowPage();
+  await page.evaluate(() => {
+    document.body.style.height = '3000px';
+  });
+  const before = await windowListeners(page);
+  await h.sw.evaluate(() => {
+    const orig = chrome.tabs.captureVisibleTab.bind(chrome.tabs);
+    globalThis.__origCapture = chrome.tabs.captureVisibleTab;
+    chrome.tabs.captureVisibleTab = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return orig(...args);
+    };
+  });
+  try {
+    await startPicker(server.url);
+    const at = await hoverCard(page);
+    await page.mouse.click(at.x, at.y); // the capture now waits 1.5 s
+    await h.sw.evaluate(async (pattern) => {
+      const [tab] = await chrome.tabs.query({ url: pattern });
+      await chrome.tabs.sendMessage(tab.id, { type: 'close' }); // what Esc in the prompt sends; no prompt exists yet
+    }, `${server.url}/*`);
+    await waitFor(() => page.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+    await new Promise((resolve) => setTimeout(resolve, 2500)); // the capture reply arrives
+    await page.evaluate(() => window.scrollBy(0, 50));
+    assert.equal(await page.evaluate(() => Boolean(document.querySelector('[data-p2c-rect]'))), false);
+    assert.equal(await windowListeners(page), before);
+    assert.equal(promptFrame(page), undefined);
+  } finally {
+    await h.sw.evaluate(() => {
+      chrome.tabs.captureVisibleTab = globalThis.__origCapture;
+    });
+  }
+  await page.close();
+});
+
+const dialogOf = async (p) =>
+  (await p.evaluate(() => document.querySelector('[data-p2c-dialog]')?.dataset.p2cDialog))?.split(',').map(Number);
+const clearAnchor = () => h.sw.evaluate(() => chrome.storage.local.remove('dialogAnchor'));
+
+async function dragGrip(p, dx, dy) {
+  const [left, top] = await dialogOf(p);
+  const x = left + 150;
+  const y = top + 11;
+  await p.mouse.move(x, y);
+  await p.mouse.down();
+  await p.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 });
+  await p.mouse.move(x + dx, y + dy, { steps: 4 });
+  await p.mouse.up();
+}
+
+test('move-a: dragging the grip moves the dialog and the next pick opens it there', async () => {
+  await clearAnchor();
+  const page = await glowPage();
+  try {
+    const { frame } = await pickCard(page, server.url);
+    const [l0, t0] = await dialogOf(page);
+    await dragGrip(page, 150, -80); // the card sits 100 px from the left edge, so left has no room to go -150
+    const [l1, t1] = await waitFor(
+      async () => {
+        const d = await dialogOf(page);
+        return Math.abs(d[0] - (l0 + 150)) <= 1 && Math.abs(d[1] - (t0 - 80)) <= 1 && d;
+      },
+      { what: 'dialog moved' },
+    );
+    await waitFor(() => h.sw.evaluate(async () => (await chrome.storage.local.get('dialogAnchor')).dialogAnchor), {
+      what: 'saved anchor',
+    });
+    await closePrompt(page, frame);
+    const again = await glowPage();
+    const second = await pickCard(again, server.url);
+    const [l2, t2] = await dialogOf(again);
+    assert.ok(Math.abs(l2 - l1) <= 1 && Math.abs(t2 - t1) <= 1, `opened at ${l2},${t2}, expected ${l1},${t1}`);
+    await closePrompt(again, second.frame);
+  } finally {
+    await clearAnchor();
+    await page.close().catch(() => {});
+  }
+});
+
+test('move-b: a smaller window keeps the dialog on screen', async () => {
+  await clearAnchor();
+  const page = await glowPage();
+  try {
+    const { frame } = await pickCard(page, server.url);
+    await page.setViewportSize({ width: 500, height: 400 });
+    await waitFor(
+      async () => {
+        const [l, t, w, hh] = await dialogOf(page);
+        return l >= 0 && t >= 0 && l + w <= 500 && t + hh <= 400;
+      },
+      { what: 'dialog inside the small window' },
+    );
+    await closePrompt(page, frame);
+  } finally {
+    await clearAnchor();
+    await page.close().catch(() => {});
+  }
+});
+
+test('move-c: Alt+Shift+ArrowLeft in the textarea moves it 10 px', async () => {
+  await clearAnchor();
+  const page = await glowPage();
+  try {
+    const { frame } = await pickCard(page, server.url);
+    const [l0, t0] = await dialogOf(page);
+    await frame.locator('#prompt').press('Alt+Shift+ArrowLeft');
+    await waitFor(async () => (await dialogOf(page))[0] === l0 - 10, { what: 'dialog moved 10 px' });
+    assert.equal((await dialogOf(page))[1], t0);
+    await closePrompt(page, frame);
+  } finally {
+    await clearAnchor();
+    await page.close().catch(() => {});
+  }
+});
+
+test('move-d: double-click on the grip puts it back next to the pick', async () => {
+  await clearAnchor();
+  const page = await glowPage();
+  try {
+    const { frame } = await pickCard(page, server.url);
+    const home = await dialogOf(page);
+    await dragGrip(page, 100, 40);
+    await waitFor(async () => (await dialogOf(page))[0] !== home[0], { what: 'dialog moved' });
+    const [left, top] = await dialogOf(page);
+    await page.mouse.dblclick(left + 150, top + 11);
+    await waitFor(async () => (await dialogOf(page)).join() === home.join(), { what: 'dialog back home' });
+    assert.equal(
+      await h.sw.evaluate(async () => (await chrome.storage.local.get('dialogAnchor')).dialogAnchor),
+      undefined,
+    );
+    await closePrompt(page, frame);
+  } finally {
+    await clearAnchor();
+    await page.close().catch(() => {});
+  }
+});
+
 test('f: timings', () => {
   console.log(
     `REVIEW-NOTE: e2e timings overlay=${timings.overlay} prompt=${timings.prompt} targets=${timings.targets} send=${timings.send} slowPrompt=${timings.slowPrompt}`,

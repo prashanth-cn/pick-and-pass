@@ -175,6 +175,13 @@ promptBox.addEventListener('keydown', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') cancel();
 });
+const NUDGES = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] };
+document.addEventListener('keydown', (e) => {
+  const d = e.altKey && e.shiftKey && NUDGES[e.key];
+  if (!d) return;
+  e.preventDefault();
+  ask({ type: 'nudge', dx: d[0], dy: d[1] }).catch(() => {});
+});
 folderBox.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.isComposing) {
     e.preventDefault();

@@ -16,7 +16,7 @@ const imageWaits = createImageWaits(IMAGE_WAIT_MS);
 async function startPicker(tabId) {
   await chrome.scripting.executeScript({
     target: { tabId },
-    files: ['lib/selector.js', 'lib/bytes.js', 'lib/capture.js', 'picker.js'],
+    files: ['lib/selector.js', 'lib/bytes.js', 'lib/capture.js', 'lib/place.js', 'picker.js'],
   });
 }
 globalThis.startPicker = startPicker;
@@ -163,6 +163,10 @@ const handlers = {
       submit: msg.submit,
     });
     return { ok, detail, queued };
+  },
+  nudge: async (msg) => {
+    await chrome.tabs.sendMessage(msg.tabId, { type: 'nudge', dx: msg.dx, dy: msg.dy });
+    return { ok: true };
   },
   close: async (msg, sender) => {
     await forget(msg.tabId ?? sender.tab?.id);
