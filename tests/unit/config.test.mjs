@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadConfig } from '../../bridge/config.mjs';
+
+const SRC = fileURLToPath(new URL('../../bridge/', import.meta.url));
+const ID = 'abcdefghijklmnopabcdefghijklmnop';
+
+function bridgeCopy() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'p2c inst-')));
+  const dir = join(root, 'Application Support', 'bridge');
+  mkdirSync(dir, { recursive: true });
+  for (const f of ['config.mjs', 'extension-id.mjs']) copyFileSync(join(SRC, f), join(dir, f));
+  writeFileSync(
+    join(dir, 'config.json'),
+    JSON.stringify({ extensionId: ID, version: '9.9.9', bins: { claude: '/x/claude' } }),
+  );
+  return dir;
+}
+
+test('config loads from a bridge copy whose path has a space', async () => {
+  const dir = bridgeCopy();
+  const m = await import(pathToFileURL(join(dir, 'config.mjs')).href);
+  assert.equal(m.loadConfig({}).extensionId, ID);
+  assert.equal(m.VERSION, '9.9.9');
+  assert.equal(m.loadConfig({}).bins.claude, '/x/claude');
+});
+
+test('loadConfig reads config.json from the dir it is given', () => {
+  assert.equal(loadConfig({}, bridgeCopy()).bins.claude, '/x/claude');
+});
