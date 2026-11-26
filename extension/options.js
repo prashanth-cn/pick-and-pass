@@ -59,6 +59,8 @@ historyDays.addEventListener('change', async () => {
   await chrome.storage.local.set({ historyDays: n });
 });
 
+$('open-history').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('history.html') }));
+
 $('change-shortcut').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
 
 async function init() {

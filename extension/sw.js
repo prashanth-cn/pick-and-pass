@@ -17,7 +17,8 @@ const NATIVE_TIMEOUT_MS = 15000;
 const IMAGE_WAIT_MS = 4500;
 const { cropRect, fitWithin, toBase64, guardImage, nativeError, createImageWaits, smartBox, cleanScene } =
   globalThis.P2C;
-const { sendStatus, storedPick, openDb, savePick, getPick, deletePick, addSend, prune, pickUnused } = globalThis.P2C;
+const { sendStatus, storedPick, pickBytes, openDb, savePick, getPick, deletePick, addSend, prune, pickUnused } =
+  globalThis.P2C;
 
 // tabId -> {token, shotUrl}: the screenshot a probe took, which the pick of that smart box reuses.
 const probes = new Map();
@@ -89,6 +90,7 @@ async function startFrom(tab) {
 
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === 'start-pick') startFrom(tab);
+  if (command === 'open-history') chrome.tabs.create({ url: chrome.runtime.getURL('history.html') });
 });
 chrome.action.onClicked.addListener((tab) => startFrom(tab));
 
@@ -131,15 +133,16 @@ const history = () => {
 const historySettings = () => chrome.storage.local.get({ historyOn: true, historyDays: 30 });
 
 // Keeps the picked page data for resend. Never fails the pick.
-async function keepPick(record, pick, bytes) {
+async function keepPick(record, pick) {
   try {
     if (!(await historySettings()).historyOn) return;
+    const stored = storedPick(pick);
     await savePick(await history(), {
       pickId: record.pickId,
       t: Date.now(),
-      bytes: bytes + record.thumb.length,
+      bytes: pickBytes(stored, record.thumb), // after storedPick: a dropped image must not count
       thumb: record.thumb,
-      pick: storedPick(pick),
+      pick: stored,
     });
   } catch {}
 }
@@ -217,7 +220,7 @@ async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
     thumb: `data:image/jpeg;base64,${toBase64(await thumbBlob.arrayBuffer())}`,
     size: { width: Math.round(info.rect.width), height: Math.round(info.rect.height) },
   };
-  await keepPick(record, pick, shotPng.length + rest + (pick.image?.base64?.length ?? 0));
+  await keepPick(record, pick);
   await chrome.storage.session.set({ [`pending:${tabId}`]: record });
   return record;
 }
@@ -350,6 +353,11 @@ const handlers = {
       base64: msg.base64,
     });
     return { ok, file, type, bytes };
+  },
+  // The history page deleted the last entry of a pick: drop the bridge's copy too (best effort, the caller ignores a failure).
+  discard: async (msg) => {
+    await native({ op: 'discard', pickId: msg.pickId });
+    return { ok: true };
   },
   detach: async (msg) => {
     const { ok } = await native({ op: 'detach', pickId: msg.pickId, file: msg.file });

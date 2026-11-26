@@ -69,6 +69,12 @@
     return home && (path === '~' || path.startsWith('~/')) ? home + path.slice(1) : path;
   }
 
+  // The text of a Claude Code session or Rex pane entry in the target list: label, folder, session name, state.
+  function optionText(t, home) {
+    const state = t.state === 'working' ? ' · working' : t.state === 'blocked' ? ' · waiting for you' : '';
+    return `${targetLabel(t)} — ${tildePath(t.cwd, home)}${t.session ? ` · ${t.session}` : ''}${state}`;
+  }
+
   const NEW_SESSION_LIMIT = 6;
 
   // The "New session" entries: each distinct cwd of (recent `new:` keys, newest first) then (pane cwds, in
@@ -138,6 +144,7 @@
     modQueuedText,
     preselect,
     tildePath,
+    optionText,
     expandHome,
     newSessionTargets,
     nativeError,
