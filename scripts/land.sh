@@ -7,7 +7,8 @@
 #
 # Run it in the main folder, on main, after `scripts/review.sh <feature>` said PASS. It refuses when
 # the tree is dirty, the review is missing or did not pass, or main or release/<feature> moved since
-# the review (rerun `just review <feature> --reuse`). It also refuses when the summary has
+# the review (rerun `just review <feature> --reuse`); main moving by commits that touch only tasks/
+# files is accepted when release/<feature> still merges cleanly. It also refuses when the summary has
 # `text-check: <file>:<line>: <literal>` lines (the project's `@text-paths` found user-visible
 # text, see scripts/review.sh) unless <git-common-dir>/flow-review/<feature>/text-verdicts.txt,
 # which the reviewer writes, has for each `<file>:<line>` one line `ok <file>:<line>` or
@@ -93,8 +94,19 @@ if [ -n "$feat_now" ] && [ "$feat_now" != "$feat_then" ]; then
 fi
 main_now=$(git rev-parse main)
 main_then=$(val main_sha)
-[ "$main_now" = "$main_then" ] || die "main moved since the review ($main_now vs $main_then). Run just review $feature --reuse"
 [ -n "$release_now" ] || die "$rel is gone"
+if [ "$main_now" != "$main_then" ]; then
+    # Bookkeeping commits (only under tasks/) do not need a re-review, if the release still merges.
+    moved_by=""
+    if git merge-base --is-ancestor "$main_then" "$main_now" 2>/dev/null &&
+        ! git diff --name-only "$main_then" "$main_now" | grep -qv '^tasks/'; then
+        moved_by=$(git rev-list --count "$main_then..$main_now")
+    fi
+    [ -n "$moved_by" ] || die "main moved since the review ($main_now vs $main_then). Run just review $feature --reuse"
+    git merge-tree --write-tree "$main_now" "$rel" >/dev/null 2>&1 ||
+        die "$rel no longer merges cleanly into main; run just review $feature --reuse"
+    echo "land: main moved by tasks/ bookkeeping only ($moved_by commits); landing without a re-review"
+fi
 # Checked before the merge, so a refusal never leaves a half-landed feature.
 if [ -e "$own" ] && [ -n "$(git -C "$own" status --porcelain)" ]; then
     die "$own has uncommitted changes"
