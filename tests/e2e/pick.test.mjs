@@ -742,6 +742,56 @@ test('q: a folder that does not exist is refused, the text stays', async () => {
   await p.close();
 });
 
+const glowOf = (p) => p.evaluate(() => document.querySelector('[data-p2c-glow]')?.dataset.p2cGlow);
+const rectOf = (p) => p.evaluate(() => document.querySelector('[data-p2c-rect]')?.dataset.p2cRect);
+
+async function glowPage() {
+  const p = await h.context.newPage();
+  await p.goto(`${server.url}/page.html`);
+  await p.bringToFront();
+  return p;
+}
+
+async function closePrompt(p, frame) {
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !promptFrame(p), { what: 'iframe to close' });
+  await p.close();
+}
+
+test('glow-a: hover is static, the open prompt shows the live selection on the picked rect', async () => {
+  const page = await glowPage();
+  await startPicker(server.url);
+  await hoverCard(page);
+  assert.equal(await glowOf(page), 'static');
+  const at = await page.locator('#card').boundingBox();
+  await page.mouse.click(at.x + 10, at.y + 10);
+  const frame = await waitFor(() => promptFrame(page), { what: 'prompt iframe' });
+  await waitFor(async () => (await glowOf(page)) === 'live', { what: 'live glow' });
+  assert.equal(await rectOf(page), '100,120,300,150');
+  await closePrompt(page, frame);
+});
+
+test('glow-b: with reduced motion the selection is still', async () => {
+  const page = await glowPage();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const { frame } = await pickCard(page, server.url);
+  await waitFor(async () => (await glowOf(page)) === 'still', { what: 'still glow' });
+  await closePrompt(page, frame);
+});
+
+test('glow-c: the selection follows a scroll', async () => {
+  const page = await glowPage();
+  await page.evaluate(() => {
+    document.body.style.height = '3000px';
+  });
+  const { frame } = await pickCard(page, server.url);
+  await waitFor(async () => (await glowOf(page)) === 'live', { what: 'live glow' });
+  assert.equal(await rectOf(page), '100,120,300,150');
+  await page.evaluate(() => window.scrollBy(0, 50));
+  await waitFor(async () => (await rectOf(page)) === '100,70,300,150', { what: 'rect following the scroll' });
+  await closePrompt(page, frame);
+});
+
 test('f: timings', () => {
   console.log(
     `REVIEW-NOTE: e2e timings overlay=${timings.overlay} prompt=${timings.prompt} targets=${timings.targets} send=${timings.send} slowPrompt=${timings.slowPrompt}`,
