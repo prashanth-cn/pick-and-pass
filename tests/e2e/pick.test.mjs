@@ -1048,6 +1048,99 @@ test('svg-c: hovering the bar outlines its box; a pick saves original.svg with t
   }
 });
 
+async function framesPage() {
+  await lastFresh?.close().catch(() => {});
+  const p = await h.context.newPage();
+  lastFresh = p;
+  await p.goto(`${server.url}/frames.html`);
+  await p.bringToFront();
+  await p.frameLocator('#same').locator('#inner-btn').waitFor();
+  await p.frameLocator('#same').frameLocator('#nested').locator('#deep').waitFor();
+  return p;
+}
+
+const roundedBox = (box) => [box.x, box.y, box.width, box.height].map(Math.round).join(',');
+
+// Hovers the middle of box (viewport css px), clicks it, sends the prompt to the preselected pane; returns the text typed.
+async function frameSend(p, box) {
+  const known = pickDirs();
+  await startPicker(server.url);
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await p.mouse.move(at.x, at.y);
+  await waitFor(async () => (await overlayRect(p)) === roundedBox(box), { what: 'outline on the frame element' });
+  await p.mouse.click(at.x, at.y);
+  const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+  await frame.waitForFunction(
+    () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
+  );
+  await frame.locator('#target').selectOption(`rex:${ids().A}`);
+  const before = writeCalls().length;
+  await frame.locator('#prompt').fill('look at this');
+  await frame.locator('#prompt').press('Enter');
+  await waitFor(() => writeCalls().length > before, { what: 'write call' });
+  const data = JSON.parse(writeCalls().at(-1).stdin).data;
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  return { data, ctx: JSON.parse(readFileSync(join(picks, fresh[0], 'context.json'), 'utf8')) };
+}
+
+test('frame-a: hovering #inner-btn outlines it at frame offset + button rect', async () => {
+  const p = await framesPage();
+  try {
+    await startPicker(server.url);
+    const box = await p.frameLocator('#same').locator('#inner-btn').boundingBox();
+    assert.equal(roundedBox(box), '124,134,120,40'); // 100 + 4 border + 20, 100 + 4 + 30
+    await p.mouse.move(box.x + 5, box.y + 5);
+    await waitFor(async () => (await overlayRect(p)) === '124,134,120,40', { what: 'outline on #inner-btn' });
+    await p.keyboard.press('Escape');
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+test('frame-b: a pick sends selector #inner-btn and frame selectors ["#same"], the message has "frame: #same"', async () => {
+  const p = await framesPage();
+  try {
+    const { data, ctx } = await frameSend(p, await p.frameLocator('#same').locator('#inner-btn').boundingBox());
+    assert.equal(ctx.selector, '#inner-btn');
+    assert.deepEqual(ctx.frame.selectors, ['#same']);
+    assert.match(ctx.frame.url, /\/frame-inner\.html$/);
+    assert.match(data, /^selector: #inner-btn$/m);
+    assert.match(data, /^frame: #same$/m);
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+test('frame-c: the nested frame reaches #deep with two frame selectors', async () => {
+  const p = await framesPage();
+  try {
+    const box = await p.frameLocator('#same').frameLocator('#nested').locator('#deep').boundingBox();
+    const { data, ctx } = await frameSend(p, box);
+    assert.equal(ctx.selector, '#deep');
+    assert.deepEqual(ctx.frame.selectors, ['#same', '#nested']);
+    assert.match(data, /^frame: #same then #nested$/m);
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+test("frame-d: ArrowUp from the frame's html outlines the iframe", async () => {
+  const p = await framesPage();
+  try {
+    await startPicker(server.url);
+    const iframe = await p.locator('#same').boundingBox();
+    await p.mouse.move(iframe.x + 200, iframe.y + 250); // below the 200 px body: the frame's html
+    await waitFor(async () => (await overlayRect(p)) !== undefined, { what: 'outline in the frame' });
+    assert.notEqual(await overlayRect(p), roundedBox(iframe));
+    await p.keyboard.press('ArrowUp');
+    await waitFor(async () => (await overlayRect(p)) === roundedBox(iframe), { what: 'outline on the iframe' });
+    await p.keyboard.press('Escape');
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
 test('f: timings', () => {
   console.log(
     `REVIEW-NOTE: e2e timings overlay=${timings.overlay} prompt=${timings.prompt} targets=${timings.targets} send=${timings.send} slowPrompt=${timings.slowPrompt}`,

@@ -58,7 +58,7 @@
 
   // The computed values of STYLE_PROPS for el, each cut to 500 characters.
   function pickStyles(el) {
-    const cs = getComputedStyle(el);
+    const cs = el.ownerDocument.defaultView.getComputedStyle(el);
     return Object.fromEntries(STYLE_PROPS.map((p) => [p, shortenData(cs.getPropertyValue(p)).slice(0, 500)]));
   }
 
@@ -71,14 +71,14 @@
     }
     if (el.localName === 'svg') return { svg: el.outerHTML };
     if (el.ownerSVGElement) return { svg: el.ownerSVGElement.outerHTML };
-    const bg = /url\((["']?)(.*?)\1\)/.exec(getComputedStyle(el).backgroundImage);
+    const bg = /url\((["']?)(.*?)\1\)/.exec(el.ownerDocument.defaultView.getComputedStyle(el).backgroundImage);
     return bg?.[2] ? { url: bg[2] } : null;
   }
 
   // The text of an svg element (it has no innerText): its aria-label, else its direct <title>, else its text; max 2000.
   function svgText(el) {
     const title = [...el.children].find((c) => c.localName === 'title' && c.namespaceURI === el.namespaceURI);
-    const text = el.getAttribute('aria-label') || title?.textContent || el.textContent.trim();
+    const text = el.getAttribute('aria-label')?.trim() || title?.textContent.trim() || el.textContent.trim();
     return text.slice(0, 2000);
   }
 

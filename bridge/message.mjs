@@ -27,6 +27,7 @@ export function buildMessage({ prompt, ctx, dir }) {
       : `size: ${w}x${h} css px${clipped}`,
     `screenshot: ${field(`${dir}/shot.png`, 600)}`,
   ];
+  if (ctx.frame) lines.splice(3, 0, `frame: ${field(ctx.frame.selectors.join(' then '), 300, { keepGt: true })}`);
   if (ctx.files?.original) lines.push(`original image: ${field(`${dir}/${ctx.files.original}`, 600)}`);
   if (ctx.files?.html) lines.push(`html: ${field(`${dir}/element.html`, 600)}`);
   if (ctx.styles || ctx.text) lines.push(`styles and text: ${field(`${dir}/context.json`, 600)}`);

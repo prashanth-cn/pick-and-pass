@@ -154,14 +154,15 @@
     if (el !== host) return el;
     for (const [f, c] of covers) {
       const r = c.div.getBoundingClientRect(); // a frame in a shadow root is not reachable by hit testing the page
-      if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) return f;
+      if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom)
+        return deepAt(f, e.clientX, e.clientY);
     }
-    return elementAt(e.clientX, e.clientY);
+    return deepAt(elementAt(e.clientX, e.clientY), e.clientX, e.clientY);
   }
 
-  // The deepest element at a point, stepping into open shadow roots.
-  function elementAt(x, y) {
-    let el = document.elementsFromPoint(x, y).find((n) => n !== host) ?? document.documentElement;
+  // The deepest element at a point of doc, stepping into open shadow roots.
+  function elementAtIn(doc, x, y) {
+    let el = doc.elementsFromPoint(x, y).find((n) => n !== host) ?? doc.documentElement;
     while (el.shadowRoot) {
       const inner = el.shadowRoot.elementFromPoint(x, y);
       if (!inner || inner === el) break;
@@ -170,7 +171,81 @@
     return el;
   }
 
-  const parentOf = (el) => el.parentElement ?? (el.parentNode instanceof ShadowRoot ? el.parentNode.host : null);
+  const elementAt = (x, y) => elementAtIn(document, x, y);
+
+  // The document of a same-origin frame, else null. tagName, never instanceof: an element of a frame fails it.
+  function frameDoc(f) {
+    try {
+      const d = f.contentDocument;
+      return d?.documentElement && d.body?.firstElementChild ? d : null; // an empty frame is one element
+    } catch {
+      return null;
+    }
+  }
+
+  const isFrame = (el) => el.tagName === 'IFRAME' || el.tagName === 'FRAME';
+
+  // Where the content of frame f starts, in the viewport of the document that holds f.
+  function frameOffset(f) {
+    const r = f.getBoundingClientRect();
+    const cs = f.ownerDocument.defaultView.getComputedStyle(f);
+    return {
+      x: r.left + f.clientLeft + (parseFloat(cs.paddingLeft) || 0),
+      y: r.top + f.clientTop + (parseFloat(cs.paddingTop) || 0),
+    };
+  }
+
+  // The frame elements above el, outermost first (a frame in another origin is never entered, so the chain is readable).
+  function frameChain(el) {
+    const chain = [];
+    for (let f = el.ownerDocument.defaultView?.frameElement; f; f = f.ownerDocument.defaultView?.frameElement)
+      chain.unshift(f);
+    return chain;
+  }
+
+  // The rect of el in the top viewport: its own rect plus the offsets of the frames it sits in.
+  function rectOf(el) {
+    const r = el.getBoundingClientRect();
+    let dx = 0;
+    let dy = 0;
+    for (const f of frameChain(el)) {
+      const o = frameOffset(f);
+      dx += o.x;
+      dy += o.y;
+    }
+    return new DOMRect(r.left + dx, r.top + dy, r.width, r.height);
+  }
+
+  // Redraws on a scroll inside a frame document too (a scroll event does not bubble out of a frame).
+  const frameWins = new Set();
+  function watchScroll(win) {
+    if (win === window || frameWins.has(win)) return;
+    frameWins.add(win);
+    win.addEventListener('scroll', redraw, true);
+  }
+
+  // Enters same-origin frames (at most 3 deep) at a point of the top viewport; x and y follow into frame coordinates.
+  function deepAt(el, x, y, depth = 0) {
+    while (isFrame(el) && depth < 3) {
+      const doc = frameDoc(el);
+      if (!doc) break;
+      const o = frameOffset(el);
+      x -= o.x;
+      y -= o.y;
+      watchScroll(doc.defaultView);
+      el = elementAtIn(doc, x, y);
+      depth++;
+    }
+    return el;
+  }
+
+  const parentOf = (el) =>
+    el.parentElement ??
+    (el.parentNode?.nodeType === 11
+      ? el.parentNode.host
+      : el === el.ownerDocument.documentElement
+        ? (el.ownerDocument.defaultView?.frameElement ?? null)
+        : null);
 
   const regionOf = (a, e) => ({
     x: Math.min(a.x, e.clientX),
@@ -185,7 +260,7 @@
       .slice(0, 2)
       .map((c) => `.${c}`)
       .join('');
-    const r = el.getBoundingClientRect();
+    const r = rectOf(el);
     return `${el.localName}${id}${cls}  ${Math.round(r.width)}x${Math.round(r.height)}`;
   }
 
@@ -208,13 +283,14 @@
     const place = () => {
       const r = dragged
         ? new DOMRect(dragged.x - (scrollX - x0), dragged.y - (scrollY - y0), dragged.width, dragged.height)
-        : el.getBoundingClientRect();
+        : rectOf(el);
       placeOutline(r);
     };
-    window.addEventListener('scroll', place, true);
+    const wins = [window, ...frameChain(el).map((f) => f.contentWindow)];
+    for (const w of wins) w.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
     stopFollowing = () => {
-      window.removeEventListener('scroll', place, true);
+      for (const w of wins) w.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
     };
   }
@@ -226,7 +302,7 @@
     if (!region && !current) return;
     const r = region
       ? { left: region.x, top: region.y, width: region.width, height: region.height, bottom: region.y + region.height }
-      : current.getBoundingClientRect();
+      : rectOf(current);
     setGlow('static');
     placeOutline(r);
     const big = r.width * r.height >= (innerWidth * innerHeight) / 2;
@@ -257,6 +333,8 @@
     window.removeEventListener('scroll', redraw, true);
     window.removeEventListener('resize', redraw);
     window.removeEventListener('blur', endDrag);
+    for (const w of frameWins) w.removeEventListener('scroll', redraw, true);
+    frameWins.clear();
     observer.disconnect();
     for (const c of covers.values()) c.div.remove();
     covers.clear();
@@ -315,7 +393,7 @@
           right: dragged.x + dragged.width,
           bottom: dragged.y + dragged.height,
         }
-      : el.getBoundingClientRect();
+      : rectOf(el);
     const rect = { x: r.left, y: r.top, width: r.width, height: r.height };
     const selector = cssSelector(el);
     const src = imageSource(el);
@@ -334,6 +412,9 @@
       text: el.innerText?.slice(0, 2000) ?? svgText(el),
       region: Boolean(dragged),
     };
+    if (el.ownerDocument !== document) {
+      info.frame = { selectors: frameChain(el).map(cssSelector), url: el.ownerDocument.location.href };
+    }
     if (src) info.imageUrl = imageLabel(src);
     // The image is fetched while the pick is staged; it follows as its own message so the prompt never waits for it.
     const imagePromise = src ? captureImage(src) : undefined;
@@ -415,7 +496,7 @@
       if (!from) return;
       from = null;
       grip.style.cursor = 'grab';
-      if (e.type === 'pointerup' && moved) save();
+      if (moved) save(); // also when capture was lost mid-drag; a lostpointercapture after pointerup finds from null
     };
     grip.addEventListener('pointerup', end);
     grip.addEventListener('pointercancel', end);
