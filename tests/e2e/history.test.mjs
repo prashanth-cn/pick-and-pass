@@ -29,6 +29,7 @@ async function waitFor(fn, { timeout = 5000, what = 'condition' } = {}) {
 }
 
 async function pickCard() {
+  await page.bringToFront();
   await h.sw.evaluate(async (pattern) => {
     const [tab] = await chrome.tabs.query({ url: pattern });
     await startPicker(tab.id);
