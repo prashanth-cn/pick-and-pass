@@ -4,3 +4,4 @@ bridge/host.sh
 .worktrees/
 test-results/
 mod/.claude-plugin/types/
+dist/
