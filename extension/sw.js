@@ -326,7 +326,11 @@ async function currentPick(tabId) {
 }
 
 // Drops the pick record; tells the page to remove its prompt iframe unless the picker itself asked (it is gone already).
-async function forget(tabId, { notify = true } = {}) {
+// `only`: the staging entry the caller saw when it began; a newer pick for the tab (a stale cancel that is still
+// awaiting) is left alone, or its folder would be untracked and a later Esc could not discard it.
+async function forget(tabId, opts = {}) {
+  const { notify = true } = opts;
+  if ('only' in opts && staging.get(tabId) !== opts.only) return;
   imageWaits.drop(tabId);
   probes.delete(tabId);
   staging.delete(tabId);
@@ -335,6 +339,7 @@ async function forget(tabId, { notify = true } = {}) {
 }
 
 async function onCancel(tabId, notify) {
+  const seen = staging.get(tabId);
   imageWaits.drop(tabId); // a cancel must not wait for a slow image
   try {
     const { pickId } = await currentPick(tabId);
@@ -345,7 +350,7 @@ async function onCancel(tabId, notify) {
       if (await pickUnused(db, pickId)) await deletePick(db, pickId);
     }
   } catch {}
-  await forget(tabId, { notify });
+  await forget(tabId, { notify, only: seen });
 }
 
 const handlers = {

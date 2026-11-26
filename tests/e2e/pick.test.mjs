@@ -196,6 +196,35 @@ test('d: Esc while hovering leaves no pick; Esc in the prompt deletes the pick',
   await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
 });
 
+// The picker's Esc sends a cancel for a tab with no pick. If it is still running when the next pick starts, it must
+// not forget that pick: its folder would be untracked and Esc in the prompt could not discard it.
+test('d2: a slow cancel from the hover Esc does not orphan the next pick', async () => {
+  await page.reload();
+  await h.sw.evaluate(() => {
+    const store = chrome.storage.session;
+    const orig = store.get.bind(store);
+    store.get = async (...args) => {
+      if (typeof args[0] !== 'string' || !args[0].startsWith('pending:')) return orig(...args);
+      store.get = orig; // slows only the cancel's lookup of the saved pick; it finds none, then answers late
+      const found = await orig(...args);
+      await new Promise((r) => setTimeout(r, 2500));
+      return found;
+    };
+  });
+  await startPicker(server.url);
+  await hoverCard(page);
+  await page.keyboard.press('Escape');
+  await waitFor(() => page.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await new Promise((r) => setTimeout(r, 3000)); // the slow cancel has finished by now
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+  await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
+});
+
 test('e: the prompt iframe loads on a page with CSP frame-src none', async () => {
   const csp = await h.context.newPage();
   await csp.goto(`${cspServer.url}/page.html`);
