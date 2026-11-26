@@ -74,15 +74,32 @@ test('keep days: an invalid value is refused and not saved', async () => {
 });
 
 test('Press Enter here sets the prompt checkbox default', async () => {
+  const promptChecked = async () => {
+    const p = await h.context.newPage();
+    await p.goto(`chrome-extension://${h.extensionId}/prompt.html`);
+    // init() sets the box from storage; wait until the saved value has been applied
+    await p.waitForFunction(
+      async () => (await chrome.storage.local.get({ submit: true })).submit === document.querySelector('#submit').checked,
+    );
+    const v = await p.locator('#submit').isChecked();
+    await p.close();
+    return v;
+  };
+  const saved = () => h.sw.evaluate(async () => (await chrome.storage.local.get({ submit: true })).submit);
+
   assert.equal(await page.locator('#submit').isChecked(), true);
   await page.locator('#submit').uncheck();
-  const prompt = await h.context.newPage();
-  await prompt.goto(`chrome-extension://${h.extensionId}/prompt.html`);
-  await prompt.waitForFunction(() => document.querySelector('#submit') && !document.querySelector('#submit').checked);
-  await prompt.close();
+  assert.equal(await saved(), false);
+  assert.equal(await promptChecked(), false);
+
+  // the prompt's own default (checked in the HTML) differs from the saved value, so this proves the setting is read
   await page.locator('#submit').check();
-  const again = await h.context.newPage();
-  await again.goto(`chrome-extension://${h.extensionId}/prompt.html`);
-  await again.waitForFunction(() => document.querySelector('#submit').checked);
-  await again.close();
+  assert.equal(await saved(), true);
+  assert.equal(await promptChecked(), true);
+
+  await h.sw.evaluate(() => chrome.storage.local.set({ submit: false }));
+  await page.reload();
+  assert.equal(await page.locator('#submit').isChecked(), false, 'options reads the saved value');
+  await page.locator('#submit').check();
+  assert.equal(await promptChecked(), true);
 });

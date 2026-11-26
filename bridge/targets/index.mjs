@@ -7,5 +7,6 @@ export async function listTargets(ctx) {
 
 export function sendTo(ctx, target, input) {
   if (target.kind === 'rex-pane') return rex.send(ctx, target, input);
+  if (target.kind === 'new-session') return rex.newSession(ctx, target, input);
   throw new Error(`Target kind ${target.kind} is not available yet`);
 }
