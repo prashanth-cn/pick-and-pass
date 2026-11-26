@@ -1,0 +1,101 @@
+import { existsSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { loadConfig, VERSION } from './config.mjs';
+import { log } from './log.mjs';
+import { buildMessage } from './message.mjs';
+import { readOne, writeOne } from './protocol.mjs';
+import { run } from './run.mjs';
+import { discard, loadPick, pickDir, stage, sweep, touch } from './store.mjs';
+import { listTargets, sendTo } from './targets/index.mjs';
+import { validateRequest } from './validate.mjs';
+
+async function dispatch(req, ctx) {
+  const { config } = ctx;
+  switch (req.op) {
+    case 'ping':
+      return {
+        ok: true,
+        version: VERSION,
+        rex: existsSync(config.bins.rex),
+        claude: existsSync(config.bins.claude),
+        home: config.home,
+      };
+    case 'stage': {
+      const { pickId, dir } = stage(config.home, req.pick, ctx.now());
+      return { ok: true, pickId, dir };
+    }
+    case 'targets':
+      return { ok: true, ...(await listTargets(ctx)), home: homedir() };
+    case 'send': {
+      const pick = loadPick(config.home, req.pickId);
+      const dir = pickDir(config.home, req.pickId);
+      const text = buildMessage({ prompt: req.prompt, ctx: pick, dir });
+      const out = await sendTo(ctx, req.target, { text, pick, dir, submit: req.submit });
+      touch(config.home, req.pickId, ctx.now());
+      return { ok: true, ...out };
+    }
+    case 'discard':
+      discard(config.home, req.pickId);
+      return { ok: true };
+  }
+}
+
+// Never throws: any error becomes {ok:false, error}.
+export async function handle(req, ctx) {
+  const t0 = Date.now();
+  let reply;
+  try {
+    validateRequest(req);
+    reply = await dispatch(req, ctx);
+  } catch (err) {
+    reply = { ok: false, error: err.message };
+  }
+  try {
+    const fields = {
+      t: ctx.now().toISOString(),
+      op: typeof req?.op === 'string' ? req.op.slice(0, 20) : '?',
+      ms: Date.now() - t0,
+      ok: reply.ok,
+    };
+    if (req?.target?.kind) fields.kind = String(req.target.kind).slice(0, 20);
+    if (req?.op === 'stage' && typeof req.pick?.url === 'string') {
+      try {
+        fields.origin = new URL(req.pick.url).origin;
+      } catch {}
+    }
+    if (!reply.ok) fields.error = String(reply.error).slice(0, 300);
+    ctx.log(ctx.config.home, fields);
+  } catch {}
+  return reply;
+}
+
+export async function main() {
+  const config = loadConfig();
+  const ctx = { config, run, log, now: () => new Date() };
+  if (process.argv[2] !== `chrome-extension://${config.extensionId}/`) {
+    await writeOne(process.stdout, { ok: false, error: 'unknown caller' });
+    return;
+  }
+  try {
+    sweep(config.home, config.retentionDays, ctx.now());
+  } catch {}
+  let reply;
+  try {
+    reply = await handle(await readOne(process.stdin), ctx);
+  } catch (err) {
+    reply = { ok: false, error: err.message };
+  }
+  try {
+    await writeOne(process.stdout, reply);
+  } catch (err) {
+    await writeOne(process.stdout, { ok: false, error: err.message });
+  }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().then(
+    () => process.exit(0),
+    () => process.exit(1),
+  );
+}

@@ -1,14 +1,16 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { extensionId as idFromKey } from '../../bridge/extension-id.mjs';
 
+const NAME = 'com.pick_to_claude.bridge';
+const BRIDGE = new URL('../../bridge/host.mjs', import.meta.url).pathname;
 const SRC = new URL('../../extension/', import.meta.url).pathname;
 
 // Loads a temp copy of extension/ with host_permissions added (automation cannot press the shortcut
 // that grants activeTab). The shipped manifest stays untouched.
-export async function launchWithExtension({ env = {} } = {}) {
+export async function launchWithExtension({ env = {}, headless = true, nmhDir } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'p2c-e2e-'));
   const extDir = join(root, 'extension');
   const userDataDir = join(root, 'profile');
@@ -18,21 +20,43 @@ export async function launchWithExtension({ env = {} } = {}) {
   manifest.host_permissions = ['<all_urls>'];
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
 
+  // Native host: a temp host.sh running bridge/host.mjs with `env` exported, and its manifest where Chromium reads
+  // it (<userDataDir>/NativeMessagingHosts unless nmhDir says otherwise).
+  const id = idFromKey(manifest.key);
+  const hostSh = join(root, 'host.sh');
+  const exports = Object.entries(env).map(([k, v]) => `export ${k}='${String(v).replaceAll("'", "'\\''")}'\n`);
+  writeFileSync(hostSh, `#!/bin/sh\n${exports.join('')}exec "${process.execPath}" "${BRIDGE}" "$@"\n`);
+  chmodSync(hostSh, 0o755);
+  const hostDir = nmhDir ?? join(userDataDir, 'NativeMessagingHosts');
+  mkdirSync(hostDir, { recursive: true });
+  const hostManifest = join(hostDir, `${NAME}.json`);
+  writeFileSync(
+    hostManifest,
+    JSON.stringify({
+      name: NAME,
+      description: 'test host',
+      path: hostSh,
+      type: 'stdio',
+      allowed_origins: [`chrome-extension://${id}/`],
+    }),
+  );
+
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium',
-    headless: true,
+    headless,
     deviceScaleFactor: 2,
     env: { ...process.env, ...env },
-    args: [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`],
+    args: ['--force-device-scale-factor=2', `--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`],
   });
   const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
   return {
     context,
     sw,
-    extensionId: idFromKey(manifest.key),
+    extensionId: id,
     userDataDir,
     close: async () => {
       await context.close();
+      if (nmhDir) rmSync(hostManifest, { force: true });
       rmSync(root, { recursive: true, force: true });
     },
   };
