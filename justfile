@@ -19,7 +19,7 @@ fmt:
 
 # Lint the code
 lint:
-    npx biome lint .
+    npx biome ci .
 
 # Unit tests (logic)
 test:
