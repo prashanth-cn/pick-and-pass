@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { test } from 'node:test';
+
+const { sendStatus, storedPick, pruneSelect } = createRequire(import.meta.url)('../../extension/lib/history.js');
+
+const NOW = Date.UTC(2026, 10, 27, 12);
+const H = 3_600_000;
+const D = 24 * H;
+
+test('hist-a: sendStatus for each case', () => {
+  const unconfirmed = 'That Claude Code session did not confirm the message. It may still arrive.';
+  assert.equal(sendStatus('mod', { ok: true }), 'delivered');
+  assert.equal(sendStatus('mod', { ok: true, queued: true }), 'queued');
+  assert.equal(sendStatus('rex-pane', { ok: true }), 'sent');
+  assert.equal(sendStatus('new-session', { ok: true }), 'sent');
+  assert.equal(sendStatus('desktop', { ok: true }), 'sent');
+  assert.equal(sendStatus('mod', undefined, unconfirmed), 'unconfirmed');
+  assert.equal(sendStatus('mod', undefined, 'Failed: the session ended'), 'failed');
+  assert.equal(sendStatus('rex-pane', undefined, 'Failed: blocked'), 'failed');
+  assert.equal(sendStatus('mod', { ok: true }, ''), 'failed');
+});
+
+test('hist-b: storedPick drops a big image', () => {
+  const small = { url: 'https://a.test/', image: { url: 'u', base64: 'x'.repeat(2_000_000) } };
+  assert.equal(storedPick(small), small);
+  const big = { url: 'https://a.test/', html: '<p>', image: { url: 'u', base64: 'x'.repeat(2_000_001) } };
+  const kept = storedPick(big);
+  assert.deepEqual(kept.image, { url: 'u', error: 'not kept in history (larger than 2 MB)' });
+  assert.equal(kept.html, '<p>');
+  assert.equal(big.image.base64.length, 2_000_001, 'the input is not changed');
+  assert.deepEqual(storedPick({ url: 'x' }), { url: 'x' });
+});
+
+test('hist-c: pruneSelect by days, by count, by bytes, and orphan picks', () => {
+  const opts = { now: NOW, days: 30, max: 500, maxBytes: 200e6 };
+  const send = (id, ageMs, pickId) => ({ id, t: NOW - ageMs, pickId });
+  const pick = (pickId, ageMs, bytes = 10) => ({ pickId, t: NOW - ageMs, bytes });
+
+  // days: a send of 31 days goes, and its pick with it; a send of 29 days stays
+  assert.deepEqual(
+    pruneSelect([send(1, 31 * D, 'a'), send(2, 29 * D, 'b')], [pick('a', 31 * D), pick('b', 29 * D)], opts),
+    {
+      sendIds: [1],
+      pickIds: ['a'],
+    },
+  );
+
+  // count: the oldest beyond max go, oldest first
+  const many = [4, 1, 3, 2].map((i) => send(i, i * H, `p${i}`));
+  const manyPicks = [1, 2, 3, 4].map((i) => pick(`p${i}`, i * H));
+  assert.deepEqual(pruneSelect(many, manyPicks, { ...opts, max: 2 }), { sendIds: [4, 3], pickIds: ['p3', 'p4'] });
+
+  // bytes: oldest sends go until the picks left fit
+  const sends = [send(1, 5 * H, 'a'), send(2, 4 * H, 'b'), send(3, 3 * H, 'c')];
+  const picks = [pick('a', 5 * H, 60), pick('b', 4 * H, 60), pick('c', 3 * H, 60)];
+  assert.deepEqual(pruneSelect(sends, picks, { ...opts, maxBytes: 100 }), { sendIds: [1, 2], pickIds: ['a', 'b'] });
+  assert.deepEqual(pruneSelect(sends, picks, { ...opts, maxBytes: 180 }), { sendIds: [], pickIds: [] });
+  assert.deepEqual(pruneSelect(sends, picks, { ...opts, maxBytes: 0 }).sendIds, [1, 2, 3]);
+
+  // two sends of one pick: the pick stays until the last of them goes
+  const twice = [send(1, 5 * H, 'a'), send(2, 4 * H, 'a'), send(3, 3 * H, 'c')];
+  const twicePicks = [pick('a', 6 * H, 60), pick('c', 3 * H, 60)];
+  assert.deepEqual(pruneSelect(twice, twicePicks, { ...opts, maxBytes: 100 }), { sendIds: [1, 2], pickIds: ['a'] });
+
+  // orphans: a pick no send refers to goes after 1 h, and not before
+  assert.deepEqual(pruneSelect([], [pick('old', 2 * H), pick('fresh', H / 2)], opts), {
+    sendIds: [],
+    pickIds: ['old'],
+  });
+  // a fresh orphan still counts toward the byte cap
+  assert.deepEqual(
+    pruneSelect([send(1, 2 * H, 'a')], [pick('a', 2 * H, 60), pick('fresh', H / 2, 60)], { ...opts, maxBytes: 100 }),
+    { sendIds: [1], pickIds: ['a'] },
+  );
+});
+
+test('hist-h: README states what history keeps', () => {
+  const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
+  assert.ok(
+    readme.includes(
+      'History stays in this browser profile (IndexedDB): prompts, targets, thumbnails and the picked page data, for 30 days by default. Turn it off or clear it in the options and the history page.',
+    ),
+  );
+});
