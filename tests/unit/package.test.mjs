@@ -111,4 +111,7 @@ test('pkg-d: the same input gives byte-identical zips', () => {
     { name: 'y', data: Buffer.from('2') },
   ];
   assert.ok(zipFiles(a).equals(zipFiles([...a].reverse())));
+  const zip = zipFiles(a);
+  assert.equal(zip.readUInt16LE(10), 0, 'DOS time 00:00');
+  assert.equal(zip.readUInt16LE(12), 0x21, 'DOS date 1980-01-01');
 });
