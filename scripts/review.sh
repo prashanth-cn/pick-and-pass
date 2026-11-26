@@ -32,6 +32,7 @@
 # "foo::bar". Raw strings (r"..."), multi-line strings and a "//" after code are not handled, and
 # false positives are fine. Each match goes into the summary as
 # `text-check: <file>:<line>: <literal or doc line>`
+# (a literal is a "…", '…' or `…` string holding two words)
 # (the line is the new file's; duplicates are dropped; after 200 lines one `text-check: … <n> more`
 # line follows) and the count is printed. The reviewer then writes
 # <state>/text-verdicts.txt (see scripts/land.sh), and `land` refuses without it.
@@ -353,7 +354,7 @@ if [ -n "$text_paths" ]; then
                 next
             }
             if (t ~ /^\/\// || t ~ /^#!?\[/) next
-            while (match(rest, /"([^"\\]|\\.)*"/)) {
+            while (match(rest, /"([^"\\]|\\.)*"|\047([^\047\\]|\\.)*\047|`([^`\\]|\\.)*`/)) {
                 lit = substr(rest, RSTART, RLENGTH)
                 rest = substr(rest, RSTART + RLENGTH)
                 inner = lit
