@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
+import { installHost, runtimeFiles } from '../../bridge/install.mjs';
+import { log } from '../../bridge/log.mjs';
 import { addAttachment, stage } from '../../bridge/store.mjs';
 import { sendTo } from '../../bridge/targets/index.mjs';
 
@@ -83,7 +85,10 @@ test('perm-a: after stage, attach, desktop message.txt and a mod send in a temp 
     'the message file was seen while the send waited',
   );
 
+  // bridge.log (log.mjs) is written by the bridge: 0600, in the 0700 home.
+  log(home, { t: NOW.toISOString(), op: 'ping', ms: 1, ok: true });
   const rows = walk(home);
+  assert.equal(rows.find(([rel]) => rel === 'bridge.log')?.[2], 0o600, 'bridge.log is 0600');
   for (const want of ['picks', `picks/${pickId}/attachments`, `picks/${pickId}/message.txt`, 'mod/inbox']) {
     assert.ok(
       rows.some(([rel]) => rel === want),
@@ -92,4 +97,28 @@ test('perm-a: after stage, attach, desktop message.txt and a mod send in a temp 
   }
   check(home, during, 'during the mod send');
   check(home, rows, 'after');
+});
+
+const SRC = new URL('../../bridge/', import.meta.url).pathname;
+const modeOf = (path) => lstatSync(path).mode & 0o777;
+
+// L7 for the installed host (macOS/Linux): the bridge folder is 0700; config.json (the bridge's own file) is 0600;
+// host.sh is owner-only and executable, 0700; the copied .mjs files are never writable by group or others, inside the 0700 folder;
+// the host manifest sits in the browser's own folder, readable by the browser, never writable by group or others.
+test('perm-b: installHost in a temp base gives a 0700 bridge folder, 0600 config.json, 0700 host.sh and no group/other write bits elsewhere', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'p2c-permb-')));
+  const base = join(root, 'Application Support', 'pick-to-claude');
+  const nmh = join(root, 'NativeMessagingHosts');
+  const config = { extensionId: 'a'.repeat(32), version: '1', home: join(root, 'home'), retentionDays: 7, bins: {} };
+  const { dest, hostSh, manifestFile } = installHost({ src: SRC, base, nmh, node: process.execPath, config });
+  assert.equal(modeOf(dest), 0o700, 'bridge folder');
+  assert.equal(modeOf(join(dest, 'config.json')), 0o600, 'config.json');
+  assert.equal(hostSh, join(dest, 'host.sh'));
+  assert.equal(modeOf(hostSh), 0o700, 'host.sh');
+  for (const f of runtimeFiles(SRC)) assert.equal(modeOf(join(dest, f)) & 0o022, 0, `${f} is not group/other writable`);
+  assert.equal(modeOf(manifestFile) & 0o022, 0, 'host manifest is not group/other writable');
+  // A reinstall over a loose folder tightens it again.
+  installHost({ src: SRC, base, nmh, node: process.execPath, config });
+  assert.equal(modeOf(dest), 0o700);
+  assert.equal(modeOf(join(dest, 'config.json')), 0o600);
 });
