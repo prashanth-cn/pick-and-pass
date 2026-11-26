@@ -15,11 +15,22 @@
     'keydown',
     'keyup',
   ];
-  const PROMPT = { width: 380, height: 230, gap: 8 };
+  const PROMPT = { width: 400, height: 290, grip: 22, gap: 8 };
   const MIN_REGION = 8;
   const HINT = '  · drag to pick a region';
   const MAX_WALK = 100000; // elements visited per look for shadow-root frames; a bigger page is cut off here
-  const { cssSelector, trimHtml, pickStyles, imageSource, fetchImage, toBase64 } = globalThis.P2C;
+  const {
+    cssSelector,
+    trimHtml,
+    pickStyles,
+    imageSource,
+    fetchImage,
+    toBase64,
+    placeNear,
+    clampPos,
+    anchorOf,
+    fromAnchor,
+  } = globalThis.P2C;
   const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
   const host = document.createElement('div');
@@ -63,6 +74,9 @@
   let region = null; // {x, y, width, height} (css px): the dragged rectangle
   let frame = 0;
   let stopFollowing = () => {};
+  let removed = false; // remove() ran: pick() may still be awaiting, and must then add nothing
+  let nudge = () => {}; // moves the prompt box once it exists
+  let stopDialog = () => {};
   // iframe -> {div, key}: a transparent cover inside the overlay and the rect it was last written with. The pointer
   // over an iframe sends its events to the frame's own document, so the cover catches them and lets the iframe be
   // picked as one element.
@@ -249,8 +263,10 @@
   }
 
   function remove() {
+    removed = true;
     stopListening();
     stopFollowing();
+    stopDialog();
     if (frame) cancelAnimationFrame(frame);
     chrome.runtime.onMessage.removeListener(onMessage);
     host.remove();
@@ -267,16 +283,6 @@
     label.style.cssText += ';display:block;left:8px;top:8px;background:#b91c1c';
     outline.style.display = 'none';
     setTimeout(remove, 4000);
-  }
-
-  function placeFrame(rect) {
-    const vw = innerWidth;
-    const vh = innerHeight;
-    const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
-    const left = clamp(rect.left, PROMPT.gap, vw - PROMPT.width - PROMPT.gap);
-    let top = rect.bottom + PROMPT.gap;
-    if (top + PROMPT.height > vh - PROMPT.gap) top = rect.top - PROMPT.gap - PROMPT.height;
-    return { left, top: clamp(top, PROMPT.gap, vh - PROMPT.height - PROMPT.gap) };
   }
 
   // The shortened url the image is recorded under ('inline svg' for markup).
@@ -339,14 +345,95 @@
     }
     if (reply?.type !== 'captured') return showError(`Failed: ${reply?.error ?? 'capture did not finish'}`);
     imagePromise?.then((image) => chrome.runtime.sendMessage({ type: 'image', token, image }).catch(() => {}));
+    if (removed) return;
     placeOutline(r);
     setGlow('live');
     followSelection(el, dragged);
+    const { dialogAnchor } = await chrome.storage.local.get('dialogAnchor');
+    if (removed) return;
+    showDialog(reply.tabId, r, dialogAnchor);
+  }
+
+  // The prompt box: a grip above the prompt iframe. Dragging or the arrow keys move it and save an anchor to the
+  // window corners (global, not per site); Home or a double-click on the grip puts it back next to the pick.
+  function showDialog(tabId, r, anchor) {
+    const size = { width: PROMPT.width, height: PROMPT.height + PROMPT.grip };
+    const view = () => ({ width: innerWidth, height: innerHeight });
+    const box = document.createElement('div');
+    box.style.cssText = `position:fixed;width:${size.width}px;height:${size.height}px;pointer-events:auto;border-radius:8px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.35);background:#fff`;
+    const grip = document.createElement('div');
+    grip.tabIndex = 0;
+    const hint = 'Move the dialog: drag it or use the arrow keys. Double-click puts it back next to the pick.';
+    grip.setAttribute('aria-label', hint);
+    grip.title = hint;
+    grip.textContent = '⠿  Pick to Claude';
+    grip.style.cssText = `height:${PROMPT.grip}px;box-sizing:border-box;padding:0 8px;cursor:grab;touch-action:none;user-select:none;color:#fff;font:11px/${PROMPT.grip}px system-ui,sans-serif;background:linear-gradient(90deg,#d97757,#e9a17c)`;
     const iframe = document.createElement('iframe');
-    iframe.src = `${chrome.runtime.getURL('prompt.html')}?tab=${reply.tabId}`;
-    const pos = placeFrame(r);
-    iframe.style.cssText = `position:fixed;left:${pos.left}px;top:${pos.top}px;width:${PROMPT.width}px;height:${PROMPT.height}px;border:0;border-radius:8px;box-shadow:0 4px 24px rgba(0,0,0,.35);pointer-events:auto;color-scheme:normal`;
-    shadow.append(iframe);
+    iframe.src = `${chrome.runtime.getURL('prompt.html')}?tab=${tabId}`;
+    iframe.style.cssText = `width:100%;height:${PROMPT.height}px;border:0;display:block;color-scheme:normal`;
+    box.append(grip, iframe);
+    let pos = anchor ? fromAnchor(anchor, view(), size, PROMPT.gap) : placeNear(r, view(), size, PROMPT.gap);
+    const put = (p) => {
+      pos = clampPos(p, view(), size, PROMPT.gap);
+      box.style.left = `${pos.left}px`;
+      box.style.top = `${pos.top}px`;
+      host.dataset.p2cDialog = [pos.left, pos.top, size.width, size.height].map(Math.round).join(',');
+    };
+    const save = () => chrome.storage.local.set({ dialogAnchor: anchorOf(pos, view(), size) }).catch(() => {});
+    const reset = () => {
+      chrome.storage.local.remove('dialogAnchor').catch(() => {});
+      put(placeNear(r, view(), size, PROMPT.gap));
+    };
+    const stop = (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    let from = null; // {x, y, left, top}: where a drag started
+    grip.addEventListener('pointerdown', (e) => {
+      stop(e);
+      if (e.button !== 0 || !e.isTrusted) return;
+      grip.setPointerCapture(e.pointerId);
+      from = { x: e.clientX, y: e.clientY, left: pos.left, top: pos.top };
+      grip.style.cursor = 'grabbing';
+    });
+    grip.addEventListener('pointermove', (e) => {
+      stop(e);
+      if (from) put({ left: from.left + e.clientX - from.x, top: from.top + e.clientY - from.y });
+    });
+    const end = (e) => {
+      stop(e);
+      if (!from) return;
+      from = null;
+      grip.style.cursor = 'grab';
+      if (e.type === 'pointerup') save();
+    };
+    grip.addEventListener('pointerup', end);
+    grip.addEventListener('pointercancel', end);
+    grip.addEventListener('dblclick', (e) => {
+      stop(e);
+      reset();
+    });
+    const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    grip.addEventListener('keydown', (e) => {
+      if (e.key === 'Home') {
+        stop(e);
+        reset();
+      } else if (ARROWS[e.key]) {
+        stop(e); // other keys (Tab) keep working
+        const step = e.shiftKey ? 50 : 10;
+        put({ left: pos.left + ARROWS[e.key][0] * step, top: pos.top + ARROWS[e.key][1] * step });
+        save();
+      }
+    });
+    nudge = (dx, dy) => {
+      put({ left: pos.left + dx, top: pos.top + dy });
+      save();
+    };
+    const onResize = () => put(pos);
+    window.addEventListener('resize', onResize);
+    stopDialog = () => window.removeEventListener('resize', onResize);
+    put(pos);
+    shadow.append(box);
     iframe.focus();
   }
 
@@ -415,6 +502,8 @@
 
   function onMessage(msg) {
     if (msg?.type === 'close') remove();
+    else if (msg?.type === 'nudge' && [msg.dx, msg.dy].every((n) => Number.isFinite(n) && Math.abs(n) <= 200))
+      nudge(msg.dx, msg.dy);
   }
 
   const api = { cancel };
