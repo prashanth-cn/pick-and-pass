@@ -7,7 +7,7 @@ import { log } from './log.mjs';
 import { buildMessage } from './message.mjs';
 import { readOne, writeOne } from './protocol.mjs';
 import { run } from './run.mjs';
-import { discard, loadPick, pickDir, stage, sweep, touch } from './store.mjs';
+import { addAttachment, discard, loadPick, pickDir, removeAttachment, stage, sweep, touch } from './store.mjs';
 import { listTargets, sendTo } from './targets/index.mjs';
 import { sweepMod } from './targets/mod.mjs';
 import { validateRequest } from './validate.mjs';
@@ -37,6 +37,11 @@ async function dispatch(req, ctx) {
       touch(config.home, req.pickId, ctx.now());
       return { ok: true, ...out };
     }
+    case 'attach':
+      return { ok: true, ...addAttachment(config.home, req.pickId, req.name, Buffer.from(req.base64, 'base64')) };
+    case 'detach':
+      removeAttachment(config.home, req.pickId, req.file);
+      return { ok: true };
     case 'discard':
       discard(config.home, req.pickId);
       return { ok: true };

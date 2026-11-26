@@ -3,7 +3,17 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { discard, loadPick, newPickId, pickDir, stage, sweep } from '../../bridge/store.mjs';
+import {
+  addAttachment,
+  discard,
+  loadPick,
+  newPickId,
+  pickDir,
+  removeAttachment,
+  safeName,
+  stage,
+  sweep,
+} from '../../bridge/store.mjs';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(8)]);
 const NOW = new Date('2026-11-26T10:15:00Z');
@@ -153,4 +163,69 @@ test('styles and text go into context.json; absent ones stay out', () => {
   assert.equal(withExtras.text, 'Hello');
   const plain = loadPick(h, stage(h, pick(), NOW).pickId);
   for (const k of ['styles', 'text', 'image']) assert.ok(!(k in plain), k);
+});
+
+test('att-a: modes 0700/0600 and the slot names', () => {
+  const h = home();
+  const { pickId, dir } = stage(h, pick(), NOW);
+  const a = addAttachment(h, pickId, 'a b.png', PNG);
+  const b = addAttachment(h, pickId, 'notes.md', Buffer.from('# hi'));
+  assert.deepEqual(a, { file: '1-a_b.png', type: 'image/png', bytes: PNG.length });
+  assert.equal(b.file, '2-notes.md');
+  assert.equal(mode(join(dir, 'attachments')), 0o700);
+  assert.equal(mode(join(dir, 'attachments', a.file)), 0o600);
+  assert.equal(mode(join(dir, 'context.json')), 0o600);
+  assert.deepEqual(loadPick(h, pickId).attachments, [a, b]);
+  removeAttachment(h, pickId, a.file);
+  assert.equal(addAttachment(h, pickId, 'c.txt', Buffer.from('x')).file, '1-c.txt');
+});
+
+test('att-b: a type outside the list is refused with the exact text', () => {
+  const h = home();
+  const { pickId } = stage(h, pick(), NOW);
+  assert.throws(() => addAttachment(h, pickId, 'run.sh', Buffer.from('x')), {
+    message: 'run.sh: this file type is not supported (images, PDF and text files only).',
+  });
+  assert.throws(() => addAttachment(h, pickId, 'noext', Buffer.from('x')), /not supported/);
+});
+
+test('att-c: a PNG named .pdf is refused', () => {
+  const h = home();
+  const { pickId, dir } = stage(h, pick(), NOW);
+  assert.throws(() => addAttachment(h, pickId, 'x.pdf', PNG), { message: 'x.pdf does not look like a pdf file.' });
+  assert.throws(() => addAttachment(h, pickId, 'x.txt', Buffer.from([65, 0, 66])), /does not look like a txt file/);
+  assert.equal(existsSync(join(dir, 'attachments')), false);
+});
+
+test('att-d: the 6th file and 20 MB overflow are refused', () => {
+  const h = home();
+  const { pickId } = stage(h, pick(), NOW);
+  for (let i = 0; i < 5; i++) addAttachment(h, pickId, `f${i}.txt`, Buffer.from('x'));
+  assert.throws(() => addAttachment(h, pickId, 'f6.txt', Buffer.from('x')), { message: 'Too many files: at most 5.' });
+  const h2 = home();
+  const p2 = stage(h2, pick(), NOW).pickId;
+  const big = Buffer.alloc(10 * 1024 * 1024, 'a');
+  addAttachment(h2, p2, 'a.txt', big);
+  addAttachment(h2, p2, 'b.txt', big);
+  assert.throws(() => addAttachment(h2, p2, 'c.txt', Buffer.from('x')), {
+    message: 'Attachments are limited to 20 MB in total.',
+  });
+});
+
+test('att-e: removeAttachment refuses ../x', () => {
+  const h = home();
+  const { pickId, dir } = stage(h, pick(), NOW);
+  addAttachment(h, pickId, 'a.txt', Buffer.from('x'));
+  assert.throws(() => removeAttachment(h, pickId, '../context.json'), /file is invalid/);
+  assert.throws(() => removeAttachment(h, pickId, '..'), /file is invalid/);
+  assert.ok(existsSync(join(dir, 'context.json')));
+  removeAttachment(h, pickId, '1-a.txt');
+  assert.deepEqual(loadPick(h, pickId).attachments, []);
+});
+
+test('safeName keeps a basename of safe characters, at most 80, never empty', () => {
+  assert.equal(safeName('../../etc/pa ss.png'), 'pa_ss.png');
+  assert.equal(safeName('a'.repeat(200)).length, 80);
+  assert.equal(safeName(''), 'file');
+  assert.equal(safeName('a\x1b[201~b.png'), 'a_[201~b.png'.replace(/[[~]/g, '_'));
 });
