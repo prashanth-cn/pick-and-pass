@@ -9,6 +9,7 @@ import { readOne, writeOne } from './protocol.mjs';
 import { run } from './run.mjs';
 import { discard, loadPick, pickDir, stage, sweep, touch } from './store.mjs';
 import { listTargets, sendTo } from './targets/index.mjs';
+import { sweepMod } from './targets/mod.mjs';
 import { validateRequest } from './validate.mjs';
 
 async function dispatch(req, ctx) {
@@ -50,6 +51,9 @@ export async function handle(req, ctx) {
     validateRequest(req);
     try {
       sweep(ctx.config.home, req.retentionDays ?? ctx.config.retentionDays, ctx.now());
+    } catch {}
+    try {
+      sweepMod(ctx.config.home, ctx.now());
     } catch {}
     reply = await dispatch(req, ctx);
   } catch (err) {

@@ -27,6 +27,7 @@ export function loadConfig(env = process.env) {
     extensionId: file.extensionId ?? (manifest.key ? extensionId(manifest.key) : ''),
     home: env.P2C_HOME ?? file.home ?? join(homedir(), 'Library', 'Caches', 'pick-to-claude'),
     retentionDays: file.retentionDays ?? 7,
+    ackTimeoutMs: Number(env.P2C_ACK_TIMEOUT_MS) || 8000,
     bins: {
       rex: env.P2C_REX_BIN ?? bins.rex ?? 'rex',
       claude: env.P2C_CLAUDE_BIN ?? bins.claude ?? 'claude',

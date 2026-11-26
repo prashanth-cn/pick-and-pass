@@ -6,9 +6,11 @@ const KINDS = ['rex-pane', 'new-session', 'desktop'];
 const PICK_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
 const BLOCK_ID = /^block:[0-9a-f-]{36}$/;
 const SESSION_ID = /^session:[0-9a-f-]{36}$/;
+const MOD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 export const isPickId = (s) => typeof s === 'string' && PICK_ID.test(s);
+export const isModId = (s) => typeof s === 'string' && MOD_ID.test(s);
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
