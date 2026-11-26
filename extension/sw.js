@@ -396,12 +396,15 @@ async function onCancel(tabId, notify, { pickId: named, token } = {}) {
 }
 
 // The tab closed or its page went away: the prompt went with it. The pick goes like a cancel, unless it was sent (D1, D2).
-async function dropTab(tabId) {
+// `token`: the pick the caller decided on; a newer pick that landed meanwhile is left alone.
+async function dropTab(tabId, token) {
   const seen = staging.get(tabId);
   let rec;
   try {
     rec = await currentPick(tabId);
   } catch {}
+  const now = rec?.token ?? stagingTokens.get(tabId);
+  if (token !== undefined && now !== undefined && now !== token) return;
   if (rec && !rec.sent) await dropStaged(rec.pickId);
   await forget(tabId, { notify: false, only: seen });
 }
@@ -415,7 +418,7 @@ async function checkTab(tabId) {
   try {
     alive = (await chrome.tabs.sendMessage(tabId, { type: 'alive' }, { frameId: 0 }))?.token;
   } catch {}
-  if (alive !== token) await dropTab(tabId);
+  if (alive !== token) await dropTab(tabId, token);
 }
 
 // At every worker start: the saved picks of tabs that are gone, or whose page went away, are dropped.

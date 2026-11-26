@@ -638,6 +638,37 @@ test('tab-f: after a worker restart an open prompt keeps its pick and can send',
   assert.equal(writeCalls().length, writes + 1);
 });
 
+test('tab-g: a new pick that lands while the alive check is out is not dropped', async () => {
+  await page.reload();
+  const { frame } = await pickCard(page, server.url);
+  const tabId = await tabIdOf(server.url);
+  const before = await pendingOf(tabId);
+  assert.ok(before?.token);
+  await h.sw.evaluate(() => {
+    const orig = chrome.tabs.sendMessage.bind(chrome.tabs);
+    chrome.tabs.sendMessage = async (id, msg, opts) => {
+      if (msg?.type !== 'alive') return orig(id, msg, opts);
+      await new Promise((r) => setTimeout(r, 800));
+      chrome.tabs.sendMessage = orig;
+      return { token: 'a-dead-picker' };
+    };
+  });
+  const check = h.sw.evaluate((tabId) => checkTab(tabId), tabId);
+  await sleep(200);
+  await h.sw.evaluate(async (tabId) => {
+    const key = `pending:${tabId}`;
+    const rec = (await chrome.storage.session.get(key))[key];
+    const next = { ...rec, token: 'newer-token' };
+    await chrome.storage.session.set({ [key]: next });
+    staging.set(tabId, Promise.resolve(next)); // what a real new pick sets
+    stagingTokens.set(tabId, 'newer-token');
+  }, tabId);
+  await check;
+  assert.equal((await pendingOf(tabId))?.token, 'newer-token');
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
+});
+
 test('e: the prompt iframe loads on a page with CSP frame-src none', async () => {
   const csp = await h.context.newPage();
   await csp.goto(`${cspServer.url}/page.html`);
