@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
-const { cutLabel, nativeError, orderTargets, targetKey, targetLabel } = createRequire(import.meta.url)(
+const { cutLabel, nativeError, orderTargets, pingText, targetKey, targetLabel } = createRequire(import.meta.url)(
   '../../extension/lib/targets.js',
 );
 
@@ -68,4 +68,12 @@ test('cutLabel keeps a label of 200 characters or fewer and cuts a longer one to
   assert.equal(cutLabel('a'.repeat(200)).length, 200);
   assert.equal(cutLabel('a'.repeat(250)).length, 200);
   assert.equal(cutLabel(targetLabel(pane('b', 'idle', 'T'.repeat(250)))), 'T'.repeat(200));
+});
+
+test('pingText names what the bridge found', () => {
+  assert.equal(pingText({ version: '0.1.0', rex: true, claude: true }), 'Bridge OK (v0.1.0), rex found, claude found');
+  assert.equal(
+    pingText({ version: '0.1.0', rex: false, claude: false }),
+    'Bridge OK (v0.1.0), rex not found, claude not found',
+  );
 });

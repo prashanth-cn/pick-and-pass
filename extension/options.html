@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Pick to Claude options</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <h1>Pick to Claude</h1>
+    <section>
+      <label><input id="submit" type="checkbox" checked /> Press Enter after pasting</label>
+    </section>
+    <section>
+      <label>Keep picks <input id="days" type="number" min="1" max="30" step="1" value="7" /> days</label>
+      <div id="days-note" role="status"></div>
+    </section>
+    <section>
+      Shortcut: <strong id="shortcut"></strong>
+      <button id="change-shortcut" type="button">Change shortcut</button>
+    </section>
+    <section>
+      <div id="bridge" role="status">Checking the bridge...</div>
+    </section>
+    <script src="lib/targets.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

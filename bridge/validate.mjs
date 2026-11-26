@@ -85,6 +85,11 @@ function validatePick(p) {
 export function validateRequest(req) {
   if (!isObject(req)) throw new Error('request must be an object');
   if (!OPS.includes(req.op)) throw new Error('unknown op');
+  if (
+    req.retentionDays !== undefined &&
+    !(Number.isInteger(req.retentionDays) && req.retentionDays >= 1 && req.retentionDays <= 30)
+  )
+    throw new Error('retentionDays must be a whole number from 1 to 30');
   if (req.op === 'stage') validatePick(req.pick);
   if (req.op === 'send' || req.op === 'discard') {
     if (!isPickId(req.pickId)) throw new Error('pickId is invalid');

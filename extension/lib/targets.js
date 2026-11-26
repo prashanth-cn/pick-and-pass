@@ -44,7 +44,12 @@
     return message;
   }
 
-  const api = { basename, targetKey, targetLabel, cutLabel, orderTargets, nativeError };
+  // Status line of the options page from a `ping` reply.
+  function pingText(r) {
+    return `Bridge OK (v${r.version}), rex ${r.rex ? 'found' : 'not found'}, claude ${r.claude ? 'found' : 'not found'}`;
+  }
+
+  const api = { basename, targetKey, targetLabel, cutLabel, orderTargets, nativeError, pingText };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else globalThis.P2C = Object.assign(globalThis.P2C || {}, api);
 })();
