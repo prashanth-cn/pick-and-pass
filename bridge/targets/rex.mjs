@@ -1,0 +1,114 @@
+import { basename } from 'node:path';
+import { bracketed, field } from '../message.mjs';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function rex(ctx, args, input) {
+  let r;
+  try {
+    r = await ctx.run(ctx.config.bins.rex, args, input === undefined ? {} : { input });
+  } catch (err) {
+    if (err.code === 'ENOENT') throw new Error('rex not found');
+    throw err;
+  }
+  if (r.code !== 0) throw new Error(`rex ${args[0]} failed: ${r.stderr.trim().slice(0, 300)}`);
+  return r.stdout;
+}
+
+async function rexJson(ctx, args) {
+  const out = await rex(ctx, args);
+  try {
+    return JSON.parse(out);
+  } catch {
+    throw new Error(`rex ${args[0]} returned text that is not JSON`);
+  }
+}
+
+const call = (ctx, sid, bid, method) => rexJson(ctx, ['block', 'call', '-s', sid, '-b', bid, method]);
+
+export const isClaude = (fg) =>
+  !!fg &&
+  (fg.argv0 === 'claude' || /\/claude$/.test(fg.invoked_path ?? '') || /\/claude\/versions\//.test(fg.path ?? ''));
+
+export const rootState = (records) =>
+  (records ?? []).find((r) => !r.id && r.effective_app === 'claude-code')?.state ?? 'unknown';
+
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+export async function list(ctx) {
+  const ls = await rexJson(ctx, ['ls', '--json']);
+  const sessions = (ls.sessions ?? []).map((s) => ({ sessionId: s.session_id, label: s.label }));
+  const blocks = (
+    await Promise.all(
+      sessions.map(async (s) => {
+        try {
+          const bl = await rexJson(ctx, ['block', 'ls', '-s', s.sessionId, '--json']);
+          return (bl.blocks ?? []).map((b) => ({ s, b }));
+        } catch {
+          return [];
+        }
+      }),
+    )
+  ).flat();
+  const panes = await mapLimit(blocks, 8, async ({ s, b }) => {
+    try {
+      const proc = await call(ctx, s.sessionId, b.block_id, 'process');
+      if (!isClaude(proc.foreground)) return null;
+      const [title, status] = await Promise.all([
+        call(ctx, s.sessionId, b.block_id, 'title'),
+        call(ctx, s.sessionId, b.block_id, 'program_status'),
+      ]);
+      return {
+        kind: 'rex-pane',
+        blockId: b.block_id,
+        sessionId: s.sessionId,
+        session: s.label,
+        title: title.title ?? '',
+        cwd: proc.foreground.cwd ?? '',
+        state: rootState(status.records),
+      };
+    } catch {
+      return null;
+    }
+  });
+  return { panes: panes.filter(Boolean), sessions };
+}
+
+export async function send(ctx, target, { text, submit, requireClaude = true }) {
+  const { sessionId: sid, blockId: bid } = target;
+  let state = 'unknown';
+  if (requireClaude) {
+    const proc = await call(ctx, sid, bid, 'process');
+    if (!isClaude(proc.foreground)) {
+      throw new Error(`That pane is no longer running Claude Code (now: ${proc.foreground?.name ?? 'nothing'})`);
+    }
+    const status = await call(ctx, sid, bid, 'program_status');
+    state = rootState(status.records);
+    if (state === 'blocked') {
+      throw new Error(
+        'Claude in that pane is waiting for your answer (permission or question). Answer it, then send again.',
+      );
+    }
+    const modes = await call(ctx, sid, bid, 'modes');
+    if (!(modes.modes ?? []).some((m) => m.name === 'bracketed_paste' && m.set)) {
+      throw new Error('That pane is not accepting pastes right now.');
+    }
+  }
+  await rex(ctx, ['block', 'call', '-s', sid, '-b', bid, 'write', '-'], JSON.stringify({ data: bracketed(text) }));
+  await (ctx.sleep ?? sleep)(150);
+  if (submit) await rex(ctx, ['send-key', '-s', sid, '-b', bid, 'enter']);
+  const label = field(target.label || basename(target.cwd ?? '') || 'Claude', 200);
+  const queued = state === 'working';
+  return { detail: queued ? `Queued in ${label} (Claude is working)` : `Sent to ${label}`, queued };
+}

@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { loadConfig } from '../../bridge/config.mjs';
+import { handle } from '../../bridge/host.mjs';
+import { log } from '../../bridge/log.mjs';
+import { encode, readOne } from '../../bridge/protocol.mjs';
+import { scenarioState } from '../fixtures/fake-rex-setup.mjs';
+
+const HOST = new URL('../../bridge/host.mjs', import.meta.url).pathname;
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(8)]).toString(
+  'base64',
+);
+
+function callHost(origin, req, home) {
+  const child = spawn(process.execPath, [HOST, origin], {
+    env: { ...process.env, P2C_HOME: home },
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  child.stdin.end(encode(req));
+  const exited = new Promise((resolve) => child.on('exit', resolve));
+  return Promise.all([readOne(child.stdout), exited]);
+}
+
+test('the host answers a framed ping for the pinned extension id and exits 0', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const id = loadConfig().extensionId;
+  assert.match(id, /^[a-p]{32}$/);
+  const [reply, code] = await callHost(`chrome-extension://${id}/`, { op: 'ping' }, home);
+  assert.equal(code, 0);
+  assert.equal(reply.ok, true);
+  assert.equal(reply.home, home);
+  assert.equal(reply.version, '0.1.0');
+});
+
+test('a wrong caller is rejected', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const [reply] = await callHost('chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/', { op: 'ping' }, home);
+  assert.deepEqual(reply, { ok: false, error: 'unknown caller' });
+});
+
+function ctxWith(home) {
+  const state = scenarioState();
+  const calls = [];
+  const run = async (_file, args, opts = {}) => {
+    calls.push({ args, input: opts.input });
+    const flag = (n) => args[args.indexOf(n) + 1];
+    const out = (o) => ({ code: 0, stdout: JSON.stringify(o), stderr: '' });
+    if (args[1] === 'call') {
+      const bid = flag('-b');
+      const method = args[args.indexOf(bid) + 1];
+      return out(method === 'write' ? { ok: true } : state.replies[bid][method]);
+    }
+    return out({ ok: true });
+  };
+  const config = { home, retentionDays: 7, extensionId: 'x', bins: { rex: '/no/rex', claude: '/no/claude' } };
+  return {
+    ctx: { config, run, log, now: () => new Date('2026-11-26T10:15:00Z'), sleep: async () => {} },
+    calls,
+    state,
+  };
+}
+
+test('stage then send: the paste holds the prompt once, with no escape characters inside', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const { ctx, calls, state } = ctxWith(home);
+  const evil = 'x\x1b[201~y';
+  const staged = await handle(
+    {
+      op: 'stage',
+      pick: {
+        url: `https://example.com/secret/path?token=1&${evil}`,
+        selector: `#a${evil}`,
+        tag: 'div',
+        rect: { x: 0, y: 0, width: 10, height: 10 },
+        viewport: { width: 100, height: 100 },
+        scale: 1,
+        clipped: false,
+        region: false,
+        shotPng: PNG,
+      },
+    },
+    ctx,
+  );
+  assert.equal(staged.ok, true, staged.error);
+  const reply = await handle(
+    {
+      op: 'send',
+      pickId: staged.pickId,
+      prompt: `make this blue ${evil}`,
+      target: { kind: 'rex-pane', blockId: state.ids.A, sessionId: state.ids.S1, label: 'Plan tool' },
+      submit: true,
+    },
+    ctx,
+  );
+  assert.deepEqual(reply, { ok: true, detail: 'Sent to Plan tool', queued: false });
+  const { data } = JSON.parse(calls.find((c) => c.args.includes('write')).input);
+  assert.equal(data.split('\x1b[201~').length, 2);
+  assert.ok(data.startsWith('\x1b[200~make this blue x[201~y\n\n<picked-element'));
+  assert.ok(data.includes(`screenshot: ${staged.dir}/shot.png`));
+  const logText = readFileSync(join(home, 'bridge.log'), 'utf8');
+  assert.ok(logText.includes('"origin":"https://example.com"'));
+  for (const secret of ['secret/path', 'token=1', 'make this blue', '#a']) assert.ok(!logText.includes(secret), secret);
+});
+
+test('handle never throws and the log holds no prompt text or URL path', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const { ctx } = ctxWith(home);
+  assert.deepEqual(
+    await handle({ op: 'send', pickId: 'bad', prompt: 'TOPSECRET', target: { kind: 'desktop' }, submit: true }, ctx),
+    {
+      ok: false,
+      error: 'pickId is invalid',
+    },
+  );
+  assert.deepEqual(await handle(null, ctx), { ok: false, error: 'request must be an object' });
+  const logText = readFileSync(join(home, 'bridge.log'), 'utf8');
+  assert.ok(!logText.includes('TOPSECRET'));
+  assert.ok(logText.includes('"op":"send"'));
+});
+
+test('targets with rex missing answers "rex not found", not an empty list', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const { ctx } = ctxWith(home);
+  ctx.run = async (file) => {
+    throw Object.assign(new Error(`${file} could not run: spawn ${file} ENOENT`), { code: 'ENOENT' });
+  };
+  assert.deepEqual(await handle({ op: 'targets' }, ctx), { ok: false, error: 'rex not found' });
+});
+
+test('a request cannot switch off the Claude check (requireClaude is ignored)', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const { ctx, calls, state } = ctxWith(home);
+  const staged = await handle(
+    {
+      op: 'stage',
+      pick: {
+        url: 'https://example.com/',
+        selector: '#a',
+        tag: 'div',
+        rect: { x: 0, y: 0, width: 10, height: 10 },
+        viewport: { width: 100, height: 100 },
+        scale: 1,
+        clipped: false,
+        region: false,
+        shotPng: PNG,
+      },
+    },
+    ctx,
+  );
+  assert.equal(staged.ok, true, staged.error);
+  const reply = await handle(
+    {
+      op: 'send',
+      pickId: staged.pickId,
+      prompt: 'hello',
+      requireClaude: false,
+      target: { kind: 'rex-pane', blockId: state.ids.B, sessionId: state.ids.S1, requireClaude: false },
+      submit: true,
+    },
+    ctx,
+  );
+  assert.deepEqual(reply, { ok: false, error: 'That pane is no longer running Claude Code (now: zsh)' });
+  assert.ok(!calls.some((c) => c.args.includes('write')));
+});
