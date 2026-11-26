@@ -183,7 +183,7 @@ test('installHost copies the runtime files, writes config.json, host.sh and the 
   for (const file of RUNTIME) assert.deepEqual(readFileSync(join(dest, file)), readFileSync(join(SRC, file)));
   assert.deepEqual(JSON.parse(readFileSync(join(dest, 'config.json'), 'utf8')), f.config);
   assert.equal(readFileSync(hostSh, 'utf8'), hostScript(process.execPath, dest));
-  assert.equal(statSync(hostSh).mode & 0o777, 0o755);
+  assert.equal(statSync(hostSh).mode & 0o777, 0o700);
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
   assert.deepEqual(manifest, hostManifest({ hostSh: join(dest, 'host.sh'), id: ID }));
   assert.match(manifest.path, /Application Support/);

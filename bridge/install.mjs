@@ -95,7 +95,7 @@ export function installHost({
   }
   const hostSh = join(dest, hostFile);
   writeFileSync(hostSh, win ? hostCmd(node, dest) : hostScript(node, dest));
-  if (!win) chmodSync(hostSh, 0o755);
+  if (!win) chmodSync(hostSh, 0o700);
   // win32 keeps the manifest next to the bridge copy; the registry points each browser at it.
   const text = `${JSON.stringify(hostManifest({ hostSh, id: config.extensionId, storeIds: config.storeIds }), null, 2)}\n`;
   const manifestFiles = (win ? [base] : nmhs).map((dir) => {
