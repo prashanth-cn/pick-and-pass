@@ -353,8 +353,8 @@
   function stopListening() {
     picking = false;
     for (const t of EVENTS) window.removeEventListener(t, onEvent, true);
-    window.removeEventListener('scroll', redraw, true);
-    window.removeEventListener('resize', redraw);
+    window.removeEventListener('scroll', onMove, true);
+    window.removeEventListener('resize', onMove);
     window.removeEventListener('blur', endDrag);
     for (const w of frameWins) {
       try {
@@ -446,13 +446,15 @@
     if (dragged && el.localName === 'canvas') {
       const cs = getComputedStyle(el);
       const side = (n) => (parseFloat(cs[`border${n}Width`]) || 0) + (parseFloat(cs[`padding${n}`]) || 0);
-      info.canvas = canvasBox({
+      const box = canvasBox({
         elRect: rectOf(el),
         border: { l: side('Left'), t: side('Top'), r: side('Right'), b: side('Bottom') },
         backing: { width: el.width, height: el.height },
         region: dragged,
         dpr: devicePixelRatio,
       });
+      // A canvas with no content area or no backing store has no canvas coordinates (they would be Infinity or NaN).
+      if (box.cssWidth > 0 && box.cssHeight > 0 && box.width > 0 && box.height > 0) info.canvas = box;
     }
     if (el.ownerDocument !== document) {
       info.frame = { selectors: frameChain(el).map(cssSelector), url: el.ownerDocument.location.href };
@@ -589,6 +591,13 @@
   function endSmart() {
     smart = null;
     region = null;
+    chrome.runtime.sendMessage({ type: 'dropProbe' }).catch(() => {}); // the service worker forgets the probe's screenshot
+  }
+
+  // A scroll or resize moves the content under a smart box: back to hovering, so the box, selector and screenshot agree.
+  function onMove() {
+    if (smart) endSmart();
+    redraw();
   }
 
   function showNote(text) {
@@ -723,8 +732,8 @@
   const api = { cancel };
   window.__p2c = api;
   for (const t of EVENTS) window.addEventListener(t, onEvent, true);
-  window.addEventListener('scroll', redraw, true);
-  window.addEventListener('resize', redraw);
+  window.addEventListener('scroll', onMove, true);
+  window.addEventListener('resize', onMove);
   window.addEventListener('blur', endDrag);
   syncCovers(); // at once: an iframe's own document gets the first pointer events until its cover exists
   redraw();

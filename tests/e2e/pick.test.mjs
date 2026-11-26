@@ -1266,6 +1266,63 @@ test('smart-e: one probe + pick makes one capture', async () => {
   }
 });
 
+test('smart-f: a scroll after the smart box returns to hovering and the next pick takes a fresh capture', async () => {
+  const p = await canvasPage();
+  try {
+    await p.evaluate(() => {
+      document.body.style.height = '3000px';
+    });
+    const count = () => h.sw.evaluate(() => globalThis.__p2cCaptures);
+    const base = await count();
+    await clickAt(p, BLUE_AT, 'object');
+    assert.equal(await glowOf(p), 'live');
+    await p.evaluate(() => window.scrollBy(0, 50));
+    await waitFor(async () => (await labelOf(p))?.startsWith('canvas'), { what: 'hovering again after the scroll' });
+    assert.equal(await glowOf(p), 'static');
+    await p.keyboard.press('Enter');
+    const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+    await frame.waitForFunction(() => document.activeElement?.id === 'prompt');
+    assert.equal((await count()) - base, 2);
+    await frame.locator('#prompt').press('Escape');
+    await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+test('smart-g: a canvas with no content area is picked without a canvas field', async () => {
+  const p = await canvasPage();
+  try {
+    await p.evaluate(() => {
+      const c = document.getElementById('plot');
+      c.style.boxSizing = 'border-box';
+      c.style.border = '200px solid #ccc'; // 400x200 css px box, so no content area
+    });
+    const known = pickDirs();
+    await startPicker(server.url);
+    await p.mouse.move(120, 120);
+    await p.mouse.down();
+    await p.mouse.move(420, 270, { steps: 5 });
+    await p.mouse.up();
+    const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+    await frame.waitForFunction(
+      () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
+    );
+    const before = writeCalls().length;
+    await frame.locator('#prompt').fill('empty canvas');
+    await frame.locator('#prompt').press('Enter');
+    await waitFor(() => writeCalls().length > before, { what: 'write call' });
+    const dir = join(picks, pickDirs().find((n) => !known.includes(n)) ?? 'none');
+    const ctx = JSON.parse(readFileSync(join(dir, 'context.json'), 'utf8'));
+    assert.equal(ctx.tag, 'canvas');
+    assert.equal(ctx.region, true);
+    assert.equal(ctx.canvas, undefined);
+    await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
 test('frame-g: a frame that goes cross-origin mid-pick does not break the cancel', async () => {
   const p = await framesPage();
   const errors = [];

@@ -50,6 +50,7 @@ Not supported yet.
 3. Press `ArrowUp` or `ArrowDown` to move to the parent or child of the element.
 4. Press `Enter` to pick the highlighted element. Press `Esc` to cancel.
    On a canvas or video, a click outlines the object under the pointer instead: press `Enter` to pick it, or `Esc` to go back. `Enter` while hovering still picks the whole canvas.
+   Canvas coordinates do not account for CSS transforms or `object-fit` on the canvas.
 5. Type your prompt and send it.
 
 ## Targets

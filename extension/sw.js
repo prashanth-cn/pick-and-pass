@@ -221,6 +221,10 @@ const handlers = {
     await chrome.tabs.sendMessage(msg.tabId, { type: 'nudge', dx: msg.dx, dy: msg.dy });
     return { ok: true };
   },
+  dropProbe: async (msg, sender) => {
+    probes.delete(sender.tab?.id);
+    return { ok: true };
+  },
   close: async (msg, sender) => {
     await forget(msg.tabId ?? sender.tab?.id);
     return { ok: true };
