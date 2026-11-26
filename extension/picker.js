@@ -95,6 +95,7 @@
   let noteTimer = 0;
   let frame = 0;
   let stopFollowing = () => {};
+  let pickedToken; // the token of the pick this picker sent: a cancel names it, so it can only discard that pick
   let removed = false; // remove() ran: pick() may still be awaiting, and must then add nothing
   let nudge = () => {}; // moves the prompt box once it exists
   let stopDialog = () => {};
@@ -407,7 +408,7 @@
 
   function cancel() {
     remove();
-    chrome.runtime.sendMessage({ type: 'cancel' }).catch(() => {});
+    chrome.runtime.sendMessage({ type: 'cancel', token: pickedToken }).catch(() => {});
   }
 
   function showError(text) {
@@ -499,6 +500,7 @@
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     let reply;
     try {
+      pickedToken = token;
       reply = await chrome.runtime.sendMessage(info);
     } catch (err) {
       reply = { type: 'error', error: err.message };

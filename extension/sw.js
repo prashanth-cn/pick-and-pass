@@ -28,6 +28,7 @@ globalThis.__p2cCaptures = 0;
 
 // tabId -> Promise<{pickId, thumb, size}>; the same record is kept in chrome.storage.session in case this worker restarts.
 const staging = new Map();
+const stagingTokens = new Map(); // tabId -> the picker's token of the pick in staging, so a picker cancel names it
 
 // The staging of a pick waits here for the picker's image message (lib/imagewait.js).
 const imageWaits = createImageWaits(IMAGE_WAIT_MS);
@@ -252,6 +253,7 @@ async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
     pickId: staged.pickId,
     thumb: `data:image/jpeg;base64,${toBase64(await thumbBlob.arrayBuffer())}`,
     size: { width: Math.round(info.rect.width), height: Math.round(info.rect.height) },
+    token: info.token, // the picker's name for this pick; a cancel from it carries the same
   };
   await keepPick(record, pick);
   await chrome.storage.session.set({ [`pending:${tabId}`]: record });
@@ -314,6 +316,7 @@ async function onPicked(msg, sender) {
   const staged = stagePick(tabId, msg, shotUrl, imagePromise, sender.frameId === 0 ? msg.sceneAt : undefined);
   staged.catch(() => {});
   staging.set(tabId, staged);
+  stagingTokens.set(tabId, msg.token);
   return { type: 'captured', tabId };
 }
 
@@ -326,18 +329,34 @@ async function currentPick(tabId) {
 }
 
 // Drops the pick record; tells the page to remove its prompt iframe unless the picker itself asked (it is gone already).
-async function forget(tabId, { notify = true } = {}) {
+// `only`: the staging entry the caller saw when it began; a newer pick for the tab (a stale cancel that is still
+// awaiting) is left alone, or its folder would be untracked and a later Esc could not discard it.
+async function forget(tabId, opts = {}) {
+  const { notify = true } = opts;
+  if ('only' in opts && staging.get(tabId) !== opts.only) return;
   imageWaits.drop(tabId);
   probes.delete(tabId);
   staging.delete(tabId);
+  stagingTokens.delete(tabId);
   await chrome.storage.session.remove(`pending:${tabId}`);
   if (notify) await chrome.tabs.sendMessage(tabId, { type: 'close' }).catch(() => {});
 }
 
-async function onCancel(tabId, notify) {
-  imageWaits.drop(tabId); // a cancel must not wait for a slow image
+// A cancel names the pick it cancels: the prompt by its pickId (null until it has loaded it), the picker by the
+// token of the pick it sent (kept in the pick's record, so it still matches after the service worker restarts).
+// One that names none (the hover Esc) discards nothing, and one that names a pick that is no longer the tab's
+// current pick (a slow, stale cancel) leaves the newer pick alone.
+async function onCancel(tabId, notify, { pickId: named, token } = {}) {
+  const seen = staging.get(tabId);
+  if (named === undefined && token === undefined) return forget(tabId, { notify, only: seen });
+  // A pick still in staging that this cancel names (stagingTokens is a cache of the record's token): a cancel must not
+  // wait for its slow image. A named pickId only exists once staging is over, so there is no image wait to drop.
+  if (named === null || (token !== undefined && stagingTokens.get(tabId) === token)) imageWaits.drop(tabId);
   try {
-    const { pickId } = await currentPick(tabId);
+    const current = await currentPick(tabId);
+    if (named === undefined ? current.token !== token : named !== null && named !== current.pickId) return;
+    imageWaits.drop(tabId);
+    const { pickId } = current;
     try {
       await native({ op: 'discard', pickId });
     } finally {
@@ -345,7 +364,7 @@ async function onCancel(tabId, notify) {
       if (await pickUnused(db, pickId)) await deletePick(db, pickId);
     }
   } catch {}
-  await forget(tabId, { notify });
+  await forget(tabId, { notify, only: seen });
 }
 
 const handlers = {
@@ -438,7 +457,7 @@ const handlers = {
     return { ok: true };
   },
   cancel: async (msg, sender) => {
-    await onCancel(msg.tabId ?? sender.tab?.id, msg.tabId !== undefined);
+    await onCancel(msg.tabId ?? sender.tab?.id, msg.tabId !== undefined, msg);
     return { ok: true };
   },
 };
