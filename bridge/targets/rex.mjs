@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { basename } from 'node:path';
 import { claudeUsable } from '../claude-bin.mjs';
 import { bracketed, field, stripControl } from '../message.mjs';
+import { EFFORTS, MODELS } from '../validate.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -116,6 +117,14 @@ export async function send(ctx, target, { text, submit, requireClaude = true }) 
   return { detail: queued ? `Queued in ${label} (Claude is working)` : `Sent to ${label}`, queued };
 }
 
+// --model and --effort for claude, only from the fixed lists: a free string never reaches argv (the bridge checks again).
+export function sessionFlags(target) {
+  const { model, effort } = target;
+  if (model && !MODELS.includes(model)) throw new Error('target.model is not supported');
+  if (effort && !EFFORTS.includes(effort)) throw new Error('target.effort is not supported');
+  return [...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])];
+}
+
 // A new Claude in the target's folder: a window in an existing session, or a new session when Rex has none.
 // text goes to claude as one argv element (no terminal paste); it is stripped again so no control byte survives.
 export async function newSession(ctx, target, { text }) {
@@ -132,13 +141,14 @@ export async function newSession(ctx, target, { text }) {
   // A leading space keeps claude from reading a prompt that starts with - as a flag.
   const stripped = stripControl(text);
   const prompt = stripped.startsWith('-') ? ` ${stripped}` : stripped;
+  const flags = sessionFlags(target);
   const { sessions = [] } = await rexJson(ctx, ['ls', '--json']);
   const sid = sessions.find((s) => s.session_id === target.sessionId)?.session_id ?? sessions[0]?.session_id;
   if (sid === undefined) {
-    await rex(ctx, ['new', 'claude', '-c', realCwd, '--json', '--', claudeBin, prompt]);
+    await rex(ctx, ['new', 'claude', '-c', realCwd, '--json', '--', claudeBin, ...flags, prompt]);
   } else {
     const label = `claude-${field(basename(realCwd) || realCwd, 100)}`;
-    await rex(ctx, ['window', 'new', '-s', sid, '-c', realCwd, '--json', label, '--', claudeBin, prompt]);
+    await rex(ctx, ['window', 'new', '-s', sid, '-c', realCwd, '--json', label, '--', claudeBin, ...flags, prompt]);
   }
   return { detail: `Started Claude in ${field(basename(cwd) || cwd, 200)}` };
 }

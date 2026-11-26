@@ -169,6 +169,7 @@ input[hidden] {
   font-weight: 600;
   pointer-events: none;
 }
+#session-opts[hidden],
 #drop[hidden],
 #chips[hidden] {
   display: none;

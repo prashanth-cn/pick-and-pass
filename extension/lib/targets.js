@@ -111,7 +111,22 @@
     return `Bridge OK (v${r.version}), ${part('rex', r.rex)}, ${part('claude', r.claude)}`;
   }
 
+  // The same lists as the bridge (bridge/validate.mjs); the bridge checks them again.
+  const MODELS = ['best', 'opus', 'sonnet', 'haiku', 'fable', 'opus[1m]', 'sonnet[1m]', 'opusplan'];
+  const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+  // model and effort for the send target: only a listed, non-empty value is kept.
+  function sessionOptions(model, effort) {
+    return {
+      ...(MODELS.includes(model) && { model }),
+      ...(EFFORTS.includes(effort) && { effort }),
+    };
+  }
+
   const api = {
+    MODELS,
+    EFFORTS,
+    sessionOptions,
     basename,
     targetKey,
     targetLabel,

@@ -742,6 +742,45 @@ test('q: a folder that does not exist is refused, the text stays', async () => {
   await p.close();
 });
 
+test('opt-c: a new session with model sonnet and effort low passes the flags; the button says Start session; the next pick remembers both', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p2c-opt-'));
+  try {
+    const before = nsCalls().length;
+    const { p, frame } = await openPrompt();
+    const send = frame.locator('#send');
+    const paneKey = await frame
+      .locator('#target option')
+      .evaluateAll((os) => os.find((o) => o.value.startsWith('rex:'))?.value);
+    await frame.locator('#target').selectOption(paneKey);
+    assert.equal(await send.textContent(), 'Send');
+    assert.equal(await frame.locator('#session-opts').isVisible(), false);
+    await frame.locator('#target').selectOption({ label: 'New session in another folder…' });
+    assert.equal(await send.textContent(), 'Start session');
+    assert.equal(await send.getAttribute('title'), 'Enter sends · Shift+Enter adds a line');
+    assert.equal(await frame.locator('#model').inputValue(), '', 'defaults to no flag');
+    assert.equal(await frame.locator('#effort').inputValue(), '');
+    await frame.locator('#model').selectOption('sonnet');
+    await frame.locator('#effort').selectOption('low');
+    await frame.locator('#folder').fill(dir);
+    await frame.locator('#prompt').fill('go');
+    await send.click();
+    await frame.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Started Claude in'));
+    const argv = nsCalls()[before].argv;
+    assert.deepEqual(argv.slice(8, 14), ['--', CLAUDE_BIN, '--model', 'sonnet', '--effort', 'low']);
+    assert.equal(argv.length, 15);
+    await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
+    await p.close();
+
+    const second = await openPrompt();
+    await second.frame.locator('#target').selectOption({ label: 'New session in another folder…' });
+    assert.equal(await second.frame.locator('#model').inputValue(), 'sonnet');
+    assert.equal(await second.frame.locator('#effort').inputValue(), 'low');
+    await second.p.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const glowOf = (p) => p.evaluate(() => document.querySelector('[data-p2c-glow]')?.dataset.p2cGlow);
 const rectOf = (p) => p.evaluate(() => document.querySelector('[data-p2c-rect]')?.dataset.p2cRect);
 
