@@ -9,7 +9,7 @@ const JXA =
 export const BUNDLE_ID = 'com.anthropic.claudefordesktop';
 
 export function available(ctx) {
-  return process.platform === 'darwin' && existsSync(ctx.config.desktopApp);
+  return (ctx.platform ?? process.platform) === 'darwin' && existsSync(ctx.config.desktopApp);
 }
 
 export async function send(ctx, target, { text, dir }) {

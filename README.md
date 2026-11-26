@@ -35,13 +35,18 @@ macOS. You need a clone of this repository.
 
 After you change bridge code, run `just install` again.
 
+The installer registers the bridge with Google Chrome, and with Chromium, Microsoft Edge, Brave, Vivaldi and Arc when their profile folder exists. To choose the browsers yourself, run `node bridge/install.mjs --browser chrome,edge`.
+
 ### Linux
 
 Not supported yet.
 
 ### Windows
 
-Not supported yet.
+Experimental. Only the Claude Code mod target works; Rex and Claude desktop are not available. You need the native `claude.exe`, not a `.cmd` script.
+
+1. In PowerShell, run `node bridge/install.mjs`. It copies the bridge to `%LOCALAPPDATA%\pick-to-claude` and registers the host under `HKCU` for Chrome, Chromium, Edge and Brave.
+2. Open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick the `extension` folder.
 
 ## Use
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { BROWSERS } from '../../bridge/browsers.mjs';
 import { MIN_CLAUDE } from '../../bridge/config.mjs';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
@@ -33,4 +34,10 @@ test('docs-c: every recipe CONTRIBUTING names exists in the justfile', () => {
   const doc = read('CONTRIBUTING.md');
   for (const name of recipes)
     assert.match(doc, new RegExp(`^- \`just ${name}\`: `, 'm'), `CONTRIBUTING bullet for just ${name}`);
+});
+
+test('docs-br: README names every browser id and --browser', () => {
+  const readme = read('README.md');
+  for (const b of BROWSERS) assert.ok(readme.includes(b.name), b.name);
+  assert.ok(readme.includes('--browser'));
 });

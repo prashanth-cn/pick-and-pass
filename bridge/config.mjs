@@ -36,7 +36,7 @@ export function loadConfig(env = process.env, dir = HERE) {
   const bins = file.bins ?? {};
   return {
     extensionId: file.extensionId ?? (manifest.key ? extensionId(manifest.key) : ''),
-    home: env.P2C_HOME ?? file.home ?? PATHS.cacheDir,
+    home: env.P2C_HOME || file.home || PATHS.cacheDir,
     retentionDays: file.retentionDays ?? 7,
     desktopApp: env.P2C_DESKTOP_APP ?? '/Applications/Claude.app',
     ackTimeoutMs: Number(env.P2C_ACK_TIMEOUT_MS) || 8000,
