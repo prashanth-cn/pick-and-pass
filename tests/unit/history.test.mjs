@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
-const { sendStatus, storedPick, pickBytes, pruneSelect } = createRequire(import.meta.url)(
+const { sendStatus, storedPick, pickBytes, pruneSelect, restagePick } = createRequire(import.meta.url)(
   '../../extension/lib/history.js',
 );
 
@@ -92,4 +92,35 @@ test('hist-k: pickBytes counts what is stored, so a dropped image weighs nothing
   assert.equal(pickBytes(big, 'thumb'), 3 + 2 + 1 + JSON.stringify({ a: 1 }).length + 2_000_001 + 5);
   assert.equal(pickBytes(storedPick(big), 'thumb'), 3 + 2 + 1 + JSON.stringify({ a: 1 }).length + 5);
   assert.equal(pickBytes(undefined, undefined), 2);
+});
+
+test('resend-u1: a pick open in a prompt is not pruned however old, and goes once the prompt is closed', () => {
+  const opts = { now: NOW, days: 30, max: 500, maxBytes: 200e6 };
+  const picks = [{ pickId: 'open', t: NOW - 5 * H, bytes: 10 }];
+  assert.deepEqual(pruneSelect([], picks, opts).pickIds, ['open']);
+  assert.deepEqual(pruneSelect([], picks, { ...opts, pinned: ['open'] }), { sendIds: [], pickIds: [] });
+  assert.deepEqual(pruneSelect([], picks, { ...opts, pinned: ['other'] }).pickIds, ['open']);
+});
+
+test('resend-u2: restagePick keeps the known fields, cleans the scene and guards the image', () => {
+  const cleanScene = (s) =>
+    s?.lib === 'd3' && typeof s.datum === 'string' ? { lib: 'd3', datum: s.datum.trim() } : undefined;
+  const guardImage = (image, other) =>
+    image.base64.length + other > 20 ? { url: image.url, error: 'too large' } : image;
+  const stored = {
+    url: 'https://a.test/',
+    selector: 'p',
+    shotPng: 'iVBO',
+    files: { shot: '../../etc/passwd' },
+    thumb: 'x',
+    extra: '\x1b[201~',
+    scene: { lib: 'd3', datum: ' \x1b[201~ ', evil: 1 },
+    image: { url: 'u', base64: 'a'.repeat(30) },
+  };
+  const out = restagePick(stored, { cleanScene, guardImage });
+  assert.deepEqual(Object.keys(out).sort(), ['image', 'scene', 'selector', 'shotPng', 'url']);
+  assert.deepEqual(out.scene, { lib: 'd3', datum: '\x1b[201~' });
+  assert.deepEqual(out.image, { url: 'u', error: 'too large' });
+  assert.equal(restagePick({ ...stored, scene: { lib: 'nope' } }, { cleanScene, guardImage }).scene, undefined);
+  assert.deepEqual(restagePick(undefined, { cleanScene, guardImage }), { shotPng: undefined });
 });

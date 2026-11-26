@@ -1,8 +1,21 @@
 // History page: the sends kept in this extension's IndexedDB. Every string that came from a page or a session
 // (prompt, selector, URL, target and attachment names, error text) is set with textContent or an attribute, never as HTML.
 const $ = (id) => document.getElementById(id);
-const { targetKey, tildePath, openDb, listSends, getPick, deleteSend, deletePick, clearAll, pickUnused } =
+const { targetKey, tildePath, openDb, listSends, getPick, deleteSend, deletePick, clearAll, pickUnused, pickIds } =
   globalThis.P2C;
+const {
+  optionText,
+  targetLabel,
+  cutLabel,
+  basename,
+  orderTargets,
+  modAsPane,
+  newSessionTargets,
+  sessionOptions,
+  modQueuedText,
+  MODELS,
+  EFFORTS,
+} = globalThis.P2C;
 
 const STATUS_LABELS = {
   sent: 'Sent',
@@ -103,6 +116,9 @@ function row(s) {
     b.addEventListener('click', fn);
     buttons.append(b);
   };
+  const formBox = el('div', { cls: 'resend' });
+  formBox.hidden = true;
+  add('Resend', () => toggleResend(s, formBox));
   add('Open screenshot', () => openScreenshot(s));
   add('Copy prompt', () => copyPrompt(s));
   add('Delete', () => removeSend(s), 'danger');
@@ -134,7 +150,138 @@ function row(s) {
           text: `${attachments} ${attachments === 1 ? 'attachment' : 'attachments'} (not kept)`,
         }),
       buttons,
+      formBox,
     ),
+  );
+}
+
+// --- resend: the stored prompt and pick to the same or another target ---
+const OTHER_NEW = 'new-session';
+const OPTION_LABELS = { model: 'Model', effort: 'Effort' };
+
+// {key, text, target}[] in groups: the row's own target first, then Claude Code sessions, Rex panes, new sessions, desktop.
+// The lists and the model and effort values are the prompt's (lib/targets.js), and the bridge checks them again.
+function resendChoices(s, { mods = [], panes = [], sessions = [], desktop = false, home = '' }, recent) {
+  const out = [];
+  const seen = new Set();
+  const add = (target, text) => {
+    const key = targetKey(target);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ key, text, target });
+  };
+  const own = s.target ?? {};
+  const live = [...mods, ...panes].find((t) => own.kind && targetKey(t) === targetKey(own));
+  if (own.kind === 'new-session' && own.cwd) {
+    add(
+      { kind: 'new-session', cwd: own.cwd, ...(own.sessionId && { sessionId: own.sessionId }) },
+      `New session in ${tildePath(own.cwd, home)}`,
+    );
+  } else if (own.kind === 'desktop' && desktop)
+    add({ kind: 'desktop' }, 'Claude desktop (copy, then paste with Cmd+V)');
+  else if (live) add(live, optionText(live, home));
+  for (const t of orderTargets(mods, recent)) add(t, optionText(t, home));
+  for (const t of orderTargets(panes, recent)) add(t, optionText(t, home));
+  for (const t of newSessionTargets({ panes: [...mods.map(modAsPane), ...panes], sessions, recent, home }))
+    add(t, `New session in ${tildePath(t.cwd, home)}`);
+  if (desktop) add({ kind: 'desktop' }, 'Claude desktop (copy, then paste with Cmd+V)');
+  return out;
+}
+
+async function toggleResend(s, box) {
+  if (!box.hidden) {
+    box.hidden = true;
+    box.textContent = '';
+    return;
+  }
+  box.hidden = false;
+  box.textContent = 'Loading targets…';
+  let reply;
+  let recent = {};
+  try {
+    reply = await chrome.runtime.sendMessage({ type: 'targets' });
+    if (!reply?.ok) throw new Error(reply?.error ?? 'No answer from the extension');
+    recent = (await chrome.storage.local.get({ recent: {} })).recent;
+  } catch (err) {
+    box.textContent = `Failed: ${err.message}`;
+    box.className = 'resend error';
+    return;
+  }
+  box.className = 'resend';
+  buildResend(s, box, resendChoices(s, reply, recent));
+}
+
+function buildResend(s, box, choices) {
+  box.textContent = '';
+  const select = el('select', { attrs: { 'aria-label': 'Target', class: 'resend-target' } });
+  for (const c of choices) select.append(el('option', { text: c.text, attrs: { value: c.key } }));
+  const optionSelect = (name, list, value) => {
+    const sel = el('select', { attrs: { 'aria-label': OPTION_LABELS[name] } });
+    sel.append(el('option', { text: `${OPTION_LABELS[name]}: default`, attrs: { value: '' } }));
+    for (const v of list) sel.append(el('option', { text: v, attrs: { value: v } }));
+    sel.value = value ?? '';
+    return sel;
+  };
+  const stored = sessionOptions(s.target?.model, s.target?.effort);
+  const model = optionSelect('model', MODELS, stored.model);
+  const effort = optionSelect('effort', EFFORTS, stored.effort);
+  const opts = el('span', { cls: 'resend-opts' }, model, effort);
+  const submit = el('input', { attrs: { type: 'checkbox' } });
+  submit.checked = s.submit !== false;
+  const submitLabel = el('label', { cls: 'check' }, submit, ' Press Enter after pasting');
+  const send = el('button', { text: 'Send', attrs: { type: 'button' } });
+  const result = el('p', { cls: 'muted', attrs: { role: 'status' } });
+  const chosen = () => choices.find((c) => c.key === select.value);
+  const onChange = () => {
+    const kind = chosen()?.target.kind;
+    opts.hidden = kind !== 'new-session';
+    submitLabel.hidden = kind === 'new-session' || kind === 'desktop';
+    send.textContent = kind === 'new-session' ? 'Start session' : 'Send';
+  };
+  select.addEventListener('change', onChange);
+  if (choices.length === 0) {
+    result.textContent = 'No target is available. Start Claude in a Rex pane, then try again.';
+    send.disabled = true;
+  }
+  onChange();
+  send.addEventListener('click', async () => {
+    const c = chosen();
+    if (!c) return;
+    const t = c.target;
+    const isNew = t.kind === 'new-session';
+    send.disabled = true;
+    result.className = 'muted';
+    result.textContent = 'Sending…';
+    try {
+      const r = await chrome.runtime.sendMessage({
+        type: 'resend',
+        id: s.id,
+        submit: submit.checked,
+        target: {
+          kind: t.kind,
+          blockId: t.blockId,
+          modId: t.modId,
+          sessionId: t.sessionId,
+          cwd: t.cwd,
+          label: cutLabel(isNew ? basename(t.cwd) : targetLabel(t)),
+          ...(isNew && sessionOptions(model.value, effort.value)),
+        },
+      });
+      if (!r?.ok) throw new Error(r?.error ?? 'No answer from the extension');
+      result.textContent = t.kind === 'mod' && r.queued ? modQueuedText(cutLabel(targetLabel(t))) : r.detail;
+    } catch (err) {
+      result.className = 'error';
+      result.textContent = `Failed: ${err.message}`;
+    }
+    send.disabled = false;
+  });
+  box.append(
+    select,
+    opts,
+    submitLabel,
+    send,
+    (s.attachments?.length ?? 0) > 0 && el('p', { cls: 'muted', text: 'Attachments are not resent.' }),
+    result,
   );
 }
 
@@ -301,14 +448,19 @@ $('clear').addEventListener('click', () => {
 $('confirm-cancel').addEventListener('click', () => $('confirm').close());
 $('confirm-ok').addEventListener('click', async () => {
   $('confirm').close();
+  let bridgeIds;
   try {
+    // Every bridge copy this history knows: the pick of each record and the copy each send was made from.
+    bridgeIds = [...new Set([...(await pickIds(db)), ...sends.map((s) => s.bridgePickId ?? s.pickId)])];
     await clearAll(db);
     sends = [];
     render();
     say('Deleted all entries.');
   } catch (err) {
-    say(`Could not delete: ${err.message}`, true);
+    return say(`Could not delete: ${err.message}`, true);
   }
+  // One at a time, a failure is ignored: the sweep removes what is left, but the prompt text should not wait for it.
+  for (const pickId of bridgeIds) await chrome.runtime.sendMessage({ type: 'discard', pickId }).catch(() => {});
 });
 
 for (const id of ['q', 'kind', 'status', 'group']) $(id).addEventListener(id === 'q' ? 'input' : 'change', render);

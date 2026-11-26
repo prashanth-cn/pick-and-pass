@@ -37,10 +37,44 @@
     );
   }
 
+  const RESEND_KEYS = [
+    'url',
+    'selector',
+    'tag',
+    'rect',
+    'viewport',
+    'scale',
+    'clipped',
+    'region',
+    'regionSource',
+    'canvas',
+    'frame',
+    'html',
+    'styles',
+    'text',
+  ]; // prettier-ignore
+
+  // A stored pick, treated as untrusted page data (an older version may have written it): only the known fields of a
+  // fresh pick go on, the scene goes through cleanScene again and the image through guardImage; the bridge validates the rest.
+  function restagePick(stored, { cleanScene, guardImage }) {
+    const p = stored ?? {};
+    const out = {};
+    for (const k of RESEND_KEYS) if (p[k] !== undefined) out[k] = p[k];
+    out.shotPng = p.shotPng;
+    const scene = p.scene === undefined ? undefined : cleanScene(p.scene);
+    if (scene) out.scene = scene;
+    if (p.image !== undefined) {
+      const rest = (p.html?.length ?? 0) + (p.text?.length ?? 0) + JSON.stringify(p.styles ?? {}).length;
+      out.image = guardImage(p.image, (p.shotPng?.length ?? 0) + rest);
+    }
+    return out;
+  }
+
   // Which records to delete. sends: [{id, t, pickId}], picks: [{pickId, t, bytes}].
   // Order: sends older than `days`, the oldest sends beyond `max`, then the oldest sends until the picks that are left
-  // fit in `maxBytes`. A pick goes when no send keeps it and it is older than 1 h (a pick still open in a prompt stays).
-  function pruneSelect(sends, picks, { now, days, max = LIMITS.max, maxBytes = LIMITS.maxBytes }) {
+  // fit in `maxBytes`. A pick goes when no send keeps it and it is older than 1 h and no prompt has it open
+  // (`pinned`: the pick ids of the open prompts, which stay however old).
+  function pruneSelect(sends, picks, { now, days, max = LIMITS.max, maxBytes = LIMITS.maxBytes, pinned = [] }) {
     const byAge = [...sends].sort((a, b) => a.t - b.t || a.id - b.id);
     const cutoff = now - days * DAY;
     const sendIds = byAge.filter((s) => s.t < cutoff).map((s) => s.id);
@@ -50,7 +84,8 @@
     const refs = new Map();
     for (const s of kept) refs.set(s.pickId, (refs.get(s.pickId) ?? 0) + 1);
     const pickOf = new Map(picks.map((p) => [p.pickId, p]));
-    const orphan = (p) => !refs.get(p.pickId) && p.t < now - HOUR;
+    const open = new Set(pinned);
+    const orphan = (p) => !refs.get(p.pickId) && p.t < now - HOUR && !open.has(p.pickId);
     let total = picks.reduce((n, p) => n + (orphan(p) ? 0 : p.bytes), 0);
     while (total > maxBytes && kept.length) {
       const s = kept.shift();
@@ -136,7 +171,9 @@
     return metas;
   }
 
-  // Applies pruneSelect to what is stored. opts: {days, now?, max?, maxBytes?}.
+  const pickIds = async (db) => (await pickMeta(db)).map((m) => m.pickId);
+
+  // Applies pruneSelect to what is stored. opts: {days, now?, max?, maxBytes?, pinned?}.
   async function prune(db, opts) {
     const sends = (await listSends(db)).map(({ id, t, pickId }) => ({ id, t, pickId }));
     const { sendIds, pickIds } = pruneSelect(sends, await pickMeta(db), { now: Date.now(), ...opts });
@@ -150,6 +187,8 @@
     storedPick,
     pickBytes,
     pruneSelect,
+    restagePick,
+    pickIds,
     openDb,
     savePick,
     getPick,
