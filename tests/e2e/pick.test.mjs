@@ -350,6 +350,179 @@ test('d7: a slow cancel that matched does not forget the next pick', async () =>
   await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
 });
 
+// Stale-pick tests (security-fix-1). "slowNative" delays the first native message with the given op.
+const slowNative = (op, ms) =>
+  h.sw.evaluate(
+    ([op, ms]) => {
+      const send = chrome.runtime.sendNativeMessage.bind(chrome.runtime);
+      let slowed = false;
+      chrome.runtime.sendNativeMessage = (host, msg, cb) => {
+        if (msg.op !== op || slowed) return send(host, msg, cb);
+        slowed = true;
+        chrome.runtime.sendNativeMessage = send;
+        setTimeout(() => send(host, msg, cb), ms);
+      };
+    },
+    [op, ms],
+  );
+const tabIdOf = (base) =>
+  h.sw.evaluate(async (pattern) => (await chrome.tabs.query({ url: pattern }))[0].id, `${base}/*`);
+const pendingOf = (tabId) =>
+  h.sw.evaluate(async (key) => (await chrome.storage.session.get(key))[key], `pending:${tabId}`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const paneA = (frame) => frame.locator('#target').selectOption(`rex:${ids().A}`);
+
+test('stale-a: a slow earlier pick does not overwrite the newer pick’s record', async () => {
+  await page.reload();
+  await slowNative('stage', 2500);
+  const known = pickDirs();
+  await startPicker(server.url);
+  const at = await hoverCard(page);
+  await page.mouse.click(at.x, at.y); // pick A: its stage takes 2.5 s
+  const { frame } = await pickCard(page, server.url); // pick B; the re-injection cancels A
+  await sleep(3500);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1, `expected only B's folder, got ${fresh}`);
+  const rec = await pendingOf(await tabIdOf(server.url));
+  assert.equal(rec?.pickId, fresh[0]);
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+});
+
+test('stale-b: a picker removed during its frame wait sends no pick', async () => {
+  const p = await freshPage(otherServer.url);
+  const known = pickDirs();
+  await startPicker(otherServer.url);
+  await hoverCard(p);
+  const tabId = await tabIdOf(otherServer.url);
+  await h.sw.evaluate(
+    (tabId) =>
+      chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => {
+          const raf = window.requestAnimationFrame.bind(window);
+          window.requestAnimationFrame = (cb) => raf(() => setTimeout(cb, 1500));
+        },
+      }),
+    tabId,
+  );
+  const caps = await h.sw.evaluate(() => globalThis.__p2cCaptures);
+  const box = await p.locator('#card').boundingBox();
+  await p.mouse.click(box.x + 10, box.y + 10);
+  await h.sw.evaluate((tabId) => chrome.tabs.sendMessage(tabId, { type: 'close' }), tabId);
+  await sleep(2500);
+  assert.deepEqual(
+    pickDirs().filter((n) => !known.includes(n)),
+    [],
+  );
+  assert.equal(await h.sw.evaluate(() => globalThis.__p2cCaptures), caps);
+  assert.equal(await pendingOf(tabId), undefined);
+  await p.close();
+});
+
+test('stale-c: a picker removed during a slow capture leaves no pick behind', async () => {
+  const p = await freshPage(otherServer.url);
+  const known = pickDirs();
+  await h.sw.evaluate(() => {
+    const orig = chrome.tabs.captureVisibleTab.bind(chrome.tabs);
+    globalThis.__origCapture = chrome.tabs.captureVisibleTab;
+    chrome.tabs.captureVisibleTab = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return orig(...args);
+    };
+  });
+  try {
+    await startPicker(otherServer.url);
+    const at = await hoverCard(p);
+    await p.mouse.click(at.x, at.y);
+    const tabId = await tabIdOf(otherServer.url);
+    await h.sw.evaluate((tabId) => chrome.tabs.sendMessage(tabId, { type: 'close' }), tabId);
+    await sleep(3000);
+    assert.deepEqual(
+      pickDirs().filter((n) => !known.includes(n)),
+      [],
+    );
+    assert.equal(await pendingOf(tabId), undefined);
+  } finally {
+    await h.sw.evaluate(() => {
+      chrome.tabs.captureVisibleTab = globalThis.__origCapture;
+    });
+  }
+  await p.close();
+});
+
+test('esc-a: Esc while a send is out is ignored; the pick is sent and kept', async () => {
+  await page.reload();
+  await slowNative('send', 1500);
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await paneA(frame);
+  const writes = writeCalls().length;
+  await frame.locator('#prompt').fill('esc during send');
+  await frame.locator('#prompt').press('Enter');
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => frame.evaluate(() => document.querySelector('#status').textContent === 'Sent to Plan tool'), {
+    what: 'sent status',
+  });
+  assert.equal(writeCalls().length, writes + 1);
+  await sleep(2000);
+  assert.ok(pickDirs().includes(fresh[0]), 'the pick folder was discarded');
+  await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
+});
+
+test('esc-b: Esc after a send closes the box at once and keeps the pick', async () => {
+  await page.reload();
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await paneA(frame);
+  await frame.locator('#prompt').fill('esc after send');
+  await frame.locator('#prompt').press('Enter');
+  await waitFor(() => frame.evaluate(() => document.querySelector('#status').textContent === 'Sent to Plan tool'), {
+    what: 'sent status',
+  });
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !promptFrame(page), { timeout: 600, what: 'iframe to close' });
+  await sleep(1500);
+  assert.ok(pickDirs().includes(fresh[0]), 'the pick folder was discarded');
+});
+
+test('esc-c: the old picker’s cancel after a send keeps the sent pick', async () => {
+  await page.reload();
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await paneA(frame);
+  await frame.locator('#prompt').fill('cancel after send');
+  await frame.locator('#prompt').press('Enter');
+  await waitFor(() => frame.evaluate(() => document.querySelector('#status').textContent === 'Sent to Plan tool'), {
+    what: 'sent status',
+  });
+  await startPicker(server.url); // the old picker cancels itself, naming its (sent) pick
+  await sleep(2000);
+  assert.ok(pickDirs().includes(fresh[0]), 'the sent pick was discarded');
+  await page.keyboard.press('Escape');
+  await waitFor(() => page.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+});
+
+test('close-a: a close that names another pick leaves the prompt open', async () => {
+  await page.reload();
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await frame.evaluate(() => chrome.runtime.sendMessage({ tabId, type: 'close', pickId: '20260101-000000-abcdef' }));
+  await sleep(500);
+  assert.ok(promptFrame(page), 'the prompt closed');
+  assert.ok(await pendingOf(await tabIdOf(server.url)), 'the record is gone');
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+});
+
 test('e: the prompt iframe loads on a page with CSP frame-src none', async () => {
   const csp = await h.context.newPage();
   await csp.goto(`${cspServer.url}/page.html`);

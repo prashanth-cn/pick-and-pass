@@ -134,6 +134,17 @@ const history = () => {
 };
 const historySettings = () => chrome.storage.local.get({ historyOn: true, historyDays: 30 });
 
+// The bridge copy and the history copy of a pick nobody will send (best effort).
+async function dropStaged(pickId) {
+  try {
+    await native({ op: 'discard', pickId });
+  } catch {}
+  try {
+    const db = await history();
+    if (await pickUnused(db, pickId)) await deletePick(db, pickId);
+  } catch {}
+}
+
 // Keeps the picked page data for resend. Never fails the pick.
 async function keepPick(record, pick) {
   try {
@@ -249,6 +260,11 @@ async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
     image: guardImage(image, shotPng.length + rest),
   };
   const staged = await native({ op: 'stage', pick });
+  // A newer pick, a cancel or the tab going away replaced this one while it staged: drop it and record nothing.
+  if (stagingTokens.get(tabId) !== info.token) {
+    await dropStaged(staged.pickId);
+    throw new Error('This pick was replaced by a newer one');
+  }
   const record = {
     pickId: staged.pickId,
     thumb: `data:image/jpeg;base64,${toBase64(await thumbBlob.arrayBuffer())}`,
@@ -256,6 +272,11 @@ async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
     token: info.token, // the picker's name for this pick; a cancel from it carries the same
   };
   await keepPick(record, pick);
+  // A newer pick, a cancel or the tab going away replaced this one while it staged: drop it and record nothing.
+  if (stagingTokens.get(tabId) !== info.token) {
+    await dropStaged(staged.pickId);
+    throw new Error('This pick was replaced by a newer one');
+  }
   await chrome.storage.session.set({ [`pending:${tabId}`]: record });
   return record;
 }
@@ -320,6 +341,18 @@ async function onPicked(msg, sender) {
   return { type: 'captured', tabId };
 }
 
+// A send has started for the tab's current pick: from now on a cancel or a gone tab only forgets it (D1).
+async function markSent(tabId, pickId) {
+  try {
+    const rec = await currentPick(tabId);
+    if (rec.pickId !== pickId) return;
+    rec.sent = true;
+    const key = `pending:${tabId}`;
+    if ((await chrome.storage.session.get(key))[key]?.pickId === pickId)
+      await chrome.storage.session.set({ [key]: rec });
+  } catch {}
+}
+
 async function currentPick(tabId) {
   const pending = staging.get(tabId);
   if (pending) return pending;
@@ -357,12 +390,7 @@ async function onCancel(tabId, notify, { pickId: named, token } = {}) {
     if (named === undefined ? current.token !== token : named !== null && named !== current.pickId) return;
     imageWaits.drop(tabId);
     const { pickId } = current;
-    try {
-      await native({ op: 'discard', pickId });
-    } finally {
-      const db = await history(); // a failed discard still leaves no history pick behind
-      if (await pickUnused(db, pickId)) await deletePick(db, pickId);
-    }
+    if (!current.sent) await dropStaged(pickId);
   } catch {}
   await forget(tabId, { notify, only: seen });
 }
@@ -378,6 +406,7 @@ const handlers = {
   ping: async () => ({ ok: true, ...(await native({ op: 'ping' })) }),
   targets: only(['prompt.html', 'history.html'], async () => ({ ok: true, ...(await native({ op: 'targets' })) })),
   send: async (msg) => {
+    await markSent(msg.tabId, msg.pickId);
     let reply;
     let failure;
     try {
@@ -453,7 +482,14 @@ const handlers = {
     return { ok: true };
   },
   close: async (msg, sender) => {
-    await forget(msg.tabId ?? sender.tab?.id);
+    const tabId = msg.tabId ?? sender.tab?.id;
+    const seen = staging.get(tabId);
+    // A close names its pick; one for an older pick leaves the current one open.
+    if (msg.pickId !== undefined) {
+      const current = await currentPick(tabId).catch(() => undefined);
+      if (current && current.pickId !== msg.pickId) return { ok: true };
+    }
+    await forget(tabId, { only: seen });
     return { ok: true };
   },
   cancel: async (msg, sender) => {
