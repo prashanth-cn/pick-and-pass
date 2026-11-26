@@ -5,12 +5,12 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadConfig } from '../../bridge/config.mjs';
+import { APP_DIR, loadConfig } from '../../bridge/config.mjs';
 import { buildMessage } from '../../bridge/message.mjs';
 import { run } from '../../bridge/run.mjs';
 import { newSession, send } from '../../bridge/targets/rex.mjs';
 
-const config = loadConfig();
+const config = loadConfig(process.env, join(APP_DIR, 'bridge'));
 const ctx = { config, run };
 const rex = (args, opts) => run(config.bins.rex, args, opts);
 

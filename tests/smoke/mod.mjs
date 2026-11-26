@@ -1,9 +1,10 @@
 // Owner or main session only; builders never run this. Sends a test line to a live Claude Code session
 // that runs the pick-to-claude mod: node tests/smoke/mod.mjs [--id <uuid>]
-import { loadConfig } from '../../bridge/config.mjs';
+import { join } from 'node:path';
+import { APP_DIR, loadConfig } from '../../bridge/config.mjs';
 import { list, send } from '../../bridge/targets/mod.mjs';
 
-const ctx = { config: loadConfig(), now: () => new Date() };
+const ctx = { config: loadConfig(process.env, join(APP_DIR, 'bridge')), now: () => new Date() };
 const at = process.argv.indexOf('--id');
 const want = at > 0 ? process.argv[at + 1] : undefined;
 const { mods } = list(ctx);

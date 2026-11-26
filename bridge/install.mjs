@@ -1,8 +1,8 @@
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NAME } from './config.mjs';
+import { APP_DIR, NAME } from './config.mjs';
 import { extensionId } from './extension-id.mjs';
 import { run } from './run.mjs';
 
@@ -11,17 +11,87 @@ const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 export const nmhDir = () =>
   join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts');
 
-export function hostManifest({ repo, id }) {
+export function hostManifest({ hostSh, id }) {
   return {
     name: NAME,
     description: 'pick-to-claude bridge',
-    path: `${repo}/bridge/host.sh`,
+    path: hostSh,
     type: 'stdio',
     allowed_origins: [`chrome-extension://${id}/`],
   };
 }
 
-export const hostScript = (node, repo) => `#!/bin/sh\nexec "${node}" "${repo}/bridge/host.mjs" "$@"\n`;
+const sq = (s) => `'${s.replaceAll("'", "'\\''")}'`;
+
+export const hostScript = (node, bridgeDir) => `#!/bin/sh\nexec ${sq(node)} ${sq(`${bridgeDir}/host.mjs`)} "$@"\n`;
+
+// The files the host needs at run time: the static relative imports reachable from entry, relative to src.
+export function runtimeFiles(src, entry = 'host.mjs') {
+  const seen = new Set();
+  const todo = [entry];
+  while (todo.length) {
+    const rel = todo.pop();
+    if (seen.has(rel)) continue;
+    seen.add(rel);
+    const text = readFileSync(join(src, rel), 'utf8');
+    for (const m of text.matchAll(/\bfrom\s+'(\.\.?\/[^']+)'/g)) {
+      const next = posix.normalize(posix.join(posix.dirname(rel), m[1]));
+      if (next.startsWith('..')) throw new Error(`${rel} imports ${m[1]}, outside bridge/`);
+      todo.push(next);
+    }
+  }
+  return [...seen].sort();
+}
+
+const ownDir = (base) => {
+  if (basename(base) !== basename(APP_DIR)) throw new Error(`refusing to use ${base}: not a pick-to-claude folder`);
+};
+
+// Copies the host and its imports into base/bridge, writes config.json and host.sh there, and registers the host.
+export function installHost({ src, base, nmh, node, config }) {
+  ownDir(base);
+  const files = runtimeFiles(src);
+  const dest = join(base, 'bridge');
+  rmSync(dest, { recursive: true, force: true });
+  for (const f of files) {
+    mkdirSync(dirname(join(dest, f)), { recursive: true });
+    copyFileSync(join(src, f), join(dest, f));
+  }
+  writeFileSync(join(dest, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
+  const hostSh = join(dest, 'host.sh');
+  writeFileSync(hostSh, hostScript(node, dest));
+  chmodSync(hostSh, 0o755);
+  mkdirSync(nmh, { recursive: true });
+  const manifestFile = join(nmh, `${NAME}.json`);
+  writeFileSync(manifestFile, `${JSON.stringify(hostManifest({ hostSh, id: config.extensionId }), null, 2)}\n`);
+  return { dest, hostSh, manifestFile };
+}
+
+export function uninstallHost({ base, nmh }) {
+  ownDir(base);
+  rmSync(join(nmh, `${NAME}.json`), { force: true });
+  rmSync(base, { recursive: true, force: true });
+}
+
+// The repo's old bridge/config.json and bridge/host.sh, from before the bridge ran from APP_DIR.
+export function removeLegacy(repo) {
+  rmSync(join(repo, 'bridge', 'config.json'), { force: true });
+  rmSync(join(repo, 'bridge', 'host.sh'), { force: true });
+}
+
+export const installNote = (dir) =>
+  `The bridge runs from a copy in ${dir}. After changing bridge code, run "just install" again.`;
+
+export const protectedNode = (node, home) =>
+  [`${home}/Documents/`, `${home}/Desktop/`, `${home}/Downloads/`].some((p) => node.startsWith(p));
+
+export const nodeWarning = (node) =>
+  `Warning: node is at ${node}, in a folder macOS keeps from Chrome. Install node elsewhere (for example with Homebrew) and run "just install" again.`;
+
+export const uninstallSummary = (modRemoved) =>
+  modRemoved
+    ? 'Removed the native messaging host, the bridge copy in ~/Library/Application Support/pick-to-claude and the Claude Code mod. Picks stay in ~/Library/Caches/pick-to-claude.'
+    : 'Removed the native messaging host and the bridge copy in ~/Library/Application Support/pick-to-claude. Picks stay in ~/Library/Caches/pick-to-claude.';
 
 // The Claude Code mod: a folder marketplace (mod/) holding one plugin, both named like MOD_NAME.
 export const MOD_NAME = 'pick-to-claude';
@@ -91,17 +161,27 @@ async function main() {
   if (!rex) console.log('Warning: rex not found. The Rex targets will report "rex not found".');
   if (!claude) console.log('Warning: claude not found. New sessions and the Claude Code mod will not work.');
   const home = join(homedir(), 'Library', 'Caches', 'pick-to-claude');
-  const config = { extensionId: id, home, retentionDays: 7, bins: { ...(rex && { rex }), ...(claude && { claude }) } };
-  writeFileSync(join(REPO, 'bridge', 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
-  const hostSh = join(REPO, 'bridge', 'host.sh');
-  writeFileSync(hostSh, hostScript(process.execPath, REPO));
-  chmodSync(hostSh, 0o755);
-  mkdirSync(nmhDir(), { recursive: true });
-  writeFileSync(join(nmhDir(), `${NAME}.json`), `${JSON.stringify(hostManifest({ repo: REPO, id }), null, 2)}\n`);
+  const config = {
+    extensionId: id,
+    version: manifest.version,
+    home,
+    retentionDays: 7,
+    bins: { ...(rex && { rex }), ...(claude && { claude }) },
+  };
+  const { dest } = installHost({
+    src: join(REPO, 'bridge'),
+    base: APP_DIR,
+    nmh: nmhDir(),
+    node: process.execPath,
+    config,
+  });
+  removeLegacy(REPO);
   mkdirSync(join(home, 'picks'), { recursive: true, mode: 0o700 });
   mkdirSync(join(home, 'mod', 'sessions'), { recursive: true, mode: 0o700 });
   mkdirSync(join(home, 'mod', 'inbox'), { recursive: true, mode: 0o700 });
   console.log(`Installed the native messaging host for extension ${id}.`);
+  console.log(installNote(dest));
+  if (protectedNode(process.execPath, homedir())) console.log(nodeWarning(process.execPath));
   if (claude) for (const line of await installMod({ claude, repo: REPO })) console.log(line);
   console.log('Next steps:');
   console.log(`1. Open chrome://extensions, turn on Developer mode, choose "Load unpacked" and pick ${REPO}/extension`);

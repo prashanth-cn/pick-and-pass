@@ -1,11 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { extensionId } from './extension-id.mjs';
 
 export const NAME = 'com.pick_to_claude.bridge';
 
-const HERE = new URL('.', import.meta.url).pathname;
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+export const APP_DIR = join(homedir(), 'Library', 'Application Support', 'pick-to-claude');
 
 function readJson(path) {
   try {
@@ -15,13 +18,16 @@ function readJson(path) {
   }
 }
 
-// One source for the version: the extension manifest.
-export const VERSION = readJson(join(HERE, '..', 'extension', 'manifest.json')).version ?? '0.0.0';
+// The version: config.json's (install copies it from the extension manifest), else the repo's manifest.
+export const VERSION =
+  readJson(join(HERE, 'config.json')).version ??
+  readJson(join(HERE, '..', 'extension', 'manifest.json')).version ??
+  '0.0.0';
 
-// bridge/config.json (written by install) with env overrides; tests use the overrides.
-export function loadConfig(env = process.env) {
-  const file = readJson(join(HERE, 'config.json'));
-  const manifest = readJson(join(HERE, '..', 'extension', 'manifest.json'));
+// <dir>/config.json (written by install into APP_DIR/bridge) with env overrides; tests use the overrides.
+export function loadConfig(env = process.env, dir = HERE) {
+  const file = readJson(join(dir, 'config.json'));
+  const manifest = readJson(join(dir, '..', 'extension', 'manifest.json'));
   const bins = file.bins ?? {};
   return {
     extensionId: file.extensionId ?? (manifest.key ? extensionId(manifest.key) : ''),
