@@ -14,6 +14,16 @@ export function field(s, max, { keepGt = false } = {}) {
   return t.length > max ? `${t.slice(0, max)}…` : t;
 }
 
+const two = (v) => Number(Number(v).toFixed(2));
+
+function canvasLine(c) {
+  const [x, y, bw, bh] = [c.box.x, c.box.y, c.box.width, c.box.height].map(Math.round);
+  return field(
+    `canvas: ${Math.round(c.width)}x${Math.round(c.height)} canvas px shown at ${two(c.cssWidth)}x${two(c.cssHeight)} css px (devicePixelRatio ${two(c.dpr)}); region in canvas px: ${x},${y} ${bw}x${bh}`,
+    300,
+  );
+}
+
 export function buildMessage({ prompt, ctx, dir }) {
   const w = Math.round(ctx.rect.width);
   const h = Math.round(ctx.rect.height);
@@ -23,8 +33,12 @@ export function buildMessage({ prompt, ctx, dir }) {
     `page: ${field(ctx.url, 300)}`,
     `selector: ${field(ctx.selector, 300, { keepGt: true })}${ctx.region ? " (element under the region's centre)" : ''}`,
     ctx.region
-      ? field(`region: ${w}x${h} css px at ${Math.round(ctx.rect.x)},${Math.round(ctx.rect.y)}${clipped}`, 200)
+      ? field(
+          `region: ${w}x${h} css px at ${Math.round(ctx.rect.x)},${Math.round(ctx.rect.y)}${ctx.regionSource === 'smart' ? ', outlined from the pixels around the click' : ''}${clipped}`,
+          200,
+        )
       : `size: ${w}x${h} css px${clipped}`,
+    ...(ctx.canvas ? [canvasLine(ctx.canvas)] : []),
     `screenshot: ${field(`${dir}/shot.png`, 600)}`,
   ];
   if (ctx.frame) lines.splice(3, 0, `frame: ${field(ctx.frame.selectors.join(' then '), 300, { keepGt: true })}`);

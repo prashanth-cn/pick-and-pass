@@ -66,6 +66,21 @@ function validateFrame(f) {
   if (!ok) throw new Error('pick.frame is invalid');
 }
 
+function validateCanvas(c) {
+  const dim = (v) => Number.isInteger(v) && v >= 1 && v <= 65536;
+  const pos = (v) => isNum(v) && v > 0;
+  const ok =
+    isObject(c) &&
+    dim(c.width) &&
+    dim(c.height) &&
+    pos(c.cssWidth) &&
+    pos(c.cssHeight) &&
+    pos(c.dpr) &&
+    isObject(c.box) &&
+    ['x', 'y', 'width', 'height'].every((k) => isNum(c.box[k]));
+  if (!ok) throw new Error('pick.canvas is invalid');
+}
+
 function validatePick(p) {
   if (!isObject(p)) throw new Error('pick must be an object');
   const url = str(p, 'url', 4096, { min: 1 });
@@ -87,6 +102,9 @@ function validatePick(p) {
   if (typeof p.clipped !== 'boolean') throw new Error('pick.clipped must be true or false');
   if (typeof p.region !== 'boolean') throw new Error('pick.region must be true or false');
   if (p.frame !== undefined) validateFrame(p.frame);
+  if (p.regionSource !== undefined && !['drag', 'smart'].includes(p.regionSource))
+    throw new Error('pick.regionSource is invalid');
+  if (p.canvas !== undefined) validateCanvas(p.canvas);
   const png = str(p, 'shotPng', 40_000_000, { min: 1 });
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(png)) throw new Error('pick.shotPng is not base64');
   if (!Buffer.from(png.slice(0, 12), 'base64').subarray(0, 8).equals(PNG)) throw new Error('pick.shotPng is not a PNG');

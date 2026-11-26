@@ -256,3 +256,21 @@ test('att-l: a symlinked attachments folder is refused and nothing is written th
   assert.throws(() => addAttachment(h, pickId, 'a.png', PNG), { message: 'attachments folder is invalid' });
   assert.deepEqual(readdirSync(elsewhere), []);
 });
+
+test('context.json keeps regionSource and canvas when the pick has them', () => {
+  const h = home();
+  const canvas = {
+    width: 800,
+    height: 400,
+    cssWidth: 400,
+    cssHeight: 200,
+    dpr: 2,
+    box: { x: 1, y: 2, width: 3, height: 4 },
+  };
+  const { pickId } = stage(h, pick({ region: true, regionSource: 'smart', canvas }), NOW);
+  const ctx = loadPick(h, pickId);
+  assert.equal(ctx.regionSource, 'smart');
+  assert.deepEqual(ctx.canvas, canvas);
+  const plain = loadPick(h, stage(h, pick(), NOW).pickId);
+  assert.ok(!('regionSource' in plain) && !('canvas' in plain));
+});
