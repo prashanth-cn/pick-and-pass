@@ -38,10 +38,20 @@ test('the shortcut line shows the bound shortcut', async () => {
 });
 
 test('the shortcut button opens the extension shortcuts page', async () => {
+  // The extension has no "tabs" permission, so no API reports the chrome:// tab's address (Playwright sees about:blank
+  // while it loads). The page's call is recorded instead; it still goes through, so a tab opens.
+  await page.evaluate(() => {
+    const create = chrome.tabs.create.bind(chrome.tabs);
+    window.created = [];
+    chrome.tabs.create = (props, ...rest) => {
+      window.created.push(props);
+      return create(props, ...rest);
+    };
+  });
   const opened = h.context.waitForEvent('page');
   await page.locator('#change-shortcut').click();
   const tab = await opened;
-  assert.match(tab.url(), /^chrome:\/\/extensions\/shortcuts|^about:blank$/);
+  assert.deepEqual(await page.evaluate(() => window.created), [{ url: 'chrome://extensions/shortcuts' }]);
   await tab.close();
 });
 
