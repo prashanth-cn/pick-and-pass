@@ -7,6 +7,7 @@ importScripts(
   'lib/imagewait.js',
   'lib/segment.js',
   'lib/scene.js',
+  'lib/history.js',
   'scene-main.js',
 );
 
@@ -16,6 +17,7 @@ const NATIVE_TIMEOUT_MS = 15000;
 const IMAGE_WAIT_MS = 4500;
 const { cropRect, fitWithin, toBase64, guardImage, nativeError, createImageWaits, smartBox, cleanScene } =
   globalThis.P2C;
+const { sendStatus, storedPick, openDb, savePick, getPick, deletePick, addSend, prune, pickUnused } = globalThis.P2C;
 
 // tabId -> {token, shotUrl}: the screenshot a probe took, which the pick of that smart box reuses.
 const probes = new Map();
@@ -117,6 +119,68 @@ async function canvasBlob(bitmap, crop, size, type) {
   return canvas.convertToBlob({ type });
 }
 
+// --- history (IndexedDB of this extension; settings historyOn and historyDays) ---
+let historyDb;
+const history = () => {
+  historyDb ??= openDb().catch((err) => {
+    historyDb = undefined;
+    throw err;
+  });
+  return historyDb;
+};
+const historySettings = () => chrome.storage.local.get({ historyOn: true, historyDays: 30 });
+
+// Keeps the picked page data for resend. Never fails the pick.
+async function keepPick(record, pick, bytes) {
+  try {
+    if (!(await historySettings()).historyOn) return;
+    await savePick(await history(), {
+      pickId: record.pickId,
+      t: Date.now(),
+      bytes: bytes + record.thumb.length,
+      thumb: record.thumb,
+      pick: storedPick(pick),
+    });
+  } catch {}
+}
+
+const cut = (v, n) => (typeof v === 'string' ? v.slice(0, n) : undefined);
+const TARGET_KEYS = ['kind', 'label', 'modId', 'blockId', 'sessionId', 'cwd', 'model', 'effort', 'via'];
+
+// Adds one send to the history, prunes, and tells an open history page. Never fails the send.
+async function recordSend(msg, reply, error) {
+  try {
+    const { historyOn, historyDays } = await historySettings();
+    if (!historyOn) return;
+    const db = await history();
+    const stored = await getPick(db, msg.pickId);
+    let origin;
+    try {
+      origin = new URL(stored?.pick?.url).origin;
+    } catch {}
+    const target = Object.fromEntries(
+      TARGET_KEYS.filter((k) => msg.target?.[k] !== undefined).map((k) => [k, msg.target[k]]),
+    );
+    await addSend(db, {
+      t: Date.now(),
+      pickId: msg.pickId,
+      bridgePickId: msg.pickId,
+      origin,
+      prompt: msg.prompt,
+      target,
+      submit: msg.submit,
+      status: sendStatus(msg.target?.kind, reply, error?.message),
+      ...(reply?.detail && { detail: cut(reply.detail, 500) }),
+      ...(error && { error: cut(error.message, 500) }),
+      attachments: (Array.isArray(msg.attachments) ? msg.attachments : [])
+        .slice(0, 5)
+        .map((a) => ({ name: cut(a?.name, 200), bytes: Number(a?.bytes) || 0 })),
+    });
+    await prune(db, { days: historyDays });
+    chrome.runtime.sendMessage({ type: 'history-changed' }).catch(() => {});
+  } catch {}
+}
+
 // Crops the screenshot, stages it through the bridge and records the pick for the prompt page.
 async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
   const scenePromise = sceneFor(tabId, sceneAt);
@@ -128,33 +192,32 @@ async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
   const rest = (info.html?.length ?? 0) + (info.text?.length ?? 0) + JSON.stringify(info.styles ?? {}).length;
   const image = await imagePromise;
   const scene = await scenePromise;
-  const staged = await native({
-    op: 'stage',
-    pick: {
-      url: info.url,
-      selector: info.selector,
-      tag: info.tag,
-      rect: info.rect,
-      viewport: info.viewport,
-      scale: crop.scale,
-      clipped: crop.clipped,
-      region: info.region,
-      regionSource: info.regionSource,
-      canvas: info.canvas,
-      scene,
-      frame: info.frame,
-      shotPng,
-      html: info.html,
-      styles: info.styles,
-      text: info.text,
-      image: guardImage(image, shotPng.length + rest),
-    },
-  });
+  const pick = {
+    url: info.url,
+    selector: info.selector,
+    tag: info.tag,
+    rect: info.rect,
+    viewport: info.viewport,
+    scale: crop.scale,
+    clipped: crop.clipped,
+    region: info.region,
+    regionSource: info.regionSource,
+    canvas: info.canvas,
+    scene,
+    frame: info.frame,
+    shotPng,
+    html: info.html,
+    styles: info.styles,
+    text: info.text,
+    image: guardImage(image, shotPng.length + rest),
+  };
+  const staged = await native({ op: 'stage', pick });
   const record = {
     pickId: staged.pickId,
     thumb: `data:image/jpeg;base64,${toBase64(await thumbBlob.arrayBuffer())}`,
     size: { width: Math.round(info.rect.width), height: Math.round(info.rect.height) },
   };
+  await keepPick(record, pick, shotPng.length + rest + (pick.image?.base64?.length ?? 0));
   await chrome.storage.session.set({ [`pending:${tabId}`]: record });
   return record;
 }
@@ -239,7 +302,12 @@ async function onCancel(tabId, notify) {
   imageWaits.drop(tabId); // a cancel must not wait for a slow image
   try {
     const { pickId } = await currentPick(tabId);
-    await native({ op: 'discard', pickId });
+    try {
+      await native({ op: 'discard', pickId });
+    } finally {
+      const db = await history(); // a failed discard still leaves no history pick behind
+      if (await pickUnused(db, pickId)) await deletePick(db, pickId);
+    }
   } catch {}
   await forget(tabId, { notify });
 }
@@ -255,13 +323,22 @@ const handlers = {
   ping: async () => ({ ok: true, ...(await native({ op: 'ping' })) }),
   targets: async () => ({ ok: true, ...(await native({ op: 'targets' })) }),
   send: async (msg) => {
-    const { ok, detail, queued } = await native({
-      op: 'send',
-      pickId: msg.pickId,
-      prompt: msg.prompt,
-      target: msg.target,
-      submit: msg.submit,
-    });
+    let reply;
+    let failure;
+    try {
+      reply = await native({
+        op: 'send',
+        pickId: msg.pickId,
+        prompt: msg.prompt,
+        target: msg.target,
+        submit: msg.submit,
+      });
+    } catch (err) {
+      failure = err;
+    }
+    await recordSend(msg, reply, failure);
+    if (failure) throw failure;
+    const { ok, detail, queued } = reply;
     return { ok, detail, queued };
   },
   // The file bytes go to the bridge only; the reply is {file, type, bytes} for the chip.
