@@ -16,7 +16,8 @@ export const QUEUE_AFTER_MS = 2500;
 export const MAX_TEXT = 100000;
 
 export const rootOf = (home) => `${home}/Library/Caches/pick-to-claude/mod`;
-// An absolute path: posix, or a Windows drive.
+// An absolute path: posix, or a Windows drive. A posix LOCALAPPDATA is accepted on purpose: tests use temp dirs, and
+// the variable is only set on win32.
 const ABS = /^(\/|[A-Za-z]:[\\/])/;
 
 // The mailbox folder: P2C_HOME, then Windows' LOCALAPPDATA, then the macOS cache folder when it exists (install makes

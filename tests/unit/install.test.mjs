@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -388,10 +388,7 @@ test('brw-c: --browser edge forces Edge', () => {
   assert.deepEqual(onlyFromArgv(['--browser=chrome,brave']), ['chrome', 'brave']);
   assert.equal(onlyFromArgv([]), undefined);
   assert.throws(() => onlyFromArgv(['--browser', 'netscape']), /unknown browser/);
-  assert.throws(
-    () => darwin(home, ['arc']).length && hostDirs({ platform: 'linux', env: {}, home, only: ['arc'] }),
-    /not supported/,
-  );
+  assert.throws(() => hostDirs({ platform: 'linux', env: {}, home, only: ['arc'] }), /not supported/);
   assert.deepEqual(
     BROWSERS.map((b) => b.id),
     ['chrome', 'chromium', 'edge', 'brave', 'vivaldi', 'arc'],
@@ -409,4 +406,22 @@ test('brw-d: uninstall removes all', () => {
   uninstallHost({ base: f.base, nmhs: dirs });
   for (const m of manifestFiles) assert.equal(existsSync(m), false);
   assert.equal(existsSync(other), true);
+});
+
+test('v21-a: registeredLine refuses an empty list', () => {
+  assert.throws(() => registeredLine([]), /no browser to register/);
+});
+
+test('v21-b: install with an unknown --browser prints the message, no stack trace, exit 1, writes nothing', () => {
+  const r = spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL('../../bridge/install.mjs', import.meta.url)), '--browser', 'netscape'],
+    {
+      encoding: 'utf8',
+    },
+  );
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^Install failed: unknown browser "netscape"; known: chrome,/);
+  assert.doesNotMatch(r.stderr, /\n\s+at /);
+  assert.equal(r.stdout, '');
 });

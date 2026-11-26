@@ -29,6 +29,7 @@ export const BROWSERS = [
     win: 'Software\\BraveSoftware\\Brave-Browser',
   },
   { id: 'vivaldi', name: 'Vivaldi', darwin: 'Vivaldi', linux: 'vivaldi', win: null },
+  // Arc's profile folder is unverified (spec); check it on a machine with Arc before relying on it.
   { id: 'arc', name: 'Arc', darwin: 'Arc/User Data', linux: null, win: null },
 ];
 
@@ -86,4 +87,7 @@ export function hostDirs({
 // Every known folder, whether or not the browser is there: what uninstall clears.
 export const allHostDirs = ({ platform, env, home } = {}) => hostDirs({ platform, env, home, exists: () => true });
 
-export const registeredLine = (names) => `Registered the bridge for: ${names.join(', ')}.`;
+export const registeredLine = (names) => {
+  if (!names.length) throw new Error('no browser to register the bridge with');
+  return `Registered the bridge for: ${names.join(', ')}.`;
+};

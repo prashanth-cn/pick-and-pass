@@ -44,6 +44,10 @@ test('co-e: summary text and nmhDir follow the platform', () => {
     'Removed the native messaging host and the bridge copy in ~/.local/share/pick-to-claude. Picks stay in ~/.cache/pick-to-claude.',
   );
   assert.equal(
+    uninstallSummary(true, lin, '/home/me'),
+    'Removed the native messaging host, the bridge copy in ~/.local/share/pick-to-claude and the Claude Code mod. Picks stay in ~/.cache/pick-to-claude.',
+  );
+  assert.equal(
     nmhDir({ platform: 'linux', env: {}, home: '/home/me' }),
     '/home/me/.config/google-chrome/NativeMessagingHosts',
   );
