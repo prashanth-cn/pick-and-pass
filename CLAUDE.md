@@ -5,6 +5,7 @@ Chrome MV3 extension: pick an element on a page, type a prompt, send the prompt 
 ## Layout
 
 - `extension/`: MV3, loaded unpacked. `manifest.json`, `sw.js` (service worker), `picker.js` (content script, injected on demand), `prompt.html/.js/.css`, `options.html/.js` (F6), `lib/*.js` (pure helpers, CommonJS guard at the end so `node --test` can `require` them).
+- `extension/icons/`: `icon.svg` and `icon-16.svg` (sources) and the four `icon-<size>.png` rendered by `scripts/icons.mjs` (`just icons`).
 - `mod/`: Claude Code mod (plugin), `.claude-plugin/{plugin,marketplace}.json`, `hooks/hooks.json`, `hooks/register.mjs` (plain JS, only `$`, no Node; tests run it under `tests/fixtures/fake-mod.mjs`).
 - `bridge/`: Node `.mjs`, zero runtime dependencies. `host.mjs` is the native messaging host (one request per process); `protocol, validate, store, message, run, config, log, extension-id, claude-bin`; `targets/{rex,mod,index}.mjs`; `install.mjs`, `uninstall.mjs`. `install.mjs` copies `host.mjs` and its imports to `~/Library/Application Support/pick-to-claude/bridge/` (macOS keeps Chrome out of ~/Documents) and points Chrome's host manifest there; `uninstall.mjs` removes it.
 - `tests/unit` (logic), `tests/dom` (Playwright pages), `tests/e2e` (Chromium with the extension and a fake `rex`), `tests/fixtures`, `tests/smoke` (owner only).
