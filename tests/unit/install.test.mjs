@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { allHostDirs, BROWSERS, hostDirs, onlyFromArgv, registeredLine } from '../../bridge/browsers.mjs';
 import { MIN_CLAUDE } from '../../bridge/config.mjs';
 import {
   claudeVersionWarning,
@@ -333,4 +334,94 @@ test('the printed Read rule shows ~ for the home folder on every OS', () => {
     readRule('C:\\Users\\me\\AppData\\Local\\pick-to-claude-cache', 'C:\\Users\\me'),
     'Read(~/AppData/Local/pick-to-claude-cache/**)',
   );
+});
+
+// A fake home with the given profile folders (relative to ~/Library/Application Support), darwin.
+function brwHome(profiles) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'p2c brw-')));
+  for (const rel of profiles) mkdirSync(join(home, 'Library', 'Application Support', rel), { recursive: true });
+  return home;
+}
+const darwin = (home, only) => hostDirs({ platform: 'darwin', env: {}, home, only });
+
+test('brw-a: with temp profile folders for Chrome and Brave, both get the manifest and the line names both', () => {
+  const home = brwHome(['Google/Chrome', 'BraveSoftware/Brave-Browser']);
+  const targets = darwin(home);
+  assert.deepEqual(
+    targets.map((t) => t.id),
+    ['chrome', 'brave'],
+  );
+  const f = fixture();
+  const { manifestFiles } = installHost({ ...f.args, nmh: undefined, nmhs: targets.map((t) => t.dir) });
+  assert.equal(manifestFiles.length, 2);
+  const texts = manifestFiles.map((m) => readFileSync(m, 'utf8'));
+  assert.equal(texts[0], texts[1]);
+  assert.deepEqual(JSON.parse(texts[0]).allowed_origins, [`chrome-extension://${ID}/`]);
+  assert.equal(registeredLine(targets.map((t) => t.name)), 'Registered the bridge for: Google Chrome, Brave.');
+  assert.ok(manifestFiles[1].includes('BraveSoftware/Brave-Browser/NativeMessagingHosts'));
+});
+
+test('brw-b: no browser folders -> Chrome only', () => {
+  const home = brwHome([]);
+  assert.deepEqual(darwin(home), [
+    {
+      id: 'chrome',
+      name: 'Google Chrome',
+      dir: join(home, 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts'),
+    },
+  ]);
+  const lin = hostDirs({ platform: 'linux', env: { XDG_CONFIG_HOME: '/x/cfg' }, home, exists: () => false });
+  assert.deepEqual(
+    lin.map((t) => t.dir),
+    ['/x/cfg/google-chrome/NativeMessagingHosts'],
+  );
+  assert.deepEqual(hostDirs({ platform: 'win32', env: {}, home }), []);
+});
+
+test('brw-c: --browser edge forces Edge', () => {
+  const home = brwHome(['Google/Chrome']);
+  const only = onlyFromArgv(['--browser', 'edge']);
+  assert.deepEqual(
+    darwin(home, only).map((t) => t.id),
+    ['edge'],
+  );
+  assert.deepEqual(onlyFromArgv(['--browser=chrome,brave']), ['chrome', 'brave']);
+  assert.equal(onlyFromArgv([]), undefined);
+  assert.throws(() => onlyFromArgv(['--browser', 'netscape']), /unknown browser/);
+  assert.throws(() => hostDirs({ platform: 'linux', env: {}, home, only: ['arc'] }), /not supported/);
+  assert.deepEqual(
+    BROWSERS.map((b) => b.id),
+    ['chrome', 'chromium', 'edge', 'brave', 'vivaldi', 'arc'],
+  );
+});
+
+test('brw-d: uninstall removes all', () => {
+  const f = fixture();
+  const home = brwHome([]);
+  const dirs = allHostDirs({ platform: 'darwin', env: {}, home }).map((t) => t.dir);
+  assert.equal(dirs.length, BROWSERS.length);
+  const { manifestFiles } = installHost({ ...f.args, nmh: undefined, nmhs: dirs });
+  const other = join(dirs[0], 'other.json');
+  writeFileSync(other, '{}');
+  uninstallHost({ base: f.base, nmhs: dirs });
+  for (const m of manifestFiles) assert.equal(existsSync(m), false);
+  assert.equal(existsSync(other), true);
+});
+
+test('v21-a: registeredLine refuses an empty list', () => {
+  assert.throws(() => registeredLine([]), /no browser to register/);
+});
+
+test('v21-b: install with an unknown --browser prints the message, no stack trace, exit 1, writes nothing', () => {
+  const r = spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL('../../bridge/install.mjs', import.meta.url)), '--browser', 'netscape'],
+    {
+      encoding: 'utf8',
+    },
+  );
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^Install failed: unknown browser "netscape"; known: chrome,/);
+  assert.doesNotMatch(r.stderr, /\n\s+at /);
+  assert.equal(r.stdout, '');
 });

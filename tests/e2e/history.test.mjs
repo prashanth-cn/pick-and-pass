@@ -383,7 +383,7 @@ test('page-d: Open screenshot shows the image', async () => {
   assert.match(await hp.locator('#shot-img').getAttribute('src'), /^blob:/);
   await hp.keyboard.press('Escape');
   assert.equal(await hp.locator('#shot').evaluate((d) => d.open), false);
-  assert.equal(await hp.locator('#shot-img').getAttribute('src'), null);
+  await hp.waitForFunction(() => !document.querySelector('#shot-img').hasAttribute('src'));
   await hp.locator('.row', { hasText: 'no pick' }).getByRole('button', { name: 'Open screenshot' }).click();
   await hp.waitForFunction(() => document.querySelector('#status-line').textContent === 'Screenshot no longer kept.');
 });
