@@ -253,6 +253,7 @@ async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
     pickId: staged.pickId,
     thumb: `data:image/jpeg;base64,${toBase64(await thumbBlob.arrayBuffer())}`,
     size: { width: Math.round(info.rect.width), height: Math.round(info.rect.height) },
+    token: info.token, // the picker's name for this pick; a cancel from it carries the same
   };
   await keepPick(record, pick);
   await chrome.storage.session.set({ [`pending:${tabId}`]: record });
@@ -341,17 +342,21 @@ async function forget(tabId, opts = {}) {
   if (notify) await chrome.tabs.sendMessage(tabId, { type: 'close' }).catch(() => {});
 }
 
-// A cancel names the pick it cancels: the prompt by its pickId (null until it has loaded it), the picker by the token of the pick it sent. One
-// that names none (the hover Esc) discards nothing, and one that names a pick that is no longer the tab's current
-// pick (a slow, stale cancel) leaves the newer pick alone.
+// A cancel names the pick it cancels: the prompt by its pickId (null until it has loaded it), the picker by the
+// token of the pick it sent (kept in the pick's record, so it still matches after the service worker restarts).
+// One that names none (the hover Esc) discards nothing, and one that names a pick that is no longer the tab's
+// current pick (a slow, stale cancel) leaves the newer pick alone.
 async function onCancel(tabId, notify, { pickId: named, token } = {}) {
   const seen = staging.get(tabId);
-  const tokenMatches = token !== undefined && stagingTokens.get(tabId) === token;
-  if (named === undefined && !tokenMatches) return forget(tabId, { notify, only: seen });
-  imageWaits.drop(tabId); // a cancel must not wait for a slow image
+  if (named === undefined && token === undefined) return forget(tabId, { notify, only: seen });
+  // A pick still in staging that this cancel names (stagingTokens is a cache of the record's token): a cancel must not
+  // wait for its slow image. A named pickId only exists once staging is over, so there is no image wait to drop.
+  if (named === null || (token !== undefined && stagingTokens.get(tabId) === token)) imageWaits.drop(tabId);
   try {
-    const { pickId } = await currentPick(tabId);
-    if (named && named !== pickId) return; // null: a prompt that has not loaded its pick yet, so the tab's current one
+    const current = await currentPick(tabId);
+    if (named === undefined ? current.token !== token : named !== null && named !== current.pickId) return;
+    imageWaits.drop(tabId);
+    const { pickId } = current;
     try {
       await native({ op: 'discard', pickId });
     } finally {
