@@ -11,6 +11,9 @@ const {
   tildePath,
   expandHome,
   newSessionTargets,
+  modAsPane,
+  MOD_NOTE,
+  modQueuedText,
 } = globalThis.P2C;
 const OTHER = 'new-other';
 
@@ -22,7 +25,9 @@ const folderBox = $('folder');
 const status = $('status');
 
 let pick = null;
+let mods = [];
 let panes = [];
+let rexError = '';
 let sessions = [];
 let newTargets = [];
 let home = '';
@@ -50,6 +55,11 @@ function paneText(t) {
   return `${targetLabel(t)} — ${cwd} · ${t.session}${state}`;
 }
 
+function modText(t) {
+  const state = t.state === 'working' ? ' · working' : t.state === 'blocked' ? ' · waiting for you' : '';
+  return `${targetLabel(t)} — ${tildePath(t.cwd, home)}${t.session ? ` · ${t.session}` : ''}${state}`;
+}
+
 function option(group, value, text) {
   const opt = document.createElement('option');
   opt.value = value;
@@ -59,21 +69,28 @@ function option(group, value, text) {
 
 function renderTargets() {
   select.textContent = '';
+  if (mods.length) {
+    const modGroup = document.createElement('optgroup');
+    modGroup.label = 'Claude Code sessions (mod)';
+    for (const t of orderTargets(mods, recent)) option(modGroup, targetKey(t), modText(t));
+    select.append(modGroup);
+  }
   const running = document.createElement('optgroup');
-  running.label = 'Running Claude sessions';
+  running.label = 'Claude in Rex panes';
   for (const t of orderTargets(panes, recent)) option(running, targetKey(t), paneText(t));
   const fresh = document.createElement('optgroup');
   fresh.label = 'New session';
-  newTargets = newSessionTargets({ panes, sessions, recent, home });
+  newTargets = newSessionTargets({ panes: [...mods.map(modAsPane), ...panes], sessions, recent, home });
   for (const t of newTargets) option(fresh, targetKey(t), `New session in ${tildePath(t.cwd, home)}`);
   option(fresh, OTHER, 'New session in another folder…');
   select.append(running, fresh);
   // The newest used entry, else the first running pane, else the first new-session entry.
-  const first = preselect(panes, newTargets, recent);
+  const first = preselect([...mods, ...panes], newTargets, recent);
   select.value = first ? targetKey(first) : OTHER;
   select.disabled = false;
   onTargetChange();
-  if (panes.length === 0) setStatus('No running Claude sessions found in Rex. You can start a new one.');
+  if (mods.length === 0 && panes.length === 0) setStatus('No running Claude sessions found. You can start a new one.');
+  else if (rexError) setStatus(`Rex panes not listed: ${rexError}`);
 }
 
 // A new session ignores "Press Enter after pasting" (the prompt is Claude's first message), so the box is hidden.
@@ -81,6 +98,7 @@ function onTargetChange() {
   const isNew = select.value.startsWith('new:') || select.value === OTHER;
   submitBox.parentElement.hidden = isNew;
   folderBox.hidden = select.value !== OTHER;
+  select.title = select.value.startsWith('mod:') ? MOD_NOTE : '';
   if (!folderBox.hidden) folderBox.focus();
 }
 
@@ -92,7 +110,11 @@ function chosenTarget() {
     const cwd = expandHome(path, home);
     return { ...(newTargets[0]?.sessionId && { sessionId: newTargets[0].sessionId }), kind: 'new-session', cwd };
   }
-  return newTargets.find((t) => targetKey(t) === select.value) ?? panes.find((t) => targetKey(t) === select.value);
+  return (
+    newTargets.find((t) => targetKey(t) === select.value) ??
+    mods.find((t) => targetKey(t) === select.value) ??
+    panes.find((t) => targetKey(t) === select.value)
+  );
 }
 
 function refresh() {
@@ -121,13 +143,14 @@ async function send() {
       target: {
         kind: target.kind,
         blockId: target.blockId,
+        modId: target.modId,
         sessionId: target.sessionId,
         cwd: target.cwd,
         label: cutLabel(isNew ? basename(target.cwd) : targetLabel(target)),
       },
     });
     if (!reply?.ok) throw new Error(reply?.error ?? 'No answer from the extension');
-    setStatus(reply.detail);
+    setStatus(target.kind === 'mod' && reply.queued ? modQueuedText(cutLabel(targetLabel(target))) : reply.detail);
     recent[targetKey(target)] = Date.now();
     const keep = Object.entries(recent)
       .sort((a, b) => b[1] - a[1])
@@ -176,7 +199,9 @@ async function init() {
   });
   const gotTargets = ask({ type: 'targets' }).then((r) => {
     if (!r?.ok) throw new Error(r?.error ?? 'No answer from the extension');
+    mods = r.mods ?? [];
     panes = r.panes;
+    rexError = r.rexError ?? '';
     sessions = r.sessions ?? [];
     home = r.home ?? '';
     renderTargets();

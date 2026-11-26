@@ -1,11 +1,39 @@
+import * as mod from './mod.mjs';
 import * as rex from './rex.mjs';
 
 export async function listTargets(ctx) {
-  const { panes, sessions } = await rex.list(ctx);
-  return { panes, sessions, desktop: false };
+  let mods = [];
+  try {
+    ({ mods } = mod.list(ctx)); // a broken mod folder must not hide the Rex panes
+  } catch {}
+  let panes = [];
+  let sessions = [];
+  let rexError;
+  try {
+    ({ panes, sessions } = await rex.list(ctx));
+  } catch (err) {
+    if (mods.length === 0) throw err;
+    rexError = err.message;
+  }
+  // One entry per Claude: a mod session inside a Rex pane takes the pane's title and session, and the pane is dropped.
+  const byBlock = new Map(mods.filter((m) => m.rexBlock).map((m) => [m.rexBlock, m]));
+  for (const p of panes) {
+    const m = byBlock.get(p.blockId);
+    if (!m) continue;
+    Object.assign(m, { title: p.title, session: p.session, rexSessionId: p.sessionId });
+    if (p.state === 'blocked') m.state = 'blocked';
+  }
+  return {
+    mods,
+    panes: panes.filter((p) => !byBlock.has(p.blockId)),
+    sessions,
+    desktop: false,
+    ...(rexError && { rexError }),
+  };
 }
 
 export function sendTo(ctx, target, input) {
+  if (target.kind === 'mod') return mod.send(ctx, target, input);
   if (target.kind === 'rex-pane') return rex.send(ctx, target, input);
   if (target.kind === 'new-session') return rex.newSession(ctx, target, input);
   throw new Error(`Target kind ${target.kind} is not available yet`);

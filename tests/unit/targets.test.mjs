@@ -6,10 +6,14 @@ const {
   cutLabel,
   expandHome,
   nativeError,
+  MOD_NOTE,
+  modAsPane,
+  modQueuedText,
   newSessionTargets,
   orderTargets,
   pingText,
   preselect,
+  recentOf,
   targetKey,
   targetLabel,
   tildePath,
@@ -24,10 +28,13 @@ const pane = (blockId, state, title, cwd = '/tmp/x') => ({
   cwd,
 });
 
+const mod = (modId, over = {}) => ({ kind: 'mod', modId, state: 'idle', title: '', cwd: '/tmp/x', ...over });
+
 test('targetKey', () => {
   assert.equal(targetKey(pane('block:1', 'idle')), 'rex:block:1');
   assert.equal(targetKey({ kind: 'new-session', cwd: '/a' }), 'new:/a');
   assert.equal(targetKey({ kind: 'desktop' }), 'desktop');
+  assert.equal(targetKey(mod('m1')), 'mod:m1');
 });
 
 test('targetLabel falls back to the folder name', () => {
@@ -165,4 +172,57 @@ test('preselect with history takes the newest used entry, pane or new session', 
   const fresh = [{ kind: 'new-session', cwd: '/tmp/a' }];
   assert.equal(preselect(panes, fresh, { 'new:/tmp/a': 5, 'rex:b1': 3 }).kind, 'new-session');
   assert.equal(preselect(panes, fresh, { 'new:/tmp/a': 5, 'rex:b1': 9 }).blockId, 'b1');
+});
+
+test('a mod with no history sorts above an idle pane, even when the pane label sorts first', () => {
+  const entries = [pane('b1', 'idle', 'A'), mod('m1', { title: 'Z' })];
+  assert.deepEqual(
+    orderTargets(entries, {}).map((t) => t.kind),
+    ['mod', 'rex-pane'],
+  );
+});
+
+test('a recent pane beats a non-recent mod', () => {
+  const entries = [mod('m1'), pane('b1', 'idle', 'A')];
+  assert.equal(orderTargets(entries, { 'rex:b1': 5 })[0].kind, 'rex-pane');
+});
+
+test('recentOf: a mod in a Rex pane takes the larger of its own and the pane history', () => {
+  const m = mod('m1', { rexBlock: 'b1' });
+  assert.equal(recentOf(m, { 'rex:b1': 7 }), 7);
+  assert.equal(recentOf(m, { 'mod:m1': 9, 'rex:b1': 7 }), 9);
+  assert.equal(recentOf(m, { 'mod:m1': 3, 'rex:b1': 7 }), 7);
+  assert.equal(recentOf(m, {}), undefined);
+  assert.equal(recentOf(mod('m2'), { 'rex:b1': 7 }), undefined);
+  assert.equal(recentOf(pane('b1', 'idle', 'A'), { 'rex:b1': 7 }), 7);
+});
+
+test('a mod with rexBlock b1 gets the recency of rex:b1', () => {
+  const entries = [pane('b2', 'idle', 'A'), mod('m1', { rexBlock: 'b1' }), pane('b3', 'idle', 'B')];
+  assert.equal(orderTargets(entries, { 'rex:b1': 50, 'rex:b2': 10 })[0].modId, 'm1');
+});
+
+test('preselect picks the mod when nothing was used', () => {
+  const m = mod('m1');
+  const fresh = [{ kind: 'new-session', cwd: '/x' }];
+  assert.equal(preselect([m, pane('b1', 'idle', 'A')], fresh, {}), m);
+  assert.equal(preselect([m, pane('b1', 'idle', 'A')], fresh, { 'rex:b1': 1 }).kind, 'rex-pane');
+});
+
+test('newSessionTargets lists a mod cwd first and takes sessionId from rexSessionId', () => {
+  const m = mod('m1', { cwd: '/p/mod', rexSessionId: S2, rexBlock: 'b9' });
+  const panes = [modAsPane(m), inS('b1', S1, '/p/a')];
+  assert.equal(modAsPane(m).sessionId, S2);
+  const out = newSessionTargets({ panes, sessions, recent: { 'rex:b9': 5 } });
+  assert.deepEqual(cwds(out), ['/p/mod', '/p/a']);
+  assert.deepEqual(
+    out.map((t) => t.sessionId),
+    [S2, S2],
+  );
+});
+
+test('mod texts say the pick is a message from the plugin and never claim it was typed by the user', () => {
+  assert.equal(MOD_NOTE, 'Arrives in Claude Code as a message from the pick-to-claude plugin.');
+  assert.equal(modQueuedText('Plan tool'), 'Queued in Plan tool. It will run when Claude finishes its current turn.');
+  for (const text of [MOD_NOTE, modQueuedText('x')]) assert.doesNotMatch(text, /typed|your own|as you/i);
 });
