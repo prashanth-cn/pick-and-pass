@@ -669,6 +669,36 @@ test('tab-g: a new pick that lands while the alive check is out is not dropped',
   await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
 });
 
+test('sw-prune: a worker start prunes history older than historyDays', async () => {
+  const DAY = 86_400_000;
+  await h.sw.evaluate(() => chrome.storage.local.set({ historyOn: true, historyDays: 5 }));
+  await sleep(300);
+  await h.sw.evaluate(
+    async (t) => {
+      const db = await P2C.openDb();
+      await P2C.addSend(db, { t, pickId: 'sw-prune', prompt: 'old', target: {}, status: 'sent' });
+      db.close();
+    },
+    Date.now() - 10 * DAY,
+  );
+  const count = () =>
+    h.sw.evaluate(async () => {
+      const db = await P2C.openDb();
+      const n = (await P2C.listSends(db)).filter((s) => s.pickId === 'sw-prune').length;
+      db.close();
+      return n;
+    });
+  assert.equal(await count(), 1);
+  let opts;
+  await restartSw(async () => {
+    opts = await h.context.newPage();
+    await opts.goto(`chrome-extension://${h.extensionId}/options.html`);
+  });
+  await waitFor(async () => (await count()) === 0, { what: 'the old send pruned' });
+  await opts.close();
+  await h.sw.evaluate(() => chrome.storage.local.set({ historyDays: 30 }));
+});
+
 test('e: the prompt iframe loads on a page with CSP frame-src none', async () => {
   const csp = await h.context.newPage();
   await csp.goto(`${cspServer.url}/page.html`);
