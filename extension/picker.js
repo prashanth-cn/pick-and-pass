@@ -434,7 +434,7 @@
 
   // Picks el, or, for a region, the dragged or smart rectangle with el the element under its centre. probeToken names
   // the probe whose screenshot the pick reuses.
-  async function pick(el, dragged = null, { source = 'drag', probeToken } = {}) {
+  async function pick(el, dragged = null, { source = 'drag', probeToken, point } = {}) {
     stopListening();
     outline.style.display = 'none';
     label.style.display = 'none';
@@ -481,6 +481,14 @@
       });
       // A canvas with no content area or no backing store has no canvas coordinates (they would be Infinity or NaN).
       if (box.cssWidth > 0 && box.cssHeight > 0 && box.width > 0 && box.height > 0) info.canvas = box;
+    }
+    // The service worker asks the page's own chart library what is at this point (top document only).
+    if (el.ownerDocument === document && (el.localName === 'canvas' || el.closest?.('svg'))) {
+      // The click point (top-window css px) for a plain click; the region's centre (a drag region or a smart box's
+      // centre, r) otherwise, and the element's centre for a key press. rect lets the page check the point is on el.
+      const at = !dragged && point ? point : { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      const er = rectOf(el);
+      info.sceneAt = { x: at.x, y: at.y, rect: { x: er.left, y: er.top, width: er.width, height: er.height } };
     }
     if (el.ownerDocument !== document) {
       info.frame = { selectors: frameChain(el).map(cssSelector), url: el.ownerDocument.location.href };
@@ -791,7 +799,7 @@
       else {
         current = current ?? targetOf(e);
         if (current && ['canvas', 'video'].includes(current.localName)) probeAt(current, e);
-        else if (current) pick(current);
+        else if (current) pick(current, null, { point: { x: e.clientX, y: e.clientY } });
       }
     } else if (e.type === 'keydown') {
       if (e.key === 'Escape') {

@@ -109,6 +109,7 @@ export function stage(home, pick, now) {
   if (pick.frame) context.frame = pick.frame;
   if (pick.regionSource) context.regionSource = pick.regionSource;
   if (pick.canvas) context.canvas = pick.canvas;
+  if (pick.scene) context.scene = pick.scene;
   if (pick.styles) context.styles = pick.styles;
   if (pick.text !== undefined) context.text = pick.text;
   if (image) context.image = image;

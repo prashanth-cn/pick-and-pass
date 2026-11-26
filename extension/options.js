@@ -1,8 +1,9 @@
-// Options page: Press Enter default, keep-picks days, shortcut, bridge status.
+// Options page: Press Enter default, name chart objects, keep-picks days, shortcut, bridge status.
 const $ = (id) => document.getElementById(id);
 const { pingText } = globalThis.P2C;
 
 const submitBox = $('submit');
+const sceneBox = $('scene');
 const daysInput = $('days');
 const daysNote = $('days-note');
 const bridge = $('bridge');
@@ -26,6 +27,8 @@ async function showShortcut() {
 
 submitBox.addEventListener('change', () => chrome.storage.local.set({ submit: submitBox.checked }));
 
+sceneBox.addEventListener('change', () => chrome.storage.local.set({ sceneAdapters: sceneBox.checked }));
+
 daysInput.addEventListener('change', async () => {
   const n = Number(daysInput.value);
   if (!Number.isInteger(n) || n < 1 || n > 30) {
@@ -42,8 +45,9 @@ daysInput.addEventListener('change', async () => {
 $('change-shortcut').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
 
 async function init() {
-  const saved = await chrome.storage.local.get({ submit: true, retentionDays: 7 });
+  const saved = await chrome.storage.local.get({ submit: true, retentionDays: 7, sceneAdapters: true });
   submitBox.checked = saved.submit;
+  sceneBox.checked = saved.sceneAdapters;
   daysInput.value = saved.retentionDays;
   showShortcut();
   checkBridge();
