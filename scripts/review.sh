@@ -38,7 +38,8 @@
 # <state>/text-verdicts.txt (see scripts/land.sh), and `land` refuses without it.
 #
 # State: <git-common-dir>/flow-review/<feature>/ (never tracked): summary.txt, one log per step, and
-# a lock file. A failed review keeps it and deletes release/<feature>; a passing one keeps both for
+# a lock file. A real run deletes the old summary.txt and text-verdicts.txt before any check, so a
+# refused run leaves no summary. A failed review keeps it and deletes release/<feature>; a passing one keeps both for
 # `land`. The folder is back on main when the script ends, pass or fail.
 # Output ends with `REVIEW PASS feature=<f>` or `REVIEW FAIL feature=<f>`; the exit code is 0 or 1.
 # Branches: main is the base, feat/<feature> the builder branch, release/<feature> the review branch.
@@ -93,6 +94,9 @@ if $status; then
     cat "$summary"
     exit 0
 fi
+
+# A real run drops the old summary and text verdicts first, so a refused run leaves none to misread.
+$dry || rm -f "$summary" "$state/text-verdicts.txt"
 
 # --- 1. preconditions ---
 here=$(git rev-parse --abbrev-ref HEAD)
