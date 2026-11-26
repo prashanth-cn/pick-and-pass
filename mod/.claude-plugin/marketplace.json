@@ -1,5 +1,0 @@
-{
-  "name": "pick-to-claude",
-  "owner": { "name": "pick-to-claude" },
-  "plugins": [{ "name": "pick-to-claude", "source": "./" }]
-}

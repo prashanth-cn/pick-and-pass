@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -15,11 +15,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { allHostDirs, BROWSERS, hostDirs, onlyFromArgv, registeredLine } from '../../bridge/browsers.mjs';
 import { MIN_CLAUDE } from '../../bridge/config.mjs';
 import {
   claudeVersionWarning,
   hostManifest,
   hostScript,
+  installedLine,
   installHost,
   installMod,
   installNote,
@@ -41,7 +43,12 @@ import {
 import { encode, readOne } from '../../bridge/protocol.mjs';
 
 const json = (name) =>
-  JSON.parse(readFileSync(new URL(`../../mod/.claude-plugin/${name}.json`, import.meta.url), 'utf8'));
+  JSON.parse(
+    readFileSync(
+      new URL(`../../${name === 'marketplace' ? '' : 'mod/'}.claude-plugin/${name}.json`, import.meta.url),
+      'utf8',
+    ),
+  );
 
 test('the host manifest names the host, the script and only the extension origin', () => {
   assert.deepEqual(hostManifest({ hostSh: '/a b/pick-to-claude/bridge/host.sh', id: 'abc' }), {
@@ -67,7 +74,7 @@ test('the mod install and uninstall argv are exact and use the names in mod/.cla
     'install',
     'pick-to-claude',
     '--marketplace',
-    '/r/mod',
+    '/r',
     '--scope',
     'user',
   ]);
@@ -107,7 +114,7 @@ test('installMod warns with the first 300 characters of stderr and the manual co
   assert.equal(more.length, 0);
   assert.equal(
     line,
-    `Warning: the Claude Code mod was not installed (${'e'.repeat(300)}). To install it yourself: claude plugin install pick-to-claude --marketplace /r/mod --scope user`,
+    `Warning: the Claude Code mod was not installed (${'e'.repeat(300)}). To install it yourself: claude plugin install pick-to-claude --marketplace /r --scope user`,
   );
   const thrown = await installMod({
     claude: '/bin/claude',
@@ -176,7 +183,7 @@ test('installHost copies the runtime files, writes config.json, host.sh and the 
   for (const file of RUNTIME) assert.deepEqual(readFileSync(join(dest, file)), readFileSync(join(SRC, file)));
   assert.deepEqual(JSON.parse(readFileSync(join(dest, 'config.json'), 'utf8')), f.config);
   assert.equal(readFileSync(hostSh, 'utf8'), hostScript(process.execPath, dest));
-  assert.equal(statSync(hostSh).mode & 0o777, 0o755);
+  assert.equal(statSync(hostSh).mode & 0o777, 0o700);
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
   assert.deepEqual(manifest, hostManifest({ hostSh: join(dest, 'host.sh'), id: ID }));
   assert.match(manifest.path, /Application Support/);
@@ -332,5 +339,156 @@ test('the printed Read rule shows ~ for the home folder on every OS', () => {
   assert.equal(
     readRule('C:\\Users\\me\\AppData\\Local\\pick-to-claude-cache', 'C:\\Users\\me'),
     'Read(~/AppData/Local/pick-to-claude-cache/**)',
+  );
+});
+
+// A fake home with the given profile folders (relative to ~/Library/Application Support), darwin.
+function brwHome(profiles) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'p2c brw-')));
+  for (const rel of profiles) mkdirSync(join(home, 'Library', 'Application Support', rel), { recursive: true });
+  return home;
+}
+const darwin = (home, only) => hostDirs({ platform: 'darwin', env: {}, home, only });
+
+test('brw-a: with temp profile folders for Chrome and Brave, both get the manifest and the line names both', () => {
+  const home = brwHome(['Google/Chrome', 'BraveSoftware/Brave-Browser']);
+  const targets = darwin(home);
+  assert.deepEqual(
+    targets.map((t) => t.id),
+    ['chrome', 'brave'],
+  );
+  const f = fixture();
+  const { manifestFiles } = installHost({ ...f.args, nmh: undefined, nmhs: targets.map((t) => t.dir) });
+  assert.equal(manifestFiles.length, 2);
+  const texts = manifestFiles.map((m) => readFileSync(m, 'utf8'));
+  assert.equal(texts[0], texts[1]);
+  assert.deepEqual(JSON.parse(texts[0]).allowed_origins, [`chrome-extension://${ID}/`]);
+  assert.equal(registeredLine(targets.map((t) => t.name)), 'Registered the bridge for: Google Chrome, Brave.');
+  assert.ok(manifestFiles[1].includes('BraveSoftware/Brave-Browser/NativeMessagingHosts'));
+});
+
+test('brw-b: no browser folders -> Chrome only', () => {
+  const home = brwHome([]);
+  assert.deepEqual(darwin(home), [
+    {
+      id: 'chrome',
+      name: 'Google Chrome',
+      dir: join(home, 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts'),
+    },
+  ]);
+  const lin = hostDirs({ platform: 'linux', env: { XDG_CONFIG_HOME: '/x/cfg' }, home, exists: () => false });
+  assert.deepEqual(
+    lin.map((t) => t.dir),
+    ['/x/cfg/google-chrome/NativeMessagingHosts'],
+  );
+  assert.deepEqual(hostDirs({ platform: 'win32', env: {}, home }), []);
+});
+
+test('brw-c: --browser edge forces Edge', () => {
+  const home = brwHome(['Google/Chrome']);
+  const only = onlyFromArgv(['--browser', 'edge']);
+  assert.deepEqual(
+    darwin(home, only).map((t) => t.id),
+    ['edge'],
+  );
+  assert.deepEqual(onlyFromArgv(['--browser=chrome,brave']), ['chrome', 'brave']);
+  assert.equal(onlyFromArgv([]), undefined);
+  assert.throws(() => onlyFromArgv(['--browser', 'netscape']), /unknown browser/);
+  assert.throws(() => hostDirs({ platform: 'linux', env: {}, home, only: ['arc'] }), /not supported/);
+  assert.deepEqual(
+    BROWSERS.map((b) => b.id),
+    ['chrome', 'chromium', 'edge', 'brave', 'vivaldi', 'arc'],
+  );
+});
+
+test('brw-d: uninstall removes all', () => {
+  const f = fixture();
+  const home = brwHome([]);
+  const dirs = allHostDirs({ platform: 'darwin', env: {}, home }).map((t) => t.dir);
+  assert.equal(dirs.length, BROWSERS.length);
+  const { manifestFiles } = installHost({ ...f.args, nmh: undefined, nmhs: dirs });
+  const other = join(dirs[0], 'other.json');
+  writeFileSync(other, '{}');
+  uninstallHost({ base: f.base, nmhs: dirs });
+  for (const m of manifestFiles) assert.equal(existsSync(m), false);
+  assert.equal(existsSync(other), true);
+});
+
+test('v21-a: registeredLine refuses an empty list', () => {
+  assert.throws(() => registeredLine([]), /no browser to register/);
+});
+
+test('v21-b: install with an unknown --browser prints the message, no stack trace, exit 1, writes nothing', () => {
+  const r = spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL('../../bridge/install.mjs', import.meta.url)), '--browser', 'netscape'],
+    {
+      encoding: 'utf8',
+    },
+  );
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^Install failed: unknown browser "netscape"; known: chrome,/);
+  assert.doesNotMatch(r.stderr, /\n\s+at /);
+  assert.equal(r.stdout, '');
+});
+
+const STORE_ID = 'ponmlkjihgfedcbaponmlkjihgfedcba';
+
+test('ids-b: allowed_origins lists both IDs', () => {
+  const f = fixture();
+  const { manifestFile } = installHost({ ...f.args, config: { ...f.config, storeIds: [STORE_ID] } });
+  assert.deepEqual(JSON.parse(readFileSync(manifestFile, 'utf8')).allowed_origins, [
+    `chrome-extension://${ID}/`,
+    `chrome-extension://${STORE_ID}/`,
+  ]);
+});
+
+test('ids-c: an ID not matching [a-p]{32} is dropped, duplicates and the pinned ID again are removed', () => {
+  const storeIds = [
+    '',
+    'abc',
+    `${STORE_ID}\n`,
+    ` ${STORE_ID}`,
+    `${STORE_ID}a`,
+    'Q'.repeat(32),
+    'q'.repeat(32),
+    5,
+    STORE_ID,
+    STORE_ID,
+    ID,
+  ];
+  assert.deepEqual(hostManifest({ hostSh: '/h/host.sh', id: ID, storeIds }).allowed_origins, [
+    `chrome-extension://${ID}/`,
+    `chrome-extension://${STORE_ID}/`,
+  ]);
+  assert.deepEqual(hostManifest({ hostSh: '/h/host.sh', id: ID, storeIds: 'nope' }).allowed_origins, [
+    `chrome-extension://${ID}/`,
+  ]);
+});
+
+test('ids-d: config.json is 0600 and its folder 0700, even under a lax umask', {
+  skip: process.platform === 'win32',
+}, () => {
+  const f = fixture();
+  const old = process.umask(0o000);
+  try {
+    const { dest } = installHost(f.args);
+    assert.equal(statSync(join(dest, 'config.json')).mode & 0o777, 0o600);
+    assert.equal(statSync(dest).mode & 0o777, 0o700);
+  } finally {
+    process.umask(old);
+  }
+});
+
+test('ids-e: the install line names store IDs only when there are some', () => {
+  assert.equal(installedLine(ID, []), `Installed the native messaging host for extension ${ID}.`);
+  assert.equal(installedLine(ID), `Installed the native messaging host for extension ${ID}.`);
+  assert.equal(
+    installedLine(ID, [STORE_ID]),
+    `Installed the native messaging host for extension ${ID} and 1 store ID.`,
+  );
+  assert.equal(
+    installedLine(ID, [STORE_ID, STORE_ID]),
+    `Installed the native messaging host for extension ${ID} and 2 store IDs.`,
   );
 });

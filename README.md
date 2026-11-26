@@ -8,8 +8,8 @@ Pick an element on any web page, type what you want, and send it with a screensh
 
 - **Pick.** Press a shortcut, then click an element or drag a region on the page.
 - **Prompt.** Type what you want in a small frame the page cannot read.
-- **Targets.** Send the prompt, a screenshot and the element context to a Claude Code session, a Rex pane, or a new Rex session.
-- **Files stay local.** Each pick is saved in a private folder on your Mac and deleted after 7 days.
+- **Targets.** Send the prompt, a screenshot and the element context to a Claude Code session, a Rex pane, a new Rex session, or Claude desktop. See [Targets](#targets) for what each OS supports.
+- **Files stay local.** Each pick is saved in a private folder on your computer. The bridge deletes it after 7 days by default.
 - **Claude Code mod.** A small mod delivers the pick to a running Claude Code session as a message.
 
 ## Requirements
@@ -19,13 +19,23 @@ Pick an element on any web page, type what you want, and send it with a screensh
 | Claude Code | Claude Code 2.1.292 (mods need 2.1.287+; install uses `claude plugin install --marketplace`) |
 | Node.js | Node.js 22.2 |
 | Chrome or Chromium browser | Chrome 120 |
-| OS | macOS only; Linux and Windows not supported yet |
+| OS | macOS (full support); Linux (beta); Windows (experimental) |
 | Rex | optional, for Rex targets |
 | just | optional (`node bridge/install.mjs` works) |
 
 ## Install
 
-macOS. You need a clone of this repository.
+Every install needs a clone of this repository. The extension is loaded unpacked from the `extension` folder.
+
+The installer registers the bridge with the browsers it finds.
+
+Supported browsers: Google Chrome, Chromium, Microsoft Edge, Brave, Vivaldi, Arc.
+Arc is untested: its profile folder is unverified, and it works on macOS only. Vivaldi works on macOS and Linux. Windows supports Chrome, Chromium, Edge and Brave.
+To choose the browsers yourself, run `node bridge/install.mjs --browser chrome,edge`.
+
+### macOS
+
+macOS has full support.
 
 1. Run `just setup` to install the packages.
 2. Run `just install`. It copies the bridge to `~/Library/Application Support/pick-to-claude`, registers the native messaging host and installs the Claude Code mod. Without `just`, run `node bridge/install.mjs`.
@@ -33,15 +43,25 @@ macOS. You need a clone of this repository.
 4. Check the shortcut at `chrome://extensions/shortcuts`.
 5. Add the rule `Read(~/Library/Caches/pick-to-claude/**)` to `~/.claude/settings.json`, so Claude can read the picks.
 
+To get only the Claude Code mod from the GitHub marketplace, run `claude plugin marketplace add prashanth-cn/pick-to-claude`, then `claude plugin install pick-to-claude@pick-to-claude`.
+
 After you change bridge code, run `just install` again.
 
 ### Linux
 
-Not supported yet.
+Linux is in beta. The owner has not run it on a real machine. The Claude Code mod target is the supported one.
+
+1. Run `node bridge/install.mjs`. It copies the bridge to `~/.local/share/pick-to-claude` and registers the host in `~/.config/<browser>/NativeMessagingHosts`, where `<browser>` is `google-chrome`, `chromium`, `microsoft-edge`, `BraveSoftware/Brave-Browser` or `vivaldi`. The bridge follows `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_CONFIG_HOME` when they are absolute paths.
+2. Open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick the `extension` folder.
+3. Add the rule `Read(~/.cache/pick-to-claude/**)` to `~/.claude/settings.json`. Use the path that the install output prints if you set `XDG_CACHE_HOME`.
 
 ### Windows
 
-Not supported yet.
+Windows is experimental. The owner has not run it on a real machine. Only the Claude Code mod target works; Rex and Claude desktop are not available. You need the native `claude.exe`, not a `.cmd` script.
+
+1. In PowerShell, run `node bridge/install.mjs`. It copies the bridge to `%LOCALAPPDATA%\pick-to-claude` and registers the host under `HKCU` for Chrome, Chromium, Edge and Brave.
+2. Open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick the `extension` folder.
+3. Add the rule that the install output prints to `~/.claude/settings.json`. It looks like `Read(~/AppData/Local/pick-to-claude-cache/**)`.
 
 ## Use
 
@@ -58,7 +78,18 @@ Not supported yet.
 
 - **Claude Code session.** Needs the Claude Code mod. The pick arrives as a message in a session that is running.
 - **Rex pane.** Sends to a Rex pane where Claude is the foreground program.
-- **New session.** Starts a new Claude session in Rex with your prompt.
+- **New session.** Starts a new Claude session in Rex with your prompt. You can choose a model and an effort for it.
+- **Claude desktop.** Copies the message to the clipboard and brings Claude desktop to the front. Paste it with `Cmd+V`.
+
+The model list is: `best`, `opus`, `sonnet`, `haiku`, `fable`, `opus[1m]`, `sonnet[1m]`, `opusplan`.
+The effort list is: `low`, `medium`, `high`, `xhigh`, `max`.
+
+| Target | macOS | Linux | Windows |
+|---|---|---|---|
+| Claude Code session (mod) | yes | yes (beta) | yes (experimental) |
+| Rex pane | yes | untested; the bridge tries it, and if `rex` is missing you get `rex not found` | no |
+| New Rex session | yes | untested; the bridge tries it, and if `rex` is missing you get `rex not found` | no |
+| Claude desktop | yes | no | no |
 
 ## Privacy and security
 
@@ -69,22 +100,31 @@ Not supported yet.
 - Your prompt is typed in a frame the page cannot read.
 - The extension asks for four permissions and no site access.
 - Logs hold no prompt text or page content.
-- Files stay in one private folder and are deleted after 7 days.
-- History stays in this browser profile (IndexedDB): prompts, targets, thumbnails and the picked page data, for 30 days by default. Turn it off or clear it in the options and the history page.
+- When you press Send, your prompt, the screenshot and the picked page data go to the target you chose. That program then handles them under its own terms.
+- Files stay in one private folder (folders 0700, files 0600; not applied on Windows). The bridge deletes a pick after 7 days by default. You can set 1 to 30 days in the options.
+- A pick holds at most 5 attached files and 20 MB of attachments in total.
+- History stays in this browser profile (IndexedDB): prompts, targets, the page address, thumbnails, screenshots and the picked page data. It keeps 30 days by default (1 to 365), at most 500 sends and 200 MB. Turn it off or clear it in the options and the history page.
+
+The full policy is in [docs/privacy.md](docs/privacy.md).
 
 To report a problem, see [SECURITY.md](SECURITY.md).
 
 ## Uninstall
 
-1. Run `just uninstall`. Without `just`, run `node bridge/uninstall.mjs`.
-2. Remove the extension at `chrome://extensions`.
-3. Picks stay in `~/Library/Caches/pick-to-claude`. Delete that folder to remove them.
+On every OS, remove the extension at `chrome://extensions` at the end.
+
+- **macOS.** Run `just uninstall`, or `node bridge/uninstall.mjs`. Picks stay in `~/Library/Caches/pick-to-claude`. Delete that folder to remove them.
+- **Linux.** Run `node bridge/uninstall.mjs`. Picks stay in `~/.cache/pick-to-claude`. Delete that folder to remove them.
+- **Windows.** In PowerShell, run `node bridge/uninstall.mjs`. It removes the `HKCU` keys and the folder `%LOCALAPPDATA%\pick-to-claude`. Picks stay in `%LOCALAPPDATA%\pick-to-claude-cache`. Delete that folder to remove them.
 
 ## Troubleshooting
 
-- **The bridge is not installed.** Run `just install` (or `node bridge/install.mjs`), then reload the extension.
+- **Bridge not installed.** Run `just install` (or `node bridge/install.mjs`), then reload the extension.
+- **`unknown caller` or "Access to the specified native messaging host is forbidden." after a store install.** When a store ID is missing from `allowed_origins`, Chrome refuses to start the host and the extension shows Chrome's own text, "Access to the specified native messaging host is forbidden." When the host starts but the ID is not accepted, the bridge says `unknown caller`. The bridge accepts only the pinned extension ID and the IDs in `STORE_IDS` in `bridge/extension-id.mjs`. Add the store ID there, then run `just install` (or `node bridge/install.mjs`) again.
+- **`.cmd` claude on Windows.** The bridge never uses a shell, so it cannot run a `.cmd` or `.bat` script. Install the native `claude.exe`, then run `node bridge/install.mjs` again.
+- **Claude cannot read the pick.** Add the Read rule for your OS to `~/.claude/settings.json`: `Read(~/Library/Caches/pick-to-claude/**)` on macOS, `Read(~/.cache/pick-to-claude/**)` on Linux, the rule the installer prints on Windows.
+- **`rex not found`.** Install Rex so that it is on your PATH, then run `just install` (or `node bridge/install.mjs`) again.
 - **macOS protects the host folder.** Chrome cannot start programs in `~/Documents`, `~/Desktop` or `~/Downloads`. The installer copies the bridge to `~/Library/Application Support/pick-to-claude` for this reason. If the install output warns that Node.js is in a protected folder, install Node.js somewhere else, such as Homebrew, and run `just install` again.
-- **Claude cannot read the pick.** Add the rule `Read(~/Library/Caches/pick-to-claude/**)` to `~/.claude/settings.json`.
 
 ## Contributing
 

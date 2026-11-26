@@ -37,3 +37,24 @@ test('desktopApp defaults to /Applications/Claude.app and P2C_DESKTOP_APP overri
   assert.equal(loadConfig({}).desktopApp, '/Applications/Claude.app');
   assert.equal(loadConfig({ P2C_DESKTOP_APP: '/x/C.app' }).desktopApp, '/x/C.app');
 });
+
+test('v21-c: an empty home in config.json or P2C_HOME falls through to the cache folder', async () => {
+  const dir = bridgeCopy();
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ extensionId: ID, home: '' }));
+  const m = await import(`${pathToFileURL(join(dir, 'config.mjs')).href}?empty`);
+  const home = m.loadConfig({ P2C_HOME: '' }).home;
+  assert.ok(home.length > 1 && home.endsWith('pick-to-claude'), home);
+  assert.equal(m.loadConfig({ P2C_HOME: '/h' }).home, '/h');
+});
+
+test('ids-e: extensionIds is the pinned ID plus valid store IDs from config.json; an empty list adds nothing', () => {
+  const dir = bridgeCopy();
+  const STORE = 'ponmlkjihgfedcbaponmlkjihgfedcba';
+  const write = (storeIds) => writeFileSync(join(dir, 'config.json'), JSON.stringify({ extensionId: ID, storeIds }));
+  write([STORE, STORE, 'bad', `${STORE}\n`]);
+  assert.deepEqual(loadConfig({}, dir).extensionIds, [ID, STORE]);
+  write([]);
+  assert.deepEqual(loadConfig({}, dir).extensionIds, [ID]);
+  write('oops');
+  assert.deepEqual(loadConfig({}, dir).extensionIds, [ID]);
+});

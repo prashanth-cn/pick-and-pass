@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { BROWSERS } from '../../bridge/browsers.mjs';
 import { MIN_CLAUDE } from '../../bridge/config.mjs';
+import { EFFORTS, MODELS } from '../../bridge/validate.mjs';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const manifest = JSON.parse(read('extension/manifest.json'));
@@ -13,7 +15,10 @@ test('docs-a: README requirements match the sources', () => {
   assert.ok(readme.includes(`Chrome ${manifest.minimum_chrome_version}`));
   assert.ok(readme.includes(`Node.js ${node}`));
   assert.ok(readme.includes(`Claude Code ${MIN_CLAUDE}`));
-  assert.match(readme.match(/^\| OS \|.*$/m)?.[0] ?? '', /macOS only/);
+  assert.match(
+    readme.match(/^\| OS \|.*$/m)?.[0] ?? '',
+    /macOS \(full support\); Linux \(beta\); Windows \(experimental\)/,
+  );
 });
 
 test('docs-b: LICENSE is MIT and package.json says so', () => {
@@ -33,4 +38,41 @@ test('docs-c: every recipe CONTRIBUTING names exists in the justfile', () => {
   const doc = read('CONTRIBUTING.md');
   for (const name of recipes)
     assert.match(doc, new RegExp(`^- \`just ${name}\`: `, 'm'), `CONTRIBUTING bullet for just ${name}`);
+});
+
+test('docs-br: README names every browser id and --browser', () => {
+  const readme = read('README.md');
+  for (const b of BROWSERS) assert.ok(readme.includes(b.name), b.name);
+  assert.ok(readme.includes('--browser'));
+});
+
+// The items of a README line such as "Supported browsers: A, B, C." (backticks removed).
+const listAfter = (readme, label) => {
+  const line = readme.split('\n').find((l) => l.startsWith(label));
+  assert.ok(line, label);
+  return line
+    .slice(label.length)
+    .replace(/\.$/, '')
+    .split(',')
+    .map((x) => x.replaceAll('`', '').trim());
+};
+
+test('docs-d: every just recipe the README names exists', () => {
+  const justfile = read('justfile');
+  const names = [...read('README.md').matchAll(/`just ([a-z][a-z0-9-]*)[^`]*`/g)].map((m) => m[1]);
+  assert.ok(names.length >= 3);
+  for (const name of names) assert.match(justfile, new RegExp(`^${name}\\b.*:`, 'm'), `just ${name}`);
+});
+
+test('docs-e: the README browser list equals BROWSERS names', () => {
+  assert.deepEqual(
+    listAfter(read('README.md'), 'Supported browsers: '),
+    BROWSERS.map((b) => b.name),
+  );
+});
+
+test('docs-f: the README model and effort lists equal MODELS and EFFORTS', () => {
+  const readme = read('README.md');
+  assert.deepEqual(listAfter(readme, 'The model list is: '), MODELS);
+  assert.deepEqual(listAfter(readme, 'The effort list is: '), EFFORTS);
 });
