@@ -207,3 +207,82 @@ test('ping says claude is usable only for an absolute, executable path', async (
   });
   assert.equal(real.claude, true);
 });
+
+test('att-h: attach then send gives one attachments block', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const { ctx, calls, state } = ctxWith(home);
+  const staged = await handle(
+    {
+      op: 'stage',
+      pick: {
+        url: 'https://example.com/',
+        selector: '#a',
+        tag: 'div',
+        rect: { x: 0, y: 0, width: 10, height: 10 },
+        viewport: { width: 100, height: 100 },
+        scale: 1,
+        clipped: false,
+        region: false,
+        shotPng: PNG,
+      },
+    },
+    ctx,
+  );
+  const att = await handle(
+    { op: 'attach', pickId: staged.pickId, name: 'notes.txt', base64: Buffer.from('hello').toString('base64') },
+    ctx,
+  );
+  assert.deepEqual(att, { ok: true, file: '1-notes.txt', type: 'text/plain', bytes: 5 });
+  const gone = await handle({ op: 'attach', pickId: staged.pickId, name: 'x.txt', base64: 'eA==' }, ctx);
+  assert.equal(gone.file, '2-x.txt');
+  assert.deepEqual(await handle({ op: 'detach', pickId: staged.pickId, file: '2-x.txt' }, ctx), { ok: true });
+  const reply = await handle(
+    {
+      op: 'send',
+      pickId: staged.pickId,
+      prompt: 'look',
+      target: { kind: 'rex-pane', blockId: state.ids.A, sessionId: state.ids.S1, label: 'Plan tool' },
+      submit: true,
+    },
+    ctx,
+  );
+  assert.equal(reply.ok, true, reply.error);
+  const { data } = JSON.parse(calls.find((c) => c.args.includes('write')).input);
+  assert.equal(data.split('<attachments').length, 2);
+  assert.ok(data.includes(`file: ${staged.dir}/attachments/1-notes.txt (text/plain, 1 KB)`));
+  assert.ok(!data.includes('2-x.txt'));
+  const logText = readFileSync(join(home, 'bridge.log'), 'utf8');
+  assert.ok(!logText.includes('notes.txt') && !logText.includes('aGVsbG8'));
+});
+
+test('att-log: a refused attach logs a fixed error, never the file name (L6)', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const { ctx } = ctxWith(home);
+  const staged = await handle(
+    {
+      op: 'stage',
+      pick: {
+        url: 'https://example.com/',
+        selector: '#a',
+        tag: 'div',
+        rect: { x: 0, y: 0, width: 10, height: 10 },
+        viewport: { width: 100, height: 100 },
+        scale: 1,
+        clipped: false,
+        region: false,
+        shotPng: PNG,
+      },
+    },
+    ctx,
+  );
+  const reply = await handle({ op: 'attach', pickId: staged.pickId, name: 'evil<name>.exe', base64: 'eA==' }, ctx);
+  assert.equal(reply.ok, false);
+  assert.ok(reply.error.includes('evil<name>.exe'));
+  const lines = readFileSync(join(home, 'bridge.log'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l));
+  assert.equal(lines.at(-1).error, 'attach refused');
+  const text = readFileSync(join(home, 'bridge.log'), 'utf8');
+  assert.ok(!text.includes('evil') && !text.includes('exe'));
+});

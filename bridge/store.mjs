@@ -10,7 +10,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { basename, extname, join, resolve, sep } from 'node:path';
 import { isPickId } from './validate.mjs';
 
 const EXT = {
@@ -21,6 +21,30 @@ const EXT = {
   'image/svg+xml': 'svg',
   'image/avif': 'avif',
 };
+
+export const ATTACH_TYPES = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  csv: 'text/csv',
+  json: 'application/json',
+  log: 'text/plain',
+};
+const MAX_FILES = 5;
+const MAX_TOTAL = 20 * 1024 * 1024;
+const MAGIC = {
+  png: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  jpg: (b) => b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
+  gif: (b) => b.subarray(0, 4).toString('latin1') === 'GIF8',
+  webp: (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
+  pdf: (b) => b.subarray(0, 5).toString('latin1') === '%PDF-',
+};
+MAGIC.jpeg = MAGIC.jpg;
 
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 
@@ -112,4 +136,62 @@ export function sweep(home, retentionDays = 7, now = new Date()) {
     const st = lstatSync(dir);
     if (st.isDirectory() && st.mtimeMs < cutoff) rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// The name as stored: basename, only [A-Za-z0-9._-], at most 80 characters.
+export function safeName(name) {
+  const s = basename(String(name).replace(/\\/g, '/')).replace(/[^A-Za-z0-9._-]/g, '_');
+  if (s.length <= 80) return s || 'file';
+  // Too long: shorten the stem and keep the extension.
+  const ext = extname(s).length < 20 ? extname(s) : '';
+  return s.slice(0, s.length - ext.length).slice(0, 80 - ext.length) + ext;
+}
+
+function writeList(dir, ctx, list) {
+  ctx.attachments = list;
+  writeFileSync(join(dir, 'context.json'), JSON.stringify(ctx, null, 2), { mode: 0o600 });
+}
+
+export function addAttachment(home, pickId, name, bytes) {
+  const dir = pickDir(home, pickId);
+  const ctx = loadPick(home, pickId);
+  const ext = extname(String(name)).slice(1).toLowerCase();
+  const type = Object.hasOwn(ATTACH_TYPES, ext) ? ATTACH_TYPES[ext] : undefined;
+  if (!type) throw new Error(`${name}: this file type is not supported (images, PDF and text files only).`);
+  const magic = MAGIC[ext];
+  if (magic ? !magic(bytes) : bytes.includes(0)) throw new Error(`${name} does not look like a ${ext} file.`);
+  const list = ctx.attachments ?? [];
+  if (list.length >= MAX_FILES) throw new Error(`Too many files: at most ${MAX_FILES}.`);
+  if (list.reduce((n, a) => n + a.bytes, 0) + bytes.length > MAX_TOTAL)
+    throw new Error('Attachments are limited to 20 MB in total.');
+  const used = new Set(list.map((a) => Number.parseInt(a.file, 10)));
+  let n = 1;
+  while (used.has(n)) n++;
+  const folder = join(dir, 'attachments');
+  let st = null;
+  try {
+    st = lstatSync(folder);
+  } catch {}
+  if (st && (st.isSymbolicLink() || !st.isDirectory())) throw new Error('attachments folder is invalid');
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  chmodSync(folder, 0o700);
+  const file = `${n}-${safeName(name)}`;
+  writeFileSync(join(folder, file), bytes, { mode: 0o600, flag: 'wx' });
+  const entry = { file, type, bytes: bytes.length };
+  writeList(dir, ctx, [...list, entry]);
+  return entry;
+}
+
+export function removeAttachment(home, pickId, file) {
+  const dir = pickDir(home, pickId);
+  const folder = resolve(dir, 'attachments');
+  const path = resolve(folder, String(file));
+  if (!path.startsWith(folder + sep)) throw new Error('file is invalid');
+  const ctx = loadPick(home, pickId);
+  rmSync(path, { force: true });
+  writeList(
+    dir,
+    ctx,
+    (ctx.attachments ?? []).filter((a) => a.file !== file),
+  );
 }
