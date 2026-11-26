@@ -16,6 +16,11 @@
     return t.title || basename(t.cwd);
   }
 
+  // The bridge rejects a label over 200 characters, so cut a long pane title before sending.
+  function cutLabel(label) {
+    return label.slice(0, 200);
+  }
+
   // recent: {key: ms}. Recently used first (newest first), then by state, then by label A-Z.
   function orderTargets(entries, recent = {}) {
     const rank = (t) => STATE_RANK[t.state] ?? STATE_RANK.unknown;
@@ -39,7 +44,7 @@
     return message;
   }
 
-  const api = { basename, targetKey, targetLabel, orderTargets, nativeError };
+  const api = { basename, targetKey, targetLabel, cutLabel, orderTargets, nativeError };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else globalThis.P2C = Object.assign(globalThis.P2C || {}, api);
 })();

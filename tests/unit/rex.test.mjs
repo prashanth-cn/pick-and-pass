@@ -139,3 +139,18 @@ test('the label is stripped before it reaches the status text', async () => {
   const out = await send(ctxFor(f), t, { text: 't', submit: true });
   assert.equal(out.detail, 'Sent to x[201~by');
 });
+
+// A run() that rejects the way bridge/run.mjs does when the binary is missing.
+const missingRun = async (file) => {
+  throw Object.assign(new Error(`${file} could not run: spawn ${file} ENOENT`), { code: 'ENOENT' });
+};
+const missingCtx = { config: { bins: { rex: '/bin/rex' } }, run: missingRun, sleep: async () => {} };
+
+test('a missing rex binary reads "rex not found" from list and from send', async () => {
+  await assert.rejects(list(missingCtx), { message: 'rex not found' });
+  const t = { kind: 'rex-pane', blockId: 'b', sessionId: 's' };
+  await assert.rejects(send(missingCtx, t, { text: 'hi', submit: false }), { message: 'rex not found' });
+  await assert.rejects(send(missingCtx, t, { text: 'hi', submit: false, requireClaude: false }), {
+    message: 'rex not found',
+  });
+});

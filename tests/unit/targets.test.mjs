@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
-const { nativeError, orderTargets, targetKey, targetLabel } = createRequire(import.meta.url)(
+const { cutLabel, nativeError, orderTargets, targetKey, targetLabel } = createRequire(import.meta.url)(
   '../../extension/lib/targets.js',
 );
 
@@ -61,4 +61,11 @@ test('nativeError explains a missing host and passes other errors through', () =
     'Bridge not installed. Run "just install" in the pick-to-claude folder.',
   );
   assert.equal(nativeError('boom'), 'boom');
+});
+
+test('cutLabel keeps a label of 200 characters or fewer and cuts a longer one to 200', () => {
+  assert.equal(cutLabel('abc'), 'abc');
+  assert.equal(cutLabel('a'.repeat(200)).length, 200);
+  assert.equal(cutLabel('a'.repeat(250)).length, 200);
+  assert.equal(cutLabel(targetLabel(pane('b', 'idle', 'T'.repeat(250)))), 'T'.repeat(200));
 });

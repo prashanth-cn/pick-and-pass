@@ -121,3 +121,48 @@ test('handle never throws and the log holds no prompt text or URL path', async (
   assert.ok(!logText.includes('TOPSECRET'));
   assert.ok(logText.includes('"op":"send"'));
 });
+
+test('targets with rex missing answers "rex not found", not an empty list', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const { ctx } = ctxWith(home);
+  ctx.run = async (file) => {
+    throw Object.assign(new Error(`${file} could not run: spawn ${file} ENOENT`), { code: 'ENOENT' });
+  };
+  assert.deepEqual(await handle({ op: 'targets' }, ctx), { ok: false, error: 'rex not found' });
+});
+
+test('a request cannot switch off the Claude check (requireClaude is ignored)', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const { ctx, calls, state } = ctxWith(home);
+  const staged = await handle(
+    {
+      op: 'stage',
+      pick: {
+        url: 'https://example.com/',
+        selector: '#a',
+        tag: 'div',
+        rect: { x: 0, y: 0, width: 10, height: 10 },
+        viewport: { width: 100, height: 100 },
+        scale: 1,
+        clipped: false,
+        region: false,
+        shotPng: PNG,
+      },
+    },
+    ctx,
+  );
+  assert.equal(staged.ok, true, staged.error);
+  const reply = await handle(
+    {
+      op: 'send',
+      pickId: staged.pickId,
+      prompt: 'hello',
+      requireClaude: false,
+      target: { kind: 'rex-pane', blockId: state.ids.B, sessionId: state.ids.S1, requireClaude: false },
+      submit: true,
+    },
+    ctx,
+  );
+  assert.deepEqual(reply, { ok: false, error: 'That pane is no longer running Claude Code (now: zsh)' });
+  assert.ok(!calls.some((c) => c.args.includes('write')));
+});

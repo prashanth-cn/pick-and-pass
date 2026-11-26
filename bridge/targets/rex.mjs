@@ -4,7 +4,13 @@ import { bracketed, field } from '../message.mjs';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function rex(ctx, args, input) {
-  const r = await ctx.run(ctx.config.bins.rex, args, input === undefined ? {} : { input });
+  let r;
+  try {
+    r = await ctx.run(ctx.config.bins.rex, args, input === undefined ? {} : { input });
+  } catch (err) {
+    if (err.code === 'ENOENT') throw new Error('rex not found');
+    throw err;
+  }
   if (r.code !== 0) throw new Error(`rex ${args[0]} failed: ${r.stderr.trim().slice(0, 300)}`);
   return r.stdout;
 }
