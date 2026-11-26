@@ -5,7 +5,8 @@
 
   const EVENTS = ['pointermove', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'keydown'];
   const PROMPT = { width: 380, height: 230, gap: 8 };
-  const { cssSelector } = globalThis.P2C;
+  const { cssSelector, trimHtml, pickStyles, imageSource, fetchImage, toBase64 } = globalThis.P2C;
+  const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
   const host = document.createElement('div');
   host.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647';
@@ -97,6 +98,21 @@
     return { left, top: clamp(top, PROMPT.gap, vh - PROMPT.height - PROMPT.gap) };
   }
 
+  // The shortened url the image is recorded under ('inline svg' for markup).
+  const imageLabel = (src) =>
+    src.svg ? 'inline svg' : src.url.startsWith('data:') ? src.url.slice(0, 100) : src.url.slice(0, 4096);
+
+  // The image of src as {url, mime, base64} or {url, error}.
+  async function captureImage(src) {
+    const url = imageLabel(src);
+    if (src.svg) {
+      const bytes = new TextEncoder().encode(src.svg);
+      if (bytes.length > MAX_IMAGE_BYTES) return { url, error: 'the image is larger than 10 MB' };
+      return { url, mime: 'image/svg+xml', base64: toBase64(bytes.buffer) };
+    }
+    return { url, ...(await fetchImage(src.url)) };
+  }
+
   async function pick(el) {
     stopListening();
     outline.style.display = 'none';
@@ -104,16 +120,25 @@
     const r = el.getBoundingClientRect();
     const rect = { x: r.left, y: r.top, width: r.width, height: r.height };
     const selector = cssSelector(el);
+    const src = imageSource(el);
+    const token = crypto.randomUUID();
     const info = {
       type: 'picked',
+      token,
       url: location.href,
       selector,
       tag: el.localName,
       rect,
       viewport: { width: innerWidth, height: innerHeight },
-      html: el.outerHTML.slice(0, 50000),
+      html: trimHtml(el),
+      styles: pickStyles(el),
+      // biome-ignore lint/performance/useDomNodeTextContent: the plan wants the rendered text (innerText)
+      text: el.innerText?.slice(0, 2000) ?? '',
       region: false,
     };
+    if (src) info.imageUrl = imageLabel(src);
+    // The image is fetched while the pick is staged; it follows as its own message so the prompt never waits for it.
+    const imagePromise = src ? captureImage(src) : undefined;
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     let reply;
     try {
@@ -122,6 +147,7 @@
       reply = { type: 'error', error: err.message };
     }
     if (reply?.type !== 'captured') return showError(`Failed: ${reply?.error ?? 'capture did not finish'}`);
+    imagePromise?.then((image) => chrome.runtime.sendMessage({ type: 'image', token, image }).catch(() => {}));
     const iframe = document.createElement('iframe');
     iframe.src = `${chrome.runtime.getURL('prompt.html')}?tab=${reply.tabId}`;
     const pos = placeFrame(r);
