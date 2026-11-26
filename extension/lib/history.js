@@ -119,7 +119,10 @@
         db.createObjectStore('picks', { keyPath: 'pickId' }).createIndex('meta', ['t', 'bytes']);
         db.createObjectStore('sends', { keyPath: 'id', autoIncrement: true }).createIndex('t', 't');
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        req.result.onversionchange = () => req.result.close(); // another context deletes or upgrades the database: let it
+        resolve(req.result);
+      };
       req.onerror = () => reject(req.error);
     });
   }
