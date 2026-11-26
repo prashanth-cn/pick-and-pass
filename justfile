@@ -49,6 +49,10 @@ uninstall:
 smoke-rex:
     node tests/smoke/rex.mjs
 
+# Send a test line to a Claude Code session with the mod (owner or main session only)
+smoke-mod *args:
+    node tests/smoke/mod.mjs "$@"
+
 # Remove test output (the land step calls this with --all after a lock file change)
 clean *args:
     rm -rf test-results

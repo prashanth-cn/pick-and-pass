@@ -1,0 +1,5 @@
+{
+  "name": "pick-to-claude",
+  "version": "0.1.0",
+  "description": "Lets the pick-to-claude Chrome extension send picked page elements into this Claude Code session."
+}
