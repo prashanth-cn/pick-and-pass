@@ -51,6 +51,7 @@ Not supported yet.
 4. Press `Enter` to pick the highlighted element. Press `Esc` to cancel.
    On a canvas or video, a click outlines the object under the pointer instead: press `Enter` to pick it, or `Esc` to go back. `Enter` while hovering still picks the whole canvas.
    Canvas coordinates do not account for CSS transforms or `object-fit` on the canvas.
+   When the page uses Chart.js, Konva, lottie-web or D3, the pick also names the object under it (an `object:` line). The extension passes only two coordinates to a small function that runs in the page; the answer is cut, checked and treated as untrusted page data. Turn it off with `Name chart objects` in the options.
 5. Type your prompt and send it.
 
 ## Targets

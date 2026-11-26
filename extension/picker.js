@@ -482,6 +482,10 @@
       // A canvas with no content area or no backing store has no canvas coordinates (they would be Infinity or NaN).
       if (box.cssWidth > 0 && box.cssHeight > 0 && box.width > 0 && box.height > 0) info.canvas = box;
     }
+    // The service worker asks the page's own chart library what is at this point (top document only).
+    if (el.ownerDocument === document && (el.localName === 'canvas' || el.closest?.('svg'))) {
+      info.sceneAt = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }
     if (el.ownerDocument !== document) {
       info.frame = { selectors: frameChain(el).map(cssSelector), url: el.ownerDocument.location.href };
     }

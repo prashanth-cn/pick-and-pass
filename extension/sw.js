@@ -1,11 +1,21 @@
 // Service worker: starts the picker, captures and crops the screenshot, talks to the native bridge.
-importScripts('lib/crop.js', 'lib/bytes.js', 'lib/capture.js', 'lib/targets.js', 'lib/imagewait.js', 'lib/segment.js');
+importScripts(
+  'lib/crop.js',
+  'lib/bytes.js',
+  'lib/capture.js',
+  'lib/targets.js',
+  'lib/imagewait.js',
+  'lib/segment.js',
+  'lib/scene.js',
+  'scene-main.js',
+);
 
 const HOST = 'com.pick_to_claude.bridge';
 const NATIVE_TIMEOUT_MS = 15000;
 // The picker's fetch gives up after 3 s; this leaves room for encoding and the message hop.
 const IMAGE_WAIT_MS = 4500;
-const { cropRect, fitWithin, toBase64, guardImage, nativeError, createImageWaits, smartBox } = globalThis.P2C;
+const { cropRect, fitWithin, toBase64, guardImage, nativeError, createImageWaits, smartBox, cleanScene } =
+  globalThis.P2C;
 
 // tabId -> {token, shotUrl}: the screenshot a probe took, which the pick of that smart box reuses.
 const probes = new Map();
@@ -17,6 +27,38 @@ const staging = new Map();
 
 // The staging of a pick waits here for the picker's image message (lib/imagewait.js).
 const imageWaits = createImageWaits(IMAGE_WAIT_MS);
+
+// An adapter that has not answered by then is left behind (a page can make it loop).
+const SCENE_TIMEOUT_MS = 500;
+const isCoord = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e6;
+
+// What the page's own chart library says is at `at` (viewport css px), or undefined: the option is off, the adapter
+// threw or was slow, or the result failed cleanScene. Only the two coordinates go to the page, never the prompt.
+// Everything that comes back is page data (untrusted).
+async function sceneFor(tabId, at) {
+  if (!at || !isCoord(at.x) || !isCoord(at.y)) return undefined;
+  try {
+    if (!(await chrome.storage.local.get({ sceneAdapters: true })).sceneAdapters) return undefined;
+    let timer;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(resolve, SCENE_TIMEOUT_MS);
+    });
+    const run = chrome.scripting.executeScript({
+      target: { tabId, frameIds: [0] },
+      world: 'MAIN',
+      func: p2cScene,
+      args: [at.x, at.y],
+    });
+    run.catch(() => {});
+    try {
+      return cleanScene((await Promise.race([run, late]))?.[0]?.result);
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return undefined;
+  }
+}
 
 async function startPicker(tabId) {
   await chrome.scripting.executeScript({
@@ -74,7 +116,8 @@ async function canvasBlob(bitmap, crop, size, type) {
 }
 
 // Crops the screenshot, stages it through the bridge and records the pick for the prompt page.
-async function stagePick(tabId, info, shotUrl, imagePromise) {
+async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
+  const scenePromise = sceneFor(tabId, sceneAt);
   const bitmap = await createImageBitmap(await (await fetch(shotUrl)).blob());
   const crop = cropRect({ rect: info.rect, viewport: info.viewport, image: bitmap });
   const png = await canvasBlob(bitmap, crop, fitWithin(crop.sw, crop.sh, 2000), 'image/png');
@@ -82,6 +125,7 @@ async function stagePick(tabId, info, shotUrl, imagePromise) {
   const shotPng = toBase64(await png.arrayBuffer());
   const rest = (info.html?.length ?? 0) + (info.text?.length ?? 0) + JSON.stringify(info.styles ?? {}).length;
   const image = await imagePromise;
+  const scene = await scenePromise;
   const staged = await native({
     op: 'stage',
     pick: {
@@ -95,6 +139,7 @@ async function stagePick(tabId, info, shotUrl, imagePromise) {
       region: info.region,
       regionSource: info.regionSource,
       canvas: info.canvas,
+      scene,
       frame: info.frame,
       shotPng,
       html: info.html,
@@ -165,7 +210,7 @@ async function onPicked(msg, sender) {
     imageWaits.drop(tabId);
     return { type: 'error', error: err.message };
   }
-  const staged = stagePick(tabId, msg, shotUrl, imagePromise);
+  const staged = stagePick(tabId, msg, shotUrl, imagePromise, sender.frameId === 0 ? msg.sceneAt : undefined);
   staged.catch(() => {});
   staging.set(tabId, staged);
   return { type: 'captured', tabId };

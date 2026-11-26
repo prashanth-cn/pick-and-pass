@@ -24,6 +24,25 @@ function canvasLine(c) {
   );
 }
 
+// The page's own library named the object under the pick; the line is page data like every other.
+function sceneLine(s) {
+  const q = (v) => `"${v}"`;
+  if (s.lib === 'chartjs') {
+    const parts = [`Chart.js ${s.chartType} chart`];
+    const rest = [
+      s.dataset && `dataset ${q(s.dataset)}`,
+      s.label && `label ${q(s.label)}`,
+      s.value && `value ${s.value}`,
+    ].filter(Boolean);
+    return rest.length ? `${parts[0]}: ${rest.join(', ')}` : parts[0];
+  }
+  if (s.lib === 'konva') return `Konva node ${s.node}`;
+  if (s.lib === 'lottie')
+    return `lottie animation ${s.name ? `${q(s.name)}, ` : ''}frame ${s.frame} of ${s.totalFrames}`;
+  if (s.lib === 'd3') return `D3 datum ${s.datum}`;
+  return '';
+}
+
 export function buildMessage({ prompt, ctx, dir }) {
   const w = Math.round(ctx.rect.width);
   const h = Math.round(ctx.rect.height);
@@ -39,6 +58,7 @@ export function buildMessage({ prompt, ctx, dir }) {
         )
       : `size: ${w}x${h} css px${clipped}`,
     ...(ctx.canvas ? [canvasLine(ctx.canvas)] : []),
+    ...(ctx.scene && sceneLine(ctx.scene) ? [`object: ${field(sceneLine(ctx.scene), 300)}`] : []),
     `screenshot: ${field(`${dir}/shot.png`, 600)}`,
   ];
   if (ctx.frame) lines.splice(3, 0, `frame: ${field(ctx.frame.selectors.join(' then '), 300, { keepGt: true })}`);

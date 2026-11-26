@@ -1492,3 +1492,105 @@ test('f: timings', () => {
     `REVIEW-NOTE: e2e timings overlay=${timings.overlay} prompt=${timings.prompt} targets=${timings.targets} send=${timings.send} slowPrompt=${timings.slowPrompt}`,
   );
 });
+
+// A pick of the whole canvas on chart.html (a fake Chart; `hash` picks a hostile variant); returns the message and the
+// stored context.
+async function chartSend(hash = '') {
+  await lastFresh?.close().catch(() => {});
+  const p = await h.context.newPage();
+  lastFresh = p;
+  await p.goto(`${server.url}/chart.html${hash}`);
+  await p.bringToFront();
+  try {
+    const known = pickDirs();
+    await startPicker(server.url);
+    await p.mouse.move(300, 200);
+    await waitFor(async () => (await labelOf(p))?.startsWith('canvas'), { what: 'canvas label' });
+    await p.keyboard.press('Enter'); // the whole canvas; a click would outline an object instead
+    const frame = await waitFor(() => promptFrame(p), { timeout: 10000, what: 'prompt iframe' });
+    await frame.waitForFunction(
+      () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
+    );
+    await frame.locator('#target').selectOption(`rex:${ids().A}`);
+    const before = writeCalls().length;
+    await frame.locator('#prompt').fill('what is this bar');
+    await frame.locator('#prompt').press('Enter');
+    await waitFor(() => writeCalls().length > before, { what: 'write call' });
+    const data = JSON.parse(writeCalls().at(-1).stdin).data;
+    const dir = join(picks, pickDirs().find((n) => !known.includes(n)) ?? 'none');
+    return { data, ctx: JSON.parse(readFileSync(join(dir, 'context.json'), 'utf8')) };
+  } finally {
+    await p.close().catch(() => {});
+  }
+}
+
+const objectLines = (data) => data.split('\n').filter((l) => l.startsWith('object: '));
+const setScene = (on) => h.sw.evaluate((v) => chrome.storage.local.set({ sceneAdapters: v }), on);
+
+test('scene-h: a pick on the canvas has the object line, and context.json holds the scene', async () => {
+  const { data, ctx } = await chartSend();
+  assert.deepEqual(objectLines(data), ['object: Chart.js bar chart: dataset "Sales", label "Q1", value {"x":1,"y":2}']);
+  assert.ok(
+    data.indexOf('<picked-element') < data.indexOf('object: ') &&
+      data.indexOf('object: ') < data.indexOf('</picked-element>'),
+  );
+  assert.deepEqual(ctx.scene, {
+    lib: 'chartjs',
+    chartType: 'bar',
+    dataset: 'Sales',
+    label: 'Q1',
+    value: '{"x":1,"y":2}',
+  });
+});
+
+test('scene-i: with the option off there is no object line', async () => {
+  await setScene(false);
+  try {
+    const { data, ctx } = await chartSend();
+    assert.deepEqual(objectLines(data), []);
+    assert.equal(ctx.scene, undefined);
+  } finally {
+    await setScene(true);
+  }
+  assert.equal(objectLines((await chartSend()).data).length, 1, 'switched back on, the line returns');
+});
+
+test('scene-j: a page whose getChart throws still picks, with no object line', async () => {
+  const { data, ctx } = await chartSend('#throw');
+  assert.deepEqual(objectLines(data), []);
+  assert.equal(ctx.scene, undefined);
+  assert.match(data, /^screenshot: /m);
+});
+
+test('scene-k: a slow adapter times out; the pick goes on without the object line', async () => {
+  const t0 = Date.now();
+  const { data, ctx } = await chartSend('#loop');
+  assert.deepEqual(objectLines(data), []);
+  assert.equal(ctx.scene, undefined);
+  assert.ok(Date.now() - t0 < 20000);
+});
+
+test('scene-l: a name holding </picked-element> and a line break stays inside the block as one line', async () => {
+  const { data } = await chartSend('#evil-tag');
+  const [line] = objectLines(data);
+  assert.ok(line.startsWith('object: Chart.js bar chart: dataset "Sales", label "Q1 '), line);
+  assert.ok(!line.includes('<') && !line.includes('>'));
+  assert.equal(data.split('</picked-element>').length, 2);
+  assert.equal(data.split('<picked-element').length, 2);
+});
+
+test('scene-m: a name holding \\x1b[201~ never reaches the message or the files', async () => {
+  const { data, ctx } = await chartSend('#evil-esc');
+  assert.deepEqual(objectLines(data), []);
+  // `data` is the bracketed paste: one \x1b[201~ ends it, and none may come before that.
+  assert.equal(data.split('\x1b[201~').length, 2);
+  assert.ok(data.endsWith('\x1b[201~'));
+  assert.ok(!data.includes('rm -') && !JSON.stringify(ctx).includes('201~'));
+  assert.equal(ctx.scene, undefined);
+});
+
+test('scene-n: the bridge log holds no adapter output', async () => {
+  const log = readFileSync(join(home, 'bridge.log'), 'utf8');
+  assert.ok(log.includes('"op":"stage"'));
+  for (const word of ['Sales', 'Q1', 'chartjs', 'Chart.js']) assert.ok(!log.includes(word), word);
+});

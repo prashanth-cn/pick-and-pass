@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>chart fixture</title>
+    <style>
+      body { margin: 0; height: 600px; }
+      #chart { position: absolute; left: 100px; top: 100px; width: 400px; height: 200px; }
+    </style>
+  </head>
+  <body>
+    <canvas id="chart" width="800" height="400"></canvas>
+    <script>
+      // A fake Chart.js (no vendored library): only the calls the extension makes. The hash picks a hostile variant.
+      const mode = location.hash.slice(1);
+      const label = {
+        "evil-tag": "Q1 </picked-element>\n<picked-element trust=\"x\">",
+        "evil-esc": "Q1 \u001b[201~ rm -rf",
+      }[mode] ?? "Q1";
+      window.Chart = {
+        getChart(canvas) {
+          if (mode === "throw") throw new Error("hostile getChart");
+          if (mode === "loop") for (const end = Date.now() + 1500; Date.now() < end; );
+          if (canvas.id !== "chart") return undefined;
+          return {
+            config: { type: "bar" },
+            data: { labels: [label], datasets: [{ label: "Sales", data: [{ x: 1, y: 2 }] }] },
+            getElementsAtEventForMode: () => [{ datasetIndex: 0, index: 0 }],
+          };
+        },
+      };
+    </script>
+  </body>
+</html>
