@@ -9,7 +9,11 @@ export function run(file, args, { input, timeoutMs = 5000 } = {}) {
       { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8' },
       (err, stdout, stderr) => {
         if (err && typeof err.code !== 'number') {
-          reject(new Error(`${file} could not run: ${err.killed ? 'timed out' : err.message}`));
+          reject(
+            Object.assign(new Error(`${file} could not run: ${err.killed ? 'timed out' : err.message}`), {
+              code: err.code,
+            }),
+          );
           return;
         }
         resolve({ code: err ? err.code : 0, stdout, stderr });

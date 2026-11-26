@@ -1,7 +1,7 @@
 // Prompt UI, shown in an iframe next to the picked element. Talks only to the service worker.
 const tabId = Number(new URLSearchParams(location.search).get('tab'));
 const $ = (id) => document.getElementById(id);
-const { targetKey, targetLabel, orderTargets } = globalThis.P2C;
+const { targetKey, targetLabel, cutLabel, orderTargets } = globalThis.P2C;
 
 const promptBox = $('prompt');
 const select = $('target');
@@ -68,7 +68,12 @@ async function send() {
       pickId: pick.pickId,
       prompt: text,
       submit: submitBox.checked,
-      target: { kind: target.kind, blockId: target.blockId, sessionId: target.sessionId, label: targetLabel(target) },
+      target: {
+        kind: target.kind,
+        blockId: target.blockId,
+        sessionId: target.sessionId,
+        label: cutLabel(targetLabel(target)),
+      },
     });
     if (!reply?.ok) throw new Error(reply?.error ?? 'No answer from the extension');
     setStatus(reply.detail);
