@@ -942,6 +942,112 @@ test('move-d: double-click on the grip puts it back next to the pick', async () 
   }
 });
 
+test('move-e: a click on the grip without moving does not store an anchor', async () => {
+  await clearAnchor();
+  const page = await glowPage();
+  try {
+    const { frame } = await pickCard(page, server.url);
+    const [left, top] = await dialogOf(page);
+    await page.mouse.click(left + 150, top + 11);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(
+      await h.sw.evaluate(async () => (await chrome.storage.local.get('dialogAnchor')).dialogAnchor),
+      undefined,
+    );
+    await closePrompt(page, frame);
+  } finally {
+    await clearAnchor();
+    await page.close().catch(() => {});
+  }
+});
+
+test('move-f: after a shrink and grow the dialog returns to its anchored place', async () => {
+  await clearAnchor();
+  const page = await glowPage();
+  try {
+    const { frame } = await pickCard(page, server.url);
+    await dragGrip(page, 150, -80);
+    await waitFor(() => h.sw.evaluate(async () => (await chrome.storage.local.get('dialogAnchor')).dialogAnchor), {
+      what: 'saved anchor',
+    });
+    const placed = await dialogOf(page);
+    const full = page.viewportSize();
+    await page.setViewportSize({ width: 500, height: 400 });
+    await waitFor(async () => (await dialogOf(page)).join() !== placed.join(), { what: 'dialog clamped' });
+    await page.setViewportSize(full);
+    await waitFor(async () => (await dialogOf(page)).join() === placed.join(), { what: 'dialog back at its anchor' });
+    await closePrompt(page, frame);
+  } finally {
+    await clearAnchor();
+    await page.close().catch(() => {});
+  }
+});
+
+test('move-g: keyboard on the grip', async () => {
+  await clearAnchor();
+  const page = await glowPage();
+  try {
+    const { frame } = await pickCard(page, server.url);
+    const [l0, t0] = await dialogOf(page);
+    // The grip is the focusable element right before the iframe: walk back out of the prompt page to it.
+    for (let i = 0; i < 8 && (await frame.evaluate(() => document.hasFocus())); i++)
+      await page.keyboard.press('Shift+Tab');
+    assert.ok(!(await frame.evaluate(() => document.hasFocus())), 'focus reached the grip');
+    await page.keyboard.press('ArrowRight');
+    await waitFor(async () => (await dialogOf(page))[0] === l0 + 10, { what: 'moved right' });
+    await page.keyboard.press('Shift+ArrowDown');
+    await waitFor(async () => (await dialogOf(page))[1] === t0 + 50, { what: 'moved down by 50' });
+    await page.keyboard.press('Home');
+    await waitFor(async () => (await dialogOf(page)).slice(0, 2).join() === [l0, t0].join(), { what: 'reset' });
+    await page.keyboard.press('Tab');
+    await frame.waitForFunction(() => document.hasFocus()); // focus moved on into the prompt page
+    assert.deepEqual((await dialogOf(page)).slice(0, 2), [l0, t0]); // Tab did not move it
+    await closePrompt(page, frame);
+  } finally {
+    await clearAnchor();
+    await page.close().catch(() => {});
+  }
+});
+
+test('svg-c: hovering the bar outlines its box; a pick saves original.svg with the untrusted marker and the label', async () => {
+  await page.close().catch(() => {}); // startPicker picks the first tab that matches the server URL
+  const p = await h.context.newPage();
+  await p.goto(`${server.url}/svg.html`);
+  await p.bringToFront();
+  try {
+    const known = pickDirs();
+    await startPicker(server.url);
+    const box = await p.locator('#bar').boundingBox();
+    const at = { x: box.x + 5, y: box.y + 5 };
+    await p.mouse.move(at.x, at.y);
+    const want = [box.x, box.y, box.width, box.height].map(Math.round).join(',');
+    await waitFor(async () => (await overlayRect(p)) === want, { what: 'outline on the bar' });
+    await p.mouse.click(at.x, at.y);
+    const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+    await frame.waitForFunction(
+      () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
+    );
+    await frame.locator('#prompt').fill('look at this');
+    await frame.locator('#prompt').press('Enter');
+    // The saved target may be a new session (an earlier test chose it), so wait for the pick folder, not a pane write.
+    const dir = await waitFor(
+      () => {
+        const fresh = pickDirs().filter((n) => !known.includes(n));
+        return fresh.length === 1 && existsSync(join(picks, fresh[0], 'original.svg')) && join(picks, fresh[0]);
+      },
+      { what: 'saved pick with original.svg' },
+    );
+    const svg = readFileSync(join(dir, 'original.svg'), 'utf8');
+    assert.ok(svg.startsWith('<!-- pick-to-claude: untrusted content captured from '));
+    assert.match(svg, /<svg id="chart"[^>]*>\s*<rect id="bar"/);
+    const ctx = JSON.parse(readFileSync(join(dir, 'context.json'), 'utf8'));
+    assert.equal(ctx.text, 'March: 42');
+    assert.equal(ctx.files.original, 'original.svg');
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
 test('f: timings', () => {
   console.log(
     `REVIEW-NOTE: e2e timings overlay=${timings.overlay} prompt=${timings.prompt} targets=${timings.targets} send=${timings.send} slowPrompt=${timings.slowPrompt}`,
