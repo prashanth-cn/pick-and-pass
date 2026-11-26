@@ -322,3 +322,32 @@ test('scene-e7: no extension API or message channel is reachable from the functi
 test('scene-e8: nothing at the point, or no element, gives null', async () => {
   assert.equal(await scene(() => {}, 5000, 5000), null);
 });
+
+test('scene-r: an overlay above the chart at the point, or a point off the picked rect, gives null', async () => {
+  const setup = () => {
+    window.Chart = {
+      getChart: () => ({
+        config: { type: 'bar' },
+        data: { labels: ['Jan'], datasets: [{ label: 'Sales', data: [3] }] },
+        getElementsAtEventForMode: () => [{ datasetIndex: 0, index: 0 }],
+      }),
+    };
+  };
+  const run = (overlay, rect) =>
+    withPage(HTML, async (page) => {
+      await page.addScriptTag({ content: SCENE_JS });
+      await page.evaluate(setup);
+      if (overlay)
+        await page.evaluate(() =>
+          document.body.insertAdjacentHTML(
+            'beforeend',
+            '<div style="position:absolute;left:0;top:0;width:400px;height:400px;background:#fff"></div>',
+          ),
+        );
+      return page.evaluate(([x, y, r]) => p2cScene(x, y, r), [100, 80, rect]);
+    });
+  const on = { x: 50, y: 40, width: 200, height: 100 };
+  assert.equal((await run(false, on)).chartType, 'bar', 'the canvas itself answers');
+  assert.equal(await run(true, on), null, 'an overlay div at the point');
+  assert.equal(await run(false, { x: 300, y: 300, width: 10, height: 10 }), null, 'the point is off the picked rect');
+});

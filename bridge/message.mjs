@@ -6,9 +6,14 @@ export function stripControl(s) {
   return String(s).replace(/\r\n?/g, '\n').replace(CONTROL, '');
 }
 
+// Bidi controls, zero-width characters and the BOM hide or reorder text for a reader; U+2028/2029 are line breaks.
+const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+
 // keepGt: leave '>' (a selector's child combinator and ' >>> '); '<' always goes, so no tag can form.
 export function field(s, max, { keepGt = false } = {}) {
   const t = stripControl(s)
+    .replace(INVISIBLE, '')
+    .replace(/[\u2028\u2029]/g, ' ')
     .replace(keepGt ? /</g : /[<>]/g, '')
     .replace(/\n+/g, ' ');
   return t.length > max ? `${t.slice(0, max)}…` : t;
@@ -26,7 +31,8 @@ function canvasLine(c) {
 
 // The page's own library named the object under the pick; the line is page data like every other.
 function sceneLine(s) {
-  const q = (v) => `"${v}"`;
+  // A `"` in a name becomes `'`, so a label like `x", value 999` cannot close its quotes and forge a field.
+  const q = (v) => `"${v.replace(/"/g, "'")}"`;
   if (s.lib === 'chartjs') {
     const parts = [`Chart.js ${s.chartType} chart`];
     const rest = [

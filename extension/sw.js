@@ -33,10 +33,12 @@ const SCENE_TIMEOUT_MS = 500;
 const isCoord = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e6;
 
 // What the page's own chart library says is at `at` (viewport css px), or undefined: the option is off, the adapter
-// threw or was slow, or the result failed cleanScene. Only the two coordinates go to the page, never the prompt.
+// threw or was slow, or the result failed cleanScene. Only a point and the picked element's rect go to the page, never the prompt.
 // Everything that comes back is page data (untrusted).
 async function sceneFor(tabId, at) {
   if (!at || !isCoord(at.x) || !isCoord(at.y)) return undefined;
+  const r = at.rect;
+  if (!r || !['x', 'y', 'width', 'height'].every((k) => isCoord(r[k]))) return undefined;
   try {
     if (!(await chrome.storage.local.get({ sceneAdapters: true })).sceneAdapters) return undefined;
     let timer;
@@ -47,7 +49,7 @@ async function sceneFor(tabId, at) {
       target: { tabId, frameIds: [0] },
       world: 'MAIN',
       func: p2cScene,
-      args: [at.x, at.y],
+      args: [at.x, at.y, { x: r.x, y: r.y, width: r.width, height: r.height }],
     });
     run.catch(() => {});
     try {
