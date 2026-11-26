@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
-const { sendStatus, storedPick, pruneSelect } = createRequire(import.meta.url)('../../extension/lib/history.js');
+const { sendStatus, storedPick, pickBytes, pruneSelect } = createRequire(import.meta.url)(
+  '../../extension/lib/history.js',
+);
 
 const NOW = Date.UTC(2026, 10, 27, 12);
 const H = 3_600_000;
@@ -83,4 +85,11 @@ test('hist-h: README states what history keeps', () => {
       'History stays in this browser profile (IndexedDB): prompts, targets, thumbnails and the picked page data, for 30 days by default. Turn it off or clear it in the options and the history page.',
     ),
   );
+});
+
+test('hist-k: pickBytes counts what is stored, so a dropped image weighs nothing', () => {
+  const big = { shotPng: 'abc', html: 'hh', text: 't', styles: { a: 1 }, image: { base64: 'x'.repeat(2_000_001) } };
+  assert.equal(pickBytes(big, 'thumb'), 3 + 2 + 1 + JSON.stringify({ a: 1 }).length + 2_000_001 + 5);
+  assert.equal(pickBytes(storedPick(big), 'thumb'), 3 + 2 + 1 + JSON.stringify({ a: 1 }).length + 5);
+  assert.equal(pickBytes(undefined, undefined), 2);
 });
