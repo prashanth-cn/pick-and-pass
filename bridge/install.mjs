@@ -85,6 +85,23 @@ export const installNote = (dir) =>
 export const protectedNode = (node, home) =>
   [`${home}/Documents/`, `${home}/Desktop/`, `${home}/Downloads/`].some((p) => node.startsWith(p));
 
+// The same binary as the one running install, reached through a link that package managers update.
+export function stableNode(execPath, candidates, real = realpathSync) {
+  let target;
+  try {
+    target = real(execPath);
+  } catch {
+    return execPath;
+  }
+  for (const c of candidates) {
+    if (!c.startsWith('/')) continue;
+    try {
+      if (real(c) === target) return c;
+    } catch {}
+  }
+  return execPath;
+}
+
 export const nodeWarning = (node) =>
   `Warning: node is at ${node}, in a folder macOS keeps from Chrome. Install node elsewhere (for example with Homebrew) and run "just install" again.`;
 
@@ -158,6 +175,11 @@ async function main() {
   const id = extensionId(manifest.key);
   const rex = await which('rex');
   const claude = await which('claude');
+  const whichNode = await which('node');
+  const node = stableNode(
+    process.execPath,
+    [whichNode, '/opt/homebrew/bin/node', '/usr/local/bin/node'].filter(Boolean),
+  );
   if (!rex) console.log('Warning: rex not found. The Rex targets will report "rex not found".');
   if (!claude) console.log('Warning: claude not found. New sessions and the Claude Code mod will not work.');
   const home = join(homedir(), 'Library', 'Caches', 'pick-to-claude');
@@ -172,7 +194,7 @@ async function main() {
     src: join(REPO, 'bridge'),
     base: APP_DIR,
     nmh: nmhDir(),
-    node: process.execPath,
+    node,
     config,
   });
   removeLegacy(REPO);
@@ -181,7 +203,7 @@ async function main() {
   mkdirSync(join(home, 'mod', 'inbox'), { recursive: true, mode: 0o700 });
   console.log(`Installed the native messaging host for extension ${id}.`);
   console.log(installNote(dest));
-  if (protectedNode(process.execPath, homedir())) console.log(nodeWarning(process.execPath));
+  if (protectedNode(node, homedir())) console.log(nodeWarning(node));
   if (claude) for (const line of await installMod({ claude, repo: REPO })) console.log(line);
   console.log('Next steps:');
   console.log(`1. Open chrome://extensions, turn on Developer mode, choose "Load unpacked" and pick ${REPO}/extension`);
