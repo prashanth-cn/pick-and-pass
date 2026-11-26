@@ -44,7 +44,8 @@
     return seg;
   }
 
-  function cssSelector(el) {
+  // The selector of el inside its own root (document or shadow root).
+  function pathInRoot(el) {
     const root = el.getRootNode();
     const unique = (sel) => root.querySelectorAll(sel).length === 1;
     const segments = [];
@@ -59,9 +60,25 @@
     return segments.join(' > ');
   }
 
+  // Inside an open shadow root: the host's selector, ' >>> ', the path in that root (nested roots chain further).
+  // CSS.escape escapes spaces and '>', so ' >>> ' never occurs inside a part.
+  function cssSelector(el) {
+    const root = el.getRootNode();
+    const path = pathInRoot(el);
+    return root.host ? `${cssSelector(root.host)} >>> ${path}` : path;
+  }
+
+  // The inverse of cssSelector: each part is looked up in the previous host's open shadow root.
   function resolveSelector(sel, doc = document) {
     try {
-      return doc.querySelector(sel);
+      let root = doc;
+      let el = null;
+      for (const part of sel.split(' >>> ')) {
+        if (!root) return null;
+        el = root.querySelector(part);
+        root = el?.shadowRoot;
+      }
+      return el;
     } catch {
       return null;
     }

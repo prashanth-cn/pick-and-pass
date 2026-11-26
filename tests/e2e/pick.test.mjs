@@ -78,7 +78,9 @@ before(async () => {
   server = await startServer();
   cspServer = await startServer({ headers: { 'Content-Security-Policy': "frame-src 'none'; default-src 'self'" } });
   otherServer = await startServer();
-  slowServer = await startServer({ slow: { '/slow.png': { file: 'hero.png', delayMs: 2500 } } });
+  slowServer = await startServer({
+    slow: { '/slow.png': { file: 'hero.png', delayMs: 2500 }, '/slow2.png': { file: 'hero.png', delayMs: 2500 } },
+  });
   h = await launchWithExtension({ env: { P2C_HOME: home, ...fake.env } });
   page = await h.context.newPage();
   await page.goto(`${server.url}/page.html`);
@@ -275,6 +277,219 @@ test('i: a slow image does not delay the prompt, and is still saved', async () =
   assert.ok(prompt < 1000, `the prompt took ${prompt} ms`);
   const fixture = readFileSync(new URL('../fixtures/hero.png', import.meta.url));
   assert.deepEqual(readFileSync(join(dir, 'original.png')), fixture);
+  await p.close();
+});
+
+const overlayRect = (p) => p.evaluate(() => document.querySelector('[data-p2c-rect]')?.dataset.p2cRect);
+const roundedRect = (p, selector) =>
+  p.evaluate((sel) => {
+    const r = document.querySelector(sel).getBoundingClientRect();
+    return [r.left, r.top, r.width, r.height].map(Math.round).join(',');
+  }, selector);
+const waitRect = (p, want) =>
+  waitFor(async () => (await overlayRect(p)) === want, { what: `overlay rect ${want}` }).catch(async (e) => {
+    throw new Error(`${e.message} (got ${await overlayRect(p)})`);
+  });
+
+let lastFresh;
+// startPicker takes the first tab on the server's URL, so a failed test must not leave its page behind.
+async function freshPage(base = server.url) {
+  await lastFresh?.close().catch(() => {});
+  const p = await h.context.newPage();
+  lastFresh = p;
+  await p.goto(`${base}/page.html`);
+  await p.bringToFront();
+  return p;
+}
+
+// Holds Shift, drags from `from` to `to` (css px) and releases both; the click that follows is the browser's own.
+async function shiftDrag(p, from, to) {
+  await p.keyboard.down('Shift');
+  await p.mouse.move(from.x, from.y);
+  await p.mouse.down();
+  await p.mouse.move(to.x, to.y, { steps: 5 });
+  await p.mouse.up();
+  await p.keyboard.up('Shift');
+}
+
+test('j: ArrowUp moves the outline to the parent, ArrowDown back; the page sees no key', async () => {
+  const p = await freshPage();
+  await startPicker(server.url);
+  const card = await hoverCard(p);
+  await waitRect(p, await roundedRect(p, '#card'));
+  const cardRect = await overlayRect(p);
+  const bodyRect = await p.evaluate(() => {
+    const r = document.body.getBoundingClientRect();
+    return [r.left, r.top, r.width, r.height].map(Math.round).join(',');
+  });
+  assert.notEqual(cardRect, bodyRect);
+  await p.keyboard.press('ArrowUp');
+  await waitRect(p, bodyRect);
+  await p.keyboard.press('ArrowDown');
+  await waitRect(p, cardRect);
+  await p.keyboard.press('ArrowDown'); // no children, empty stack: stays
+  await p.keyboard.press('ArrowUp');
+  await p.keyboard.press('ArrowUp');
+  await p.keyboard.press('ArrowDown');
+  await p.keyboard.press('ArrowDown');
+  await waitRect(p, cardRect);
+  assert.deepEqual(await p.evaluate(() => window.keys), [], 'the page must not see the arrow keys');
+  // The same walk with the pointer: jitter inside the card keeps the walk, another element ends it.
+  await p.keyboard.press('ArrowUp');
+  await waitRect(p, bodyRect);
+  await p.mouse.move(card.x + 2, card.y + 2);
+  await p.mouse.move(card.x + 4, card.y + 3);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(await overlayRect(p), bodyRect, 'moving inside the same element must not end the walk');
+  await p.mouse.move(110, 340); // #hero-img
+  await waitRect(p, await roundedRect(p, '#hero-img'));
+  await p.keyboard.press('Escape');
+  await waitFor(() => p.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+  await p.close();
+});
+
+test('k: ArrowUp from inside an open shadow root reaches the host; a click there sends the >>> selector', async () => {
+  const p = await freshPage();
+  await startPicker(server.url);
+  const box = await p.locator('button.inner').boundingBox();
+  await p.mouse.move(box.x + 5, box.y + 5);
+  const inner = await p.evaluate(() => {
+    const r = document.querySelector('#widget').shadowRoot.querySelector('button').getBoundingClientRect();
+    return [r.left, r.top, r.width, r.height].map(Math.round).join(',');
+  });
+  await waitRect(p, inner);
+  await p.keyboard.press('ArrowUp');
+  await waitRect(p, await roundedRect(p, '#widget'));
+  await p.keyboard.press('ArrowDown');
+  await waitRect(p, inner);
+  await p.keyboard.press('Escape');
+  await waitFor(() => p.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+
+  await p.addScriptTag({ path: new URL('../../extension/lib/selector.js', import.meta.url).pathname });
+  const { data } = await pickAndSend(p, server.url, 'button.inner');
+  const sent = /^selector: (.+)$/m.exec(data)[1];
+  const round = await p.evaluate((sel) => {
+    const button = document.querySelector('#widget').shadowRoot.querySelector('button');
+    return { expected: P2C.cssSelector(button), back: P2C.resolveSelector(sel) === button };
+  }, sent);
+  assert.equal(sent, round.expected);
+  assert.ok(round.back);
+  assert.match(sent, /^#widget >>> button\.inner$/);
+  await p.close();
+});
+
+test('l: Shift+drag 300x150 over a canvas picks the region', async () => {
+  const p = await freshPage();
+  const known = pickDirs();
+  await startPicker(server.url);
+  const box = await p.locator('#chart').boundingBox();
+  await p.keyboard.down('Shift');
+  await p.mouse.move(box.x, box.y);
+  await p.mouse.down();
+  await p.mouse.move(box.x + 300, box.y + 150, { steps: 5 });
+  await waitRect(p, `${Math.round(box.x)},${Math.round(box.y)},300,150`);
+  await p.mouse.up();
+  await p.keyboard.up('Shift');
+  const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+  await frame.waitForFunction(
+    () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
+  );
+  const before = writeCalls().length;
+  await frame.locator('#prompt').fill('region please');
+  await frame.locator('#prompt').press('Enter');
+  await waitFor(() => writeCalls().length > before, { what: 'write call' });
+  const data = JSON.parse(writeCalls().at(-1).stdin).data;
+  assert.match(data, new RegExp(`^region: 300x150 css px at ${Math.round(box.x)},${Math.round(box.y)}$`, 'm'));
+  assert.match(data, /^selector: .*#chart \(element under the region's centre\)$/m);
+  assert.ok(!data.includes('size:'));
+  const shot = /^screenshot: (.+)$/m.exec(data)[1];
+  const png = readFileSync(shot);
+  const [w, hgt] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+  assert.ok(Math.abs(w - 600) <= 2 && Math.abs(hgt - 300) <= 2, `${w}x${hgt}`);
+  const dir = join(picks, pickDirs().find((n) => !known.includes(n)) ?? 'none');
+  const ctx = JSON.parse(readFileSync(join(dir, 'context.json'), 'utf8'));
+  assert.equal(ctx.region, true);
+  assert.equal(ctx.tag, 'canvas');
+  assert.equal(await p.evaluate(() => window.clicked), undefined);
+  await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
+  await p.close();
+});
+
+test('m: a Shift+drag under 8x8 css px is a click on the hovered element', async () => {
+  const p = await freshPage();
+  await startPicker(server.url);
+  const at = await hoverCard(p);
+  await shiftDrag(p, at, { x: at.x + 5, y: at.y + 5 });
+  const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+  await frame.waitForFunction(
+    () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
+  );
+  const before = writeCalls().length;
+  await frame.locator('#prompt').fill('tiny drag');
+  await frame.locator('#prompt').press('Enter');
+  await waitFor(() => writeCalls().length > before, { what: 'write call' });
+  const data = JSON.parse(writeCalls().at(-1).stdin).data;
+  assert.match(data, /^size: 300x150 css px$/m);
+  assert.ok(!data.includes('region:'));
+  await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
+  await p.close();
+});
+
+test('n: a cross-origin iframe is outlined as one element', async () => {
+  const p = await freshPage();
+  await p.evaluate(async (src) => {
+    const f = document.createElement('iframe');
+    f.id = 'xo-frame';
+    f.src = src;
+    f.style.cssText = 'position:absolute;left:500px;top:300px;width:300px;height:150px;border:0';
+    document.body.append(f);
+    await new Promise((r) => f.addEventListener('load', r));
+  }, `${otherServer.url}/page.html`);
+  await startPicker(server.url);
+  await p.mouse.move(600, 340);
+  await waitRect(p, '500,300,300,150');
+  await p.mouse.move(520, 320); // the frame's own #card is not reachable: still one element
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(await overlayRect(p), '500,300,300,150');
+  await p.keyboard.press('Escape');
+  await waitFor(() => p.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+  await p.close();
+});
+
+test('o: Esc before the slow image arrives cancels at once and deletes the pick', async () => {
+  const p = await freshPage(slowServer.url);
+  await p.evaluate(() => {
+    const img = document.createElement('img');
+    img.id = 'slow-img2';
+    img.src = 'slow2.png'; // the server answers after 2.5 s
+    img.width = 64;
+    img.height = 48;
+    img.style.cssText = 'position:absolute;left:300px;top:320px';
+    document.body.append(img);
+  });
+  const known = pickDirs();
+  await startPicker(slowServer.url);
+  const box = await p.locator('#slow-img2').boundingBox();
+  await p.mouse.move(box.x + 5, box.y + 5);
+  await waitFor(() => overlayRect(p), { what: 'overlay rect' });
+  await p.mouse.click(box.x + 5, box.y + 5);
+  const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+  await frame.waitForFunction(() => document.activeElement?.id === 'prompt');
+  const t0 = Date.now();
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !promptFrame(p), { timeout: 2500, what: 'iframe to close' });
+  const closed = Date.now() - t0;
+  assert.ok(closed < 1500, `the cancel took ${closed} ms; the image needs 2.5 s`);
+  assert.deepEqual(
+    pickDirs().filter((n) => !known.includes(n)),
+    [],
+    'the pick folder must be discarded',
+  );
+  await new Promise((r) => setTimeout(r, 2500)); // the image arrives late and changes nothing
+  assert.deepEqual(
+    pickDirs().filter((n) => !known.includes(n)),
+    [],
+  );
   await p.close();
 });
 

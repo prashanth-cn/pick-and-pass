@@ -11,7 +11,16 @@
   <body>
     <div id="card">Card</div>
     <img id="hero-img" src="hero.png" width="64" height="48" style="position:absolute;left:100px;top:320px" alt="hero" />
+    <div id="widget" style="position:absolute;left:500px;top:120px"></div>
+    <canvas id="chart" width="300" height="150" style="position:absolute;left:100px;top:400px;background:#eee"></canvas>
     <script>
+      window.keys = [];
+      for (const t of ["keydown", "keyup"]) {
+        document.addEventListener(t, (e) => window.keys.push(e.key), true);
+        document.body.addEventListener(t, (e) => window.keys.push(e.key));
+      }
+      document.getElementById("widget").attachShadow({ mode: "open" }).innerHTML =
+        '<button class="inner" style="width:120px;height:40px">Inner</button>';
       document.getElementById("card").addEventListener("click", () => {
         window.clicked = true;
       });

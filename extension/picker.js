@@ -1,10 +1,12 @@
 // Content script, injected on demand by sw.js after lib/selector.js. Draws the overlay, follows the pointer,
-// picks an element on click or Enter, then shows the prompt iframe next to it.
+// picks an element on click or Enter (ArrowUp/ArrowDown walk the tree, Shift+drag picks a region), then shows the
+// prompt iframe next to it.
 (() => {
   if (window.__p2c) window.__p2c.cancel();
 
-  const EVENTS = ['pointermove', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'keydown'];
+  const EVENTS = ['pointermove', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'keydown', 'keyup'];
   const PROMPT = { width: 380, height: 230, gap: 8 };
+  const MIN_REGION = 8;
   const { cssSelector, trimHtml, pickStyles, imageSource, fetchImage, toBase64 } = globalThis.P2C;
   const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -25,9 +27,63 @@
 
   let picking = true;
   let current = null;
+  let hoverEl = null; // the element the pointer was last over; a move onto another element resets the keyboard walk
+  const stack = []; // the elements ArrowUp walked away from, newest last
+  let drag = null; // {x, y}: where a Shift+drag started
+  let region = null; // {x, y, width, height} (css px): the dragged rectangle
   let frame = 0;
+  // iframe -> transparent cover inside the overlay. The pointer over an iframe sends its events to the frame's own
+  // document, so the cover catches them and lets the iframe be picked as one element.
+  const covers = new Map();
 
   const firstElement = (e) => e.composedPath().find((n) => n instanceof Element) ?? null;
+
+  function syncCovers() {
+    const frames = new Set(document.querySelectorAll('iframe, embed, object'));
+    for (const [f, div] of covers) {
+      if (!frames.has(f)) {
+        div.remove();
+        covers.delete(f);
+      }
+    }
+    for (const f of frames) {
+      const r = f.getBoundingClientRect();
+      let div = covers.get(f);
+      if (!div) {
+        div = document.createElement('div');
+        shadow.prepend(div);
+        covers.set(f, div);
+      }
+      div.style.cssText = `position:fixed;pointer-events:auto;cursor:crosshair;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;display:${r.width && r.height ? 'block' : 'none'}`;
+    }
+  }
+
+  // The element under the pointer; for an event on a cover, the iframe below it.
+  function targetOf(e) {
+    const el = firstElement(e);
+    if (el !== host) return el;
+    return document.elementsFromPoint(e.clientX, e.clientY).find((n) => n !== host) ?? null;
+  }
+
+  // The deepest element at a point, stepping into open shadow roots.
+  function elementAt(x, y) {
+    let el = document.elementsFromPoint(x, y).find((n) => n !== host) ?? document.documentElement;
+    while (el.shadowRoot) {
+      const inner = el.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    return el;
+  }
+
+  const parentOf = (el) => el.parentElement ?? (el.parentNode instanceof ShadowRoot ? el.parentNode.host : null);
+
+  const regionOf = (a, e) => ({
+    x: Math.min(a.x, e.clientX),
+    y: Math.min(a.y, e.clientY),
+    width: Math.abs(e.clientX - a.x),
+    height: Math.abs(e.clientY - a.y),
+  });
 
   function describe(el) {
     const id = el.id ? `#${el.id}` : '';
@@ -41,8 +97,10 @@
 
   function draw() {
     frame = 0;
-    if (!picking || !current) return;
-    const r = current.getBoundingClientRect();
+    if (!picking || !(region || current)) return;
+    const r = region
+      ? { left: region.x, top: region.y, width: region.width, height: region.height, bottom: region.y + region.height }
+      : current.getBoundingClientRect();
     Object.assign(outline.style, {
       display: 'block',
       left: `${r.left}px`,
@@ -51,20 +109,23 @@
       height: `${r.height}px`,
     });
     host.dataset.p2cRect = [r.left, r.top, r.width, r.height].map(Math.round).join(',');
-    label.textContent = describe(current);
+    label.textContent = region ? `region  ${Math.round(r.width)}x${Math.round(r.height)}` : describe(current);
     label.style.display = 'block';
     label.style.left = `${Math.max(0, r.left)}px`;
     label.style.top = `${r.top > 22 ? r.top - 22 : r.bottom + 2}px`;
   }
 
-  function hover(el) {
-    current = el;
+  const redraw = () => {
     if (!frame) frame = requestAnimationFrame(draw);
-  }
+  };
 
   function stopListening() {
     picking = false;
     for (const t of EVENTS) window.removeEventListener(t, onEvent, true);
+    window.removeEventListener('scroll', syncCovers, true);
+    window.removeEventListener('resize', syncCovers);
+    for (const div of covers.values()) div.remove();
+    covers.clear();
     document.documentElement.style.cursor = savedCursor;
   }
 
@@ -113,11 +174,21 @@
     return { url, ...(await fetchImage(src.url)) };
   }
 
-  async function pick(el) {
+  // Picks el, or, for a region, the dragged rectangle with el the element under its centre.
+  async function pick(el, dragged = null) {
     stopListening();
     outline.style.display = 'none';
     label.style.display = 'none';
-    const r = el.getBoundingClientRect();
+    const r = dragged
+      ? {
+          left: dragged.x,
+          top: dragged.y,
+          width: dragged.width,
+          height: dragged.height,
+          right: dragged.x + dragged.width,
+          bottom: dragged.y + dragged.height,
+        }
+      : el.getBoundingClientRect();
     const rect = { x: r.left, y: r.top, width: r.width, height: r.height };
     const selector = cssSelector(el);
     const src = imageSource(el);
@@ -134,7 +205,7 @@
       styles: pickStyles(el),
       // biome-ignore lint/performance/useDomNodeTextContent: the plan wants the rendered text (innerText)
       text: el.innerText?.slice(0, 2000) ?? '',
-      region: false,
+      region: Boolean(dragged),
     };
     if (src) info.imageUrl = imageLabel(src);
     // The image is fetched while the pick is staged; it follows as its own message so the prompt never waits for it.
@@ -156,19 +227,61 @@
     iframe.focus();
   }
 
+  const pickRegion = () => pick(elementAt(region.x + region.width / 2, region.y + region.height / 2), region);
+
   function onEvent(e) {
     if (!picking) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (e.type === 'pointermove') {
-      const el = firstElement(e);
-      if (el) hover(el);
+    if (e.type === 'pointerdown') {
+      if (e.shiftKey && e.button === 0) {
+        drag = { x: e.clientX, y: e.clientY };
+        region = null;
+      }
+    } else if (e.type === 'pointermove') {
+      if (drag) {
+        region = regionOf(drag, e);
+        redraw();
+        return;
+      }
+      region = null;
+      syncCovers();
+      const el = targetOf(e);
+      if (el && el !== hoverEl) {
+        // Hovering a new element ends a keyboard walk; moving inside the same element leaves it alone.
+        hoverEl = current = el;
+        stack.length = 0;
+      }
+      redraw();
+    } else if (e.type === 'pointerup') {
+      if (!drag) return;
+      region = regionOf(drag, e);
+      drag = null;
+      // Under 8x8 css px it is a click on the hovered element, not a region.
+      if (region.width < MIN_REGION || region.height < MIN_REGION) region = null;
+      redraw();
     } else if (e.type === 'click') {
-      current = current ?? firstElement(e);
-      if (current) pick(current);
+      if (region) pickRegion();
+      else {
+        current = current ?? targetOf(e);
+        if (current) pick(current);
+      }
     } else if (e.type === 'keydown') {
       if (e.key === 'Escape') cancel();
-      else if (e.key === 'Enter' && current) pick(current);
+      else if (e.key === 'Enter') {
+        if (region) pickRegion();
+        else if (current) pick(current);
+      } else if (e.key === 'ArrowUp' && current && !region) {
+        const parent = parentOf(current);
+        if (parent) {
+          stack.push(current);
+          current = parent;
+          redraw();
+        }
+      } else if (e.key === 'ArrowDown' && current && !region) {
+        current = stack.pop() ?? current.firstElementChild ?? current;
+        redraw();
+      }
     }
   }
 
@@ -179,5 +292,8 @@
   const api = { cancel };
   window.__p2c = api;
   for (const t of EVENTS) window.addEventListener(t, onEvent, true);
+  window.addEventListener('scroll', syncCovers, true);
+  window.addEventListener('resize', syncCovers);
+  syncCovers();
   chrome.runtime.onMessage.addListener(onMessage);
 })();
