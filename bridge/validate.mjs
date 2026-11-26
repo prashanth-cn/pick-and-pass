@@ -44,8 +44,10 @@ function validateImage(image) {
   if (!isObject(image)) throw new Error('image must be an object');
   str(image, 'url', 4096);
   if ('error' in image) return str(image, 'error', 300);
-  str(image, 'mime', 100);
-  if (decodedLength(str(image, 'base64', 14_000_000)) > 10 * 1024 * 1024) throw new Error('image is larger than 10 MB');
+  if (!/^[\w.+-]+\/[\w.+-]+$/.test(str(image, 'mime', 100))) throw new Error('image.mime is invalid');
+  const b64 = str(image, 'base64', 14_000_000);
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) throw new Error('image.base64 is not base64');
+  if (decodedLength(b64) > 10 * 1024 * 1024) throw new Error('image is larger than 10 MB');
 }
 
 function validatePick(p) {

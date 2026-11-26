@@ -1,15 +1,18 @@
 // Service worker: starts the picker, captures and crops the screenshot, talks to the native bridge.
-importScripts('lib/crop.js', 'lib/bytes.js', 'lib/targets.js');
+importScripts('lib/crop.js', 'lib/bytes.js', 'lib/capture.js', 'lib/targets.js');
 
 const HOST = 'com.pick_to_claude.bridge';
 const NATIVE_TIMEOUT_MS = 15000;
-const { cropRect, fitWithin, toBase64, nativeError } = globalThis.P2C;
+const { cropRect, fitWithin, toBase64, guardImage, nativeError } = globalThis.P2C;
 
 // tabId -> Promise<{pickId, thumb, size}>; the same record is kept in chrome.storage.session in case this worker restarts.
 const staging = new Map();
 
 async function startPicker(tabId) {
-  await chrome.scripting.executeScript({ target: { tabId }, files: ['lib/selector.js', 'picker.js'] });
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: ['lib/selector.js', 'lib/bytes.js', 'lib/capture.js', 'picker.js'],
+  });
 }
 globalThis.startPicker = startPicker;
 
@@ -60,6 +63,8 @@ async function stagePick(tabId, info, shotUrl) {
   const crop = cropRect({ rect: info.rect, viewport: info.viewport, image: bitmap });
   const png = await canvasBlob(bitmap, crop, fitWithin(crop.sw, crop.sh, 2000), 'image/png');
   const thumbBlob = await canvasBlob(bitmap, crop, fitWithin(crop.sw, crop.sh, 320), 'image/jpeg');
+  const shotPng = toBase64(await png.arrayBuffer());
+  const rest = (info.html?.length ?? 0) + (info.text?.length ?? 0) + JSON.stringify(info.styles ?? {}).length;
   const staged = await native({
     op: 'stage',
     pick: {
@@ -71,8 +76,11 @@ async function stagePick(tabId, info, shotUrl) {
       scale: crop.scale,
       clipped: crop.clipped,
       region: info.region,
-      shotPng: toBase64(await png.arrayBuffer()),
+      shotPng,
       html: info.html,
+      styles: info.styles,
+      text: info.text,
+      image: guardImage(info.image, shotPng.length + rest),
     },
   });
   const record = {

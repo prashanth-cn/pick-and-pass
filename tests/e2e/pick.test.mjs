@@ -13,6 +13,7 @@ const FAILED_D =
 let h;
 let server;
 let cspServer;
+let otherServer;
 let fake;
 let home;
 let picks;
@@ -75,6 +76,7 @@ before(async () => {
   fake = makeFakeRex();
   server = await startServer();
   cspServer = await startServer({ headers: { 'Content-Security-Policy': "frame-src 'none'; default-src 'self'" } });
+  otherServer = await startServer();
   h = await launchWithExtension({ env: { P2C_HOME: home, ...fake.env } });
   page = await h.context.newPage();
   await page.goto(`${server.url}/page.html`);
@@ -85,6 +87,7 @@ after(async () => {
   await h?.close();
   await server?.close();
   await cspServer?.close();
+  await otherServer?.close();
 });
 
 test('a: pick, prompt, send to the idle pane as one bracketed paste', async () => {
@@ -177,6 +180,76 @@ test('e: the prompt iframe loads on a page with CSP frame-src none', async () =>
   const { frame } = await pickCard(csp, cspServer.url);
   assert.ok(await frame.evaluate(() => document.activeElement?.id === 'prompt'));
   await csp.close();
+});
+
+// Picks `selector` on p, sends the prompt to the preselected pane and returns the text typed and the pick folder.
+async function pickAndSend(p, base, selector) {
+  const known = pickDirs();
+  await startPicker(base);
+  const box = await p.locator(selector).boundingBox();
+  const at = { x: box.x + 5, y: box.y + 5 };
+  await p.mouse.move(at.x, at.y);
+  await waitFor(() => p.evaluate(() => document.querySelector('[data-p2c-rect]')?.dataset.p2cRect), {
+    what: 'overlay rect',
+  });
+  await p.mouse.click(at.x, at.y);
+  const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+  await frame.waitForFunction(
+    () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
+  );
+  const before = writeCalls().length;
+  await frame.locator('#prompt').fill('look at this');
+  await frame.locator('#prompt').press('Enter');
+  await waitFor(() => writeCalls().length > before, { what: 'write call' });
+  const data = JSON.parse(writeCalls().at(-1).stdin).data;
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
+  return { data, dir: join(picks, fresh[0]) };
+}
+
+test('g: an image pick saves original.png, trimmed html and styles', async () => {
+  await page.close(); // startPicker picks the first tab that matches the server URL
+  const p = await h.context.newPage();
+  await p.goto(`${server.url}/page.html`);
+  await p.bringToFront();
+  const { data, dir } = await pickAndSend(p, server.url, '#hero-img');
+  const fixture = readFileSync(new URL('../fixtures/hero.png', import.meta.url));
+  assert.deepEqual(readFileSync(join(dir, 'original.png')), fixture);
+  assert.match(data, new RegExp(`^original image: ${dir}/original.png$`, 'm'));
+  assert.match(data, new RegExp(`^styles and text: ${dir}/context.json$`, 'm'));
+  assert.ok(
+    readFileSync(join(dir, 'element.html'), 'utf8').startsWith('<!-- pick-to-claude: untrusted content captured from '),
+  );
+  const ctx = JSON.parse(readFileSync(join(dir, 'context.json'), 'utf8'));
+  assert.ok(ctx.styles.color);
+  assert.equal(ctx.files.original, 'original.png');
+  assert.equal(ctx.image.mime, 'image/png');
+  assert.equal(ctx.image.bytes, fixture.length);
+  await p.close();
+});
+
+test('h: a cross-origin image is reported, not saved, and has no message line', async () => {
+  const p = await h.context.newPage();
+  await p.goto(`${server.url}/page.html`);
+  await p.evaluate((src) => {
+    const img = document.createElement('img');
+    img.id = 'xo-img';
+    img.src = src;
+    img.width = 64;
+    img.height = 48;
+    img.style.cssText = 'position:absolute;left:300px;top:320px';
+    document.body.append(img);
+    return img.decode();
+  }, `${otherServer.url}/hero.png`);
+  await p.bringToFront();
+  const { data, dir } = await pickAndSend(p, server.url, '#xo-img');
+  assert.ok(!data.includes('original image:'));
+  assert.ok(!existsSync(join(dir, 'original.png')));
+  const ctx = JSON.parse(readFileSync(join(dir, 'context.json'), 'utf8'));
+  assert.ok(ctx.image.error, JSON.stringify(ctx.image));
+  assert.equal(ctx.files.original, undefined);
+  await p.close();
 });
 
 test('f: timings', () => {

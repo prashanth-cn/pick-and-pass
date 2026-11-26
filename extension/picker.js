@@ -5,7 +5,8 @@
 
   const EVENTS = ['pointermove', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'keydown'];
   const PROMPT = { width: 380, height: 230, gap: 8 };
-  const { cssSelector } = globalThis.P2C;
+  const { cssSelector, trimHtml, pickStyles, imageSource, fetchImage, toBase64 } = globalThis.P2C;
+  const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
   const host = document.createElement('div');
   host.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647';
@@ -97,6 +98,19 @@
     return { left, top: clamp(top, PROMPT.gap, vh - PROMPT.height - PROMPT.gap) };
   }
 
+  // The picked element's source image as {url, mime, base64} or {url, error}; undefined when it has none.
+  async function captureImage(el) {
+    const src = imageSource(el);
+    if (!src) return undefined;
+    if (src.svg) {
+      const bytes = new TextEncoder().encode(src.svg);
+      if (bytes.length > MAX_IMAGE_BYTES) return { url: 'inline svg', error: 'the image is larger than 10 MB' };
+      return { url: 'inline svg', mime: 'image/svg+xml', base64: toBase64(bytes.buffer) };
+    }
+    const url = src.url.startsWith('data:') ? src.url.slice(0, 100) : src.url.slice(0, 4096);
+    return { url, ...(await fetchImage(src.url)) };
+  }
+
   async function pick(el) {
     stopListening();
     outline.style.display = 'none';
@@ -111,10 +125,17 @@
       tag: el.localName,
       rect,
       viewport: { width: innerWidth, height: innerHeight },
-      html: el.outerHTML.slice(0, 50000),
+      html: trimHtml(el),
+      styles: pickStyles(el),
+      // biome-ignore lint/performance/useDomNodeTextContent: the plan wants the rendered text (innerText)
+      text: el.innerText?.slice(0, 2000) ?? '',
       region: false,
     };
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const [image] = await Promise.all([
+      captureImage(el),
+      new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    ]);
+    if (image) info.image = image;
     let reply;
     try {
       reply = await chrome.runtime.sendMessage(info);

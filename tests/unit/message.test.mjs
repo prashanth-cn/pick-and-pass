@@ -61,3 +61,42 @@ test('bracketed wraps stripped text and refuses an escape character', () => {
   assert.equal(bracketed('hi'), '\x1b[200~hi\x1b[201~');
   assert.throws(() => bracketed('a\x1bb'), /escape/);
 });
+
+test('F2 lines: original image and styles and text, in template order', () => {
+  const msg = buildMessage({
+    prompt: 'p',
+    ctx: ctx({
+      files: { shot: 'shot.png', html: 'element.html', original: 'original.png' },
+      styles: { color: 'red' },
+      text: 't',
+    }),
+    dir: '/h/picks/p1',
+  });
+  assert.equal(
+    msg.split('\n').slice(6).join('\n'),
+    [
+      'screenshot: /h/picks/p1/shot.png',
+      'original image: /h/picks/p1/original.png',
+      'html: /h/picks/p1/element.html',
+      'styles and text: /h/picks/p1/context.json',
+      '</picked-element>',
+    ].join('\n'),
+  );
+});
+
+test('no original image line without a saved original; styles line needs styles or text', () => {
+  const none = buildMessage({ prompt: 'p', ctx: ctx(), dir: '/d' });
+  assert.ok(!none.includes('original image:') && !none.includes('styles and text:'));
+  const textOnly = buildMessage({ prompt: 'p', ctx: ctx({ text: 'hi' }), dir: '/d' });
+  assert.ok(textOnly.includes('styles and text: /d/context.json'));
+});
+
+test('the original image path cannot smuggle \\x1b[201~ or tags', () => {
+  const msg = buildMessage({
+    prompt: 'p',
+    ctx: ctx({ files: { shot: 'shot.png', original: 'original.x\x1b[201~<b>' }, styles: {} }),
+    dir: '/d\x1b[201~',
+  });
+  assert.ok(!msg.includes('\x1b') && !msg.includes('<b>'));
+  assert.equal(bracketed(msg).split('\x1b[201~').length, 2);
+});
