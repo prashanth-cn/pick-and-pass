@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { makeFakeRex } from '../fixtures/fake-rex-setup.mjs';
+import { launchWithExtension } from './harness.mjs';
+import { startServer } from './server.mjs';
+
+let h;
+let server;
+let page;
+let dir;
+let p2cHome;
+
+const promptFrame = (p) => p.frames().find((f) => f.url().includes('/prompt.html'));
+const logOf = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8').trim().split('\n') : []);
+
+async function waitFor(fn, { timeout = 5000, what = 'condition' } = {}) {
+  const t0 = Date.now();
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() - t0 > timeout) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+async function pickCard(p) {
+  await h.sw.evaluate(async (pattern) => {
+    const [tab] = await chrome.tabs.query({ url: pattern });
+    await startPicker(tab.id);
+  }, `${server.url}/*`);
+  const box = await p.locator('#card').boundingBox();
+  const at = { x: box.x + 10, y: box.y + 10 };
+  await p.mouse.move(at.x, at.y);
+  await waitFor(() => p.evaluate(() => document.querySelector('[data-p2c-rect]')?.dataset.p2cRect), {
+    what: 'overlay rect',
+  });
+  await p.mouse.click(at.x, at.y);
+  const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+  await frame.waitForFunction(
+    () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
+  );
+  return frame;
+}
+
+before(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'p2c-desk-e2e-'));
+  p2cHome = join(dir, 'home');
+  mkdirSync(p2cHome, { recursive: true });
+  const claude = join(dir, 'claude');
+  writeFileSync(claude, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const fakeBin = (name) => {
+    const f = join(dir, name);
+    writeFileSync(f, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${join(dir, `${name}.log`)}"\nexit 0\n`);
+    chmodSync(f, 0o755);
+    return f;
+  };
+  const fake = makeFakeRex();
+  server = await startServer();
+  h = await launchWithExtension({
+    env: {
+      P2C_HOME: p2cHome,
+      P2C_CLAUDE_BIN: claude,
+      P2C_OSASCRIPT_BIN: fakeBin('osascript'),
+      P2C_OPEN_BIN: fakeBin('open'),
+      P2C_DESKTOP_APP: dir,
+      ...fake.env,
+    },
+  });
+  page = await h.context.newPage();
+  await page.goto(`${server.url}/page.html`);
+  await page.bringToFront();
+});
+
+after(async () => {
+  await h?.close();
+  await server?.close();
+});
+
+test('desk-d: choosing desktop logs both calls and shows "Copied. Paste in Claude with Cmd+V"', async () => {
+  const frame = await pickCard(page);
+  assert.deepEqual(
+    await frame.$$eval('#target optgroup', (gs) => gs.map((g) => g.label)).then((l) => l.at(-1)),
+    'Claude desktop',
+  );
+  assert.notEqual(await frame.locator('#target').inputValue(), 'desktop');
+  await frame.locator('#target').selectOption('desktop');
+  assert.equal(await frame.locator('#submit').evaluate((e) => e.parentElement.hidden), true);
+  assert.equal(
+    await frame.locator('#target option[value="desktop"]').textContent(),
+    'Claude desktop (copy, then paste with Cmd+V)',
+  );
+  await frame.locator('#prompt').fill('make this blue');
+  await frame.locator('#prompt').press('Enter');
+  await frame.waitForFunction(
+    () => document.querySelector('#status').textContent === 'Copied. Paste in Claude with Cmd+V',
+  );
+  const [osa] = logOf('osascript.log');
+  assert.match(osa, /^-l JavaScript -e ObjC\.import\('AppKit'\);/);
+  assert.ok(!osa.includes('make this blue'));
+  const msg = /(\S+\/message\.txt)$/.exec(osa)[1];
+  assert.ok(readFileSync(msg, 'utf8').startsWith('make this blue\n\n<picked-element'));
+  assert.equal(statSync(msg).mode & 0o777, 0o600);
+  assert.deepEqual(logOf('open.log'), ['-b com.anthropic.claudefordesktop']);
+  await waitFor(() => !promptFrame(page), { timeout: 3000, what: 'iframe to close' });
+  const log = readFileSync(join(p2cHome, 'bridge.log'), 'utf8');
+  assert.match(log, /"kind":"desktop"/);
+  assert.ok(!log.includes('make this blue'));
+  const again = await pickCard(page);
+  assert.equal(await again.locator('#target').inputValue(), 'desktop');
+});

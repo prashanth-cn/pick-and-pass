@@ -1,3 +1,4 @@
+import * as desktop from './desktop.mjs';
 import * as mod from './mod.mjs';
 import * as rex from './rex.mjs';
 
@@ -27,7 +28,7 @@ export async function listTargets(ctx) {
     mods,
     panes: panes.filter((p) => !byBlock.has(p.blockId)),
     sessions,
-    desktop: false,
+    desktop: desktop.available(ctx),
     ...(rexError && { rexError }),
   };
 }
@@ -36,5 +37,6 @@ export function sendTo(ctx, target, input) {
   if (target.kind === 'mod') return mod.send(ctx, target, input);
   if (target.kind === 'rex-pane') return rex.send(ctx, target, input);
   if (target.kind === 'new-session') return rex.newSession(ctx, target, input);
+  if (target.kind === 'desktop') return desktop.send(ctx, target, input);
   throw new Error(`Target kind ${target.kind} is not available yet`);
 }
