@@ -395,6 +395,44 @@ async function onCancel(tabId, notify, { pickId: named, token } = {}) {
   await forget(tabId, { notify, only: seen });
 }
 
+// The tab closed or its page went away: the prompt went with it. The pick goes like a cancel, unless it was sent (D1, D2).
+async function dropTab(tabId) {
+  const seen = staging.get(tabId);
+  let rec;
+  try {
+    rec = await currentPick(tabId);
+  } catch {}
+  if (rec && !rec.sent) await dropStaged(rec.pickId);
+  await forget(tabId, { notify: false, only: seen });
+}
+
+// Drops the tab's pick when the picker in its top frame no longer holds it (a reload or navigation removed it).
+async function checkTab(tabId) {
+  const key = `pending:${tabId}`;
+  const token = stagingTokens.get(tabId) ?? (await chrome.storage.session.get(key))[key]?.token;
+  if (token === undefined) return;
+  let alive;
+  try {
+    alive = (await chrome.tabs.sendMessage(tabId, { type: 'alive' }, { frameId: 0 }))?.token;
+  } catch {}
+  if (alive !== token) await dropTab(tabId);
+}
+
+// At every worker start: the saved picks of tabs that are gone, or whose page went away, are dropped.
+async function checkAllTabs() {
+  const all = await chrome.storage.session.get(null);
+  for (const key of Object.keys(all)) {
+    const m = /^pending:(\d+)$/.exec(key);
+    if (!m) continue;
+    const tabId = Number(m[1]);
+    const exists = await chrome.tabs.get(tabId).then(
+      () => true,
+      () => false,
+    );
+    await (exists ? checkTab(tabId) : dropTab(tabId));
+  }
+}
+
 const handlers = {
   picked: onPicked,
   probe: onProbe,
@@ -504,3 +542,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   handler(msg, sender).then(sendResponse, (err) => sendResponse({ ok: false, error: err.message }));
   return true;
 });
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  dropTab(tabId).catch(() => {});
+});
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.status) checkTab(tabId).catch(() => {});
+});
+checkAllTabs().catch(() => {});

@@ -832,7 +832,9 @@
     }
   }
 
-  function onMessage(msg) {
+  function onMessage(msg, _sender, sendResponse) {
+    // The service worker asks whether this page still holds its pick (D3).
+    if (msg?.type === 'alive') return sendResponse({ token: pickedToken });
     if (msg?.type === 'close') remove();
     else if (msg?.type === 'nudge' && [msg.dx, msg.dy].every((n) => Number.isFinite(n) && Math.abs(n) <= 200))
       nudge(msg.dx, msg.dy);

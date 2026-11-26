@@ -523,6 +523,121 @@ test('close-a: a close that names another pick leaves the prompt open', async ()
   await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
 });
 
+// D1: a send that fails still started, so Esc closes the box and keeps the pick folder (a timeout may have delivered).
+test('d1-keep: Esc after a failed send closes the prompt and keeps the pick folder', async () => {
+  await page.reload();
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await frame.locator('#target').selectOption(`rex:${ids().D}`);
+  await frame.locator('#prompt').fill('please read this');
+  await frame.locator('#send').click();
+  await frame.waitForFunction((t) => document.querySelector('#status').textContent === t, FAILED_D);
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
+  await sleep(1500);
+  assert.ok(pickDirs().includes(fresh[0]), 'the pick folder was discarded');
+});
+
+// Tab-lifecycle tests (security-fix-2).
+async function pickOn(p) {
+  const known = pickDirs();
+  const { frame } = await pickCard(p, otherServer.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  return { frame, folder: fresh[0], tabId: await tabIdOf(otherServer.url) };
+}
+const goneFrom = (folder, tabId) =>
+  waitFor(async () => !pickDirs().includes(folder) && (await pendingOf(tabId)) === undefined, {
+    what: `${folder} and pending:${tabId} to go`,
+  });
+
+test('tab-a: closing the tab of an open prompt deletes its unsent pick', async () => {
+  const p = await freshPage(otherServer.url);
+  const { folder, tabId } = await pickOn(p);
+  await p.close();
+  await goneFrom(folder, tabId);
+});
+
+test('tab-b: navigating away deletes the unsent pick', async () => {
+  const p = await freshPage(otherServer.url);
+  const { folder, tabId } = await pickOn(p);
+  await p.goto(`${otherServer.url}/page.html?next`);
+  await goneFrom(folder, tabId);
+  await p.close();
+});
+
+test('tab-c: navigating right after a send keeps the sent pick', async () => {
+  const p = await freshPage(otherServer.url);
+  const { frame, folder, tabId } = await pickOn(p);
+  await paneA(frame);
+  await frame.locator('#prompt').fill('send then leave');
+  await frame.locator('#prompt').press('Enter');
+  await waitFor(() => frame.evaluate(() => document.querySelector('#status').textContent === 'Sent to Plan tool'), {
+    what: 'sent status',
+  });
+  await p.goto(`${otherServer.url}/page.html?next`);
+  await sleep(1500);
+  assert.ok(pickDirs().includes(folder), 'the sent pick was discarded');
+  assert.equal(await pendingOf(tabId), undefined);
+  await p.close();
+});
+
+test('tab-d: a pushState navigation keeps the pick and its prompt', async () => {
+  const p = await freshPage(otherServer.url);
+  const { frame, folder, tabId } = await pickOn(p);
+  await p.evaluate(() => history.pushState({}, '', '/spa-step'));
+  await sleep(1000);
+  assert.ok(promptFrame(p), 'the prompt closed');
+  assert.ok(await pendingOf(tabId), 'the record is gone');
+  assert.ok(pickDirs().includes(folder));
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(folder), { what: 'pick folder deletion' });
+  await p.close();
+});
+
+test('tab-e: a worker start drops the saved pick of a tab that is gone', async () => {
+  await page.reload();
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  const tabId = await tabIdOf(server.url);
+  await h.sw.evaluate(async (tabId) => {
+    const key = `pending:${tabId}`;
+    const rec = (await chrome.storage.session.get(key))[key];
+    await chrome.storage.session.set({ 'pending:987654321': rec });
+    await chrome.storage.session.remove(key);
+  }, tabId);
+  await restartSw(() => frame.evaluate(() => chrome.runtime.sendMessage({ tabId, type: 'getPick' })));
+  await waitFor(async () => !pickDirs().includes(fresh[0]) && (await pendingOf(987654321)) === undefined, {
+    what: 'pick folder deletion',
+  });
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
+});
+
+test('tab-f: after a worker restart an open prompt keeps its pick and can send', async () => {
+  await page.reload();
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  const tabId = await tabIdOf(server.url);
+  await restartSw(() => frame.evaluate(() => chrome.runtime.sendMessage({ tabId, type: 'getPick' })));
+  await sleep(500);
+  assert.ok(await pendingOf(tabId), 'the record is gone');
+  await paneA(frame);
+  const writes = writeCalls().length;
+  await frame.locator('#prompt').fill('after restart');
+  await frame.locator('#prompt').press('Enter');
+  await waitFor(() => frame.evaluate(() => document.querySelector('#status').textContent === 'Sent to Plan tool'), {
+    what: 'sent status',
+  });
+  assert.equal(writeCalls().length, writes + 1);
+});
+
 test('e: the prompt iframe loads on a page with CSP frame-src none', async () => {
   const csp = await h.context.newPage();
   await csp.goto(`${cspServer.url}/page.html`);
