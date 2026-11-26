@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extensionId } from './extension-id.mjs';
+import { platformPaths } from './platform.mjs';
 
 export const NAME = 'com.pick_to_claude.bridge';
 
@@ -11,7 +11,9 @@ export const MIN_CLAUDE = '2.1.292';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-export const APP_DIR = join(homedir(), 'Library', 'Application Support', 'pick-to-claude');
+const PATHS = platformPaths();
+
+export const APP_DIR = PATHS.appDir;
 
 function readJson(path) {
   try {
@@ -34,7 +36,7 @@ export function loadConfig(env = process.env, dir = HERE) {
   const bins = file.bins ?? {};
   return {
     extensionId: file.extensionId ?? (manifest.key ? extensionId(manifest.key) : ''),
-    home: env.P2C_HOME ?? file.home ?? join(homedir(), 'Library', 'Caches', 'pick-to-claude'),
+    home: env.P2C_HOME ?? file.home ?? PATHS.cacheDir,
     retentionDays: file.retentionDays ?? 7,
     desktopApp: env.P2C_DESKTOP_APP ?? '/Applications/Claude.app',
     ackTimeoutMs: Number(env.P2C_ACK_TIMEOUT_MS) || 8000,

@@ -4,6 +4,7 @@ import { basename, dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_DIR, MIN_CLAUDE, NAME } from './config.mjs';
 import { extensionId } from './extension-id.mjs';
+import { platformPaths } from './platform.mjs';
 import { run } from './run.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
@@ -48,7 +49,7 @@ const ownDir = (base) => {
 };
 
 // Copies the host and its imports into base/bridge, writes config.json and host.sh there, and registers the host.
-export function installHost({ src, base, nmh, node, config }) {
+export function installHost({ src, base, nmh, node, config, hostFile = platformPaths().hostFile }) {
   ownDir(base);
   const files = runtimeFiles(src);
   const dest = join(base, 'bridge');
@@ -58,7 +59,7 @@ export function installHost({ src, base, nmh, node, config }) {
     copyFileSync(join(src, f), join(dest, f));
   }
   writeFileSync(join(dest, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
-  const hostSh = join(dest, 'host.sh');
+  const hostSh = join(dest, hostFile);
   writeFileSync(hostSh, hostScript(node, dest));
   chmodSync(hostSh, 0o755);
   mkdirSync(nmh, { recursive: true });
@@ -178,10 +179,26 @@ export function versionAtLeast(v, min) {
 }
 
 // Absolute path of a program as the login shell sees it, or null.
+// darwin keeps zsh; linux uses the user's shell; win32 uses where.exe. Returns [file, args].
+export function whichArgs(platform, shell, name) {
+  if (platform === 'win32') return ['where.exe', [name]];
+  if (platform === 'darwin') return ['/bin/zsh', ['-lc', `command -v ${name}`]];
+  return [shell || '/bin/sh', ['-lc', `command -v ${name}`]];
+}
+
 async function which(name) {
-  const r = await run('/bin/zsh', ['-lc', `command -v ${name}`]);
-  const path = r.stdout.trim().split('\n').pop();
-  return r.code === 0 && path.startsWith('/') ? path : null;
+  const win = process.platform === 'win32';
+  const [file, args] = whichArgs(process.platform, process.env.SHELL, name);
+  const r = await run(file, args);
+  const lines = r.stdout.trim().split(/\r?\n/);
+  const path = win ? lines[0] : lines.pop();
+  return r.code === 0 && (win ? /^[A-Za-z]:[\\/]/.test(path) : path.startsWith('/')) ? path : null;
+}
+
+// The Read rule for the picks folder, with ~ for the home folder; always forward slashes.
+export function readRule(cacheDir, home) {
+  const shown = cacheDir.startsWith(home) ? `~${cacheDir.slice(home.length)}` : cacheDir;
+  return `Read(${shown.replaceAll('\\', '/')}/**)`;
 }
 
 // The install warning for the output of `claude --version`, or null when it is new enough.
@@ -208,7 +225,7 @@ async function main() {
     const warning = claudeVersionWarning((await run(claude, ['--version'])).stdout);
     if (warning) console.log(warning);
   }
-  const home = join(homedir(), 'Library', 'Caches', 'pick-to-claude');
+  const home = platformPaths().cacheDir;
   const config = {
     extensionId: id,
     version: manifest.version,
@@ -235,7 +252,7 @@ async function main() {
   console.log(`1. Open chrome://extensions, turn on Developer mode, choose "Load unpacked" and pick ${REPO}/extension`);
   console.log('2. Check the shortcut at chrome://extensions/shortcuts (default Alt+Shift+C)');
   console.log('3. Add this rule to ~/.claude/settings.json so Claude can read the picks:');
-  console.log('   Read(~/Library/Caches/pick-to-claude/**)');
+  console.log(`   ${readRule(home, homedir())}`);
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

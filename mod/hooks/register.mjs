@@ -1,5 +1,5 @@
 // pick-to-claude mod: lists this Claude Code session for the pick-to-claude bridge and takes picks from its
-// file mailbox under <HOME>/Library/Caches/pick-to-claude/mod/. Uses only $.fs, $.clock, $.env, $.session and
+// file mailbox under the cache folder's mod/ (see modRoot). Uses only $.fs, $.clock, $.env, $.session and
 // $.prompt (law L1). The bridge deletes messages and acks; this module only writes (the $.fs API has no delete).
 // `claude plugin validate` refuses `$` passed to a function that is not declared at the top level of this module,
 // so every function that takes `$` is declared here and keeps its state in the object `s` made by `register`.
@@ -16,6 +16,18 @@ export const QUEUE_AFTER_MS = 2500;
 export const MAX_TEXT = 100000;
 
 export const rootOf = (home) => `${home}/Library/Caches/pick-to-claude/mod`;
+// The mailbox folder: P2C_HOME, then Windows' LOCALAPPDATA, then the macOS cache folder when it exists (install makes
+// it), else XDG_CACHE_HOME or ~/.cache. Returns '' when no folder can be named.
+export async function modRoot($, home) {
+  const p2c = await $.env.get('P2C_HOME');
+  if (p2c) return `${p2c}/mod`;
+  const local = await $.env.get('LOCALAPPDATA');
+  if (local) return `${local}/pick-to-claude-cache/mod`;
+  if (!home) return '';
+  if (await $.fs.exists(`${home}/Library/Caches/pick-to-claude`)) return rootOf(home);
+  const xdg = await $.env.get('XDG_CACHE_HOME');
+  return `${xdg || `${home}/.cache`}/pick-to-claude/mod`;
+}
 const cut = (s, max) => String(s).replace(CONTROL_ALL, '').slice(0, max);
 
 // The message in a file the bridge wrote, or null when its shape is wrong.
@@ -109,9 +121,9 @@ async function tick($, s) {
 
 async function onStart($, s, e, next) {
   if (e.isInteractive) {
-    const home = await $.env.get('HOME');
-    if (home) {
-      s.root = rootOf(home);
+    const root = await modRoot($, await $.env.get('HOME'));
+    if (root) {
+      s.root = root;
       s.timer?.cancel();
       s.timer = $.clock.every(TICK_MS, () => tick($, s));
     }

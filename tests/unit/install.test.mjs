@@ -28,6 +28,7 @@ import {
   modUninstallArgs,
   nodeWarning,
   protectedNode,
+  readRule,
   removeLegacy,
   runtimeFiles,
   stableNode,
@@ -35,6 +36,7 @@ import {
   uninstallMod,
   uninstallSummary,
   versionAtLeast,
+  whichArgs,
 } from '../../bridge/install.mjs';
 import { encode, readOne } from '../../bridge/protocol.mjs';
 
@@ -137,6 +139,7 @@ const RUNTIME = [
   'host.mjs',
   'log.mjs',
   'message.mjs',
+  'platform.mjs',
   'protocol.mjs',
   'run.mjs',
   'store.mjs',
@@ -310,4 +313,24 @@ test('install-w: claudeVersionWarning is null for a new enough version and never
   const unreadable = `Warning: could not read the Claude Code version; the Claude Code mod needs ${MIN_CLAUDE} or newer.`;
   for (const out of ['', 'oops', undefined]) assert.equal(claudeVersionWarning(out), unreadable);
   for (const m of [old, unreadable, claudeVersionWarning(undefined)]) assert.ok(!m.includes('undefined'));
+});
+
+test('plat-d: whichArgs per platform', () => {
+  assert.deepEqual(whichArgs('darwin', '/bin/fish', 'rex'), ['/bin/zsh', ['-lc', 'command -v rex']]);
+  assert.deepEqual(whichArgs('linux', '/bin/bash', 'rex'), ['/bin/bash', ['-lc', 'command -v rex']]);
+  assert.deepEqual(whichArgs('linux', undefined, 'rex'), ['/bin/sh', ['-lc', 'command -v rex']]);
+  assert.deepEqual(whichArgs('win32', undefined, 'claude'), ['where.exe', ['claude']]);
+});
+
+test('the printed Read rule shows ~ for the home folder on every OS', () => {
+  assert.equal(
+    readRule('/Users/me/Library/Caches/pick-to-claude', '/Users/me'),
+    'Read(~/Library/Caches/pick-to-claude/**)',
+  );
+  assert.equal(readRule('/home/me/.cache/pick-to-claude', '/home/me'), 'Read(~/.cache/pick-to-claude/**)');
+  assert.equal(readRule('/c/pick-to-claude', '/home/me'), 'Read(/c/pick-to-claude/**)');
+  assert.equal(
+    readRule('C:\\Users\\me\\AppData\\Local\\pick-to-claude-cache', 'C:\\Users\\me'),
+    'Read(~/AppData/Local/pick-to-claude-cache/**)',
+  );
 });
