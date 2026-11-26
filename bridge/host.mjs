@@ -77,7 +77,10 @@ export async function handle(req, ctx) {
         fields.origin = new URL(req.pick.url).origin;
       } catch {}
     }
-    if (!reply.ok) fields.error = String(reply.error).slice(0, 300);
+    // attach/detach errors can hold a user-chosen file name (L6): log a fixed text.
+    if (!reply.ok)
+      fields.error =
+        fields.op === 'attach' || fields.op === 'detach' ? `${fields.op} refused` : String(reply.error).slice(0, 300);
     ctx.log(ctx.config.home, fields);
   } catch {}
   return reply;

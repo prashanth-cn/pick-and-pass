@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -228,4 +237,22 @@ test('safeName keeps a basename of safe characters, at most 80, never empty', ()
   assert.equal(safeName('a'.repeat(200)).length, 80);
   assert.equal(safeName(''), 'file');
   assert.equal(safeName('a\x1b[201~b.png'), 'a_[201~b.png'.replace(/[[~]/g, '_'));
+});
+
+test('att-s: a long name keeps its extension and passes the detach regex', () => {
+  const h = home();
+  const { pickId } = stage(h, pick(), NOW);
+  const a = addAttachment(h, pickId, `${'a'.repeat(100)}.png`, PNG);
+  assert.ok(a.file.endsWith('.png'), a.file);
+  assert.match(a.file, /^[1-5]-[A-Za-z0-9._-]{1,80}$/);
+  assert.ok(safeName(`${'a'.repeat(100)}.png`).length <= 80);
+});
+
+test('att-l: a symlinked attachments folder is refused and nothing is written through it', () => {
+  const h = home();
+  const { pickId, dir } = stage(h, pick(), NOW);
+  const elsewhere = mkdtempSync(join(tmpdir(), 'p2c-elsewhere-'));
+  symlinkSync(elsewhere, join(dir, 'attachments'));
+  assert.throws(() => addAttachment(h, pickId, 'a.png', PNG), { message: 'attachments folder is invalid' });
+  assert.deepEqual(readdirSync(elsewhere), []);
 });

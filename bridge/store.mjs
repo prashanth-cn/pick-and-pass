@@ -140,10 +140,11 @@ export function sweep(home, retentionDays = 7, now = new Date()) {
 
 // The name as stored: basename, only [A-Za-z0-9._-], at most 80 characters.
 export function safeName(name) {
-  const s = basename(String(name).replace(/\\/g, '/'))
-    .replace(/[^A-Za-z0-9._-]/g, '_')
-    .slice(0, 80);
-  return s || 'file';
+  const s = basename(String(name).replace(/\\/g, '/')).replace(/[^A-Za-z0-9._-]/g, '_');
+  if (s.length <= 80) return s || 'file';
+  // Too long: shorten the stem and keep the extension.
+  const ext = extname(s).length < 20 ? extname(s) : '';
+  return s.slice(0, s.length - ext.length).slice(0, 80 - ext.length) + ext;
 }
 
 function writeList(dir, ctx, list) {
@@ -167,10 +168,15 @@ export function addAttachment(home, pickId, name, bytes) {
   let n = 1;
   while (used.has(n)) n++;
   const folder = join(dir, 'attachments');
+  let st = null;
+  try {
+    st = lstatSync(folder);
+  } catch {}
+  if (st && (st.isSymbolicLink() || !st.isDirectory())) throw new Error('attachments folder is invalid');
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   chmodSync(folder, 0o700);
   const file = `${n}-${safeName(name)}`;
-  writeFileSync(join(folder, file), bytes, { mode: 0o600 });
+  writeFileSync(join(folder, file), bytes, { mode: 0o600, flag: 'wx' });
   const entry = { file, type, bytes: bytes.length };
   writeList(dir, ctx, [...list, entry]);
   return entry;
