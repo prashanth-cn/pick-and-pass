@@ -44,11 +44,11 @@ function setup(over = {}) {
 
 test('manifests agree and match the extension version', () => {
   const plugin = json(join(REPO, 'mod/.claude-plugin/plugin.json'));
-  const market = json(join(REPO, 'mod/.claude-plugin/marketplace.json'));
+  const market = json(join(REPO, '.claude-plugin/marketplace.json'));
   assert.equal(plugin.name, 'pick-to-claude');
   assert.equal(market.name, plugin.name);
   assert.equal(market.plugins[0].name, plugin.name);
-  assert.equal(market.plugins[0].source, './');
+  assert.equal(market.plugins[0].source, './mod');
   assert.deepEqual(json(join(REPO, 'mod/hooks/hooks.json')).modules, ['./register.mjs']);
   assert.equal(plugin.version, json(join(REPO, 'extension/manifest.json')).version);
 });

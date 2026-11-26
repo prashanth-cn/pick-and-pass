@@ -45,6 +45,10 @@ check:
 install:
     node bridge/install.mjs
 
+# Set one version in the manifest, plugin, marketplace and package.json
+bump *args:
+    node scripts/bump.mjs "$@"
+
 # Remove the native messaging host, the bridge copy and the Claude Code mod (owner only)
 uninstall:
     node bridge/uninstall.mjs

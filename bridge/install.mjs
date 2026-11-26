@@ -198,18 +198,10 @@ export const uninstallSummary = (modRemoved, paths = platformPaths(), home = hom
   return `Removed the native messaging host${mod}. Picks stay in ${tilde(paths.cacheDir, home)}.`;
 };
 
-// The Claude Code mod: a folder marketplace (mod/) holding one plugin, both named like MOD_NAME.
+// The Claude Code mod: the repository root is a marketplace (.claude-plugin/marketplace.json) whose one plugin is mod/, both named like MOD_NAME.
 export const MOD_NAME = 'pick-to-claude';
 
-export const modInstallArgs = (repo) => [
-  'plugin',
-  'install',
-  MOD_NAME,
-  '--marketplace',
-  `${repo}/mod`,
-  '--scope',
-  'user',
-];
+export const modInstallArgs = (repo) => ['plugin', 'install', MOD_NAME, '--marketplace', repo, '--scope', 'user'];
 
 export const modUninstallArgs = () => [
   ['plugin', 'uninstall', `${MOD_NAME}@${MOD_NAME}`, '--scope', 'user'],
@@ -234,7 +226,7 @@ export async function installMod({ claude, repo, runCmd = run }) {
     .trim()
     .slice(0, 300);
   return [
-    `Warning: the Claude Code mod was not installed (${why}). To install it yourself: claude plugin install ${MOD_NAME} --marketplace ${repo}/mod --scope user`,
+    `Warning: the Claude Code mod was not installed (${why}). To install it yourself: claude plugin install ${MOD_NAME} --marketplace ${repo} --scope user`,
   ];
 }
 

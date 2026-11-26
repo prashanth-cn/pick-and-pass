@@ -1,0 +1,17 @@
+{
+  "name": "pick-to-claude",
+  "owner": { "name": "prashanth-cn" },
+  "plugins": [
+    {
+      "name": "pick-to-claude",
+      "source": "./mod",
+      "description": "Lets the pick-to-claude Chrome extension send picked page elements into this Claude Code session.",
+      "version": "0.1.0",
+      "author": { "name": "prashanth-cn" },
+      "homepage": "https://github.com/prashanth-cn/pick-to-claude",
+      "repository": "https://github.com/prashanth-cn/pick-to-claude",
+      "license": "MIT",
+      "keywords": ["chrome", "browser", "screenshot", "ui", "picker"]
+    }
+  ]
+}
