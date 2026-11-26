@@ -42,7 +42,12 @@ import {
 import { encode, readOne } from '../../bridge/protocol.mjs';
 
 const json = (name) =>
-  JSON.parse(readFileSync(new URL(`../../mod/.claude-plugin/${name}.json`, import.meta.url), 'utf8'));
+  JSON.parse(
+    readFileSync(
+      new URL(`../../${name === 'marketplace' ? '' : 'mod/'}.claude-plugin/${name}.json`, import.meta.url),
+      'utf8',
+    ),
+  );
 
 test('the host manifest names the host, the script and only the extension origin', () => {
   assert.deepEqual(hostManifest({ hostSh: '/a b/pick-to-claude/bridge/host.sh', id: 'abc' }), {
@@ -68,7 +73,7 @@ test('the mod install and uninstall argv are exact and use the names in mod/.cla
     'install',
     'pick-to-claude',
     '--marketplace',
-    '/r/mod',
+    '/r',
     '--scope',
     'user',
   ]);
@@ -108,7 +113,7 @@ test('installMod warns with the first 300 characters of stderr and the manual co
   assert.equal(more.length, 0);
   assert.equal(
     line,
-    `Warning: the Claude Code mod was not installed (${'e'.repeat(300)}). To install it yourself: claude plugin install pick-to-claude --marketplace /r/mod --scope user`,
+    `Warning: the Claude Code mod was not installed (${'e'.repeat(300)}). To install it yourself: claude plugin install pick-to-claude --marketplace /r --scope user`,
   );
   const thrown = await installMod({
     claude: '/bin/claude',
