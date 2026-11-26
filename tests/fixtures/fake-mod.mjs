@@ -1,5 +1,5 @@
 // A Node fake of the Claude Code mod API `$`. Runs the real mod/hooks/register.mjs. Test-only.
-import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { register } from '../../mod/hooks/register.mjs';
 
@@ -15,6 +15,10 @@ export function fakeSession({
   draft = '',
   auto = false,
   scale = 0.01,
+  p2cHome,
+  localAppData,
+  xdgCache,
+  macCache = true,
 }) {
   const hooks = {};
   const on = (event, hook) => {
@@ -22,6 +26,7 @@ export function fakeSession({
     return { catch() {} };
   };
   register(on, {});
+  if (macCache && home) mkdirSync(join(home, 'Library', 'Caches', 'pick-to-claude'), { recursive: true });
 
   let id = sessionId;
   let every; // { fn, interval }
@@ -30,7 +35,12 @@ export function fakeSession({
   const timer = { cancelled: 0 };
 
   const $ = {
-    env: { get: async (name) => ({ HOME: home, REX_BLOCK: rexBlock })[name] },
+    env: {
+      get: async (name) =>
+        ({ HOME: home, REX_BLOCK: rexBlock, P2C_HOME: p2cHome, LOCALAPPDATA: localAppData, XDG_CACHE_HOME: xdgCache })[
+          name
+        ],
+    },
     session: { id: async () => id, cwd: async () => cwd },
     clock: {
       now: async () => Date.now(),
@@ -47,6 +57,7 @@ export function fakeSession({
       },
     },
     fs: {
+      exists: async (path) => existsSync(path),
       read: async (path) => readFileSync(path, 'utf8'),
       write: async (path, text) => {
         mkdirSync(dirname(path), { recursive: true });

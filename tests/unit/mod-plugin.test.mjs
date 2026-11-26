@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { QUEUE_AFTER_MS } from '../../mod/hooks/register.mjs';
+import { modRoot, QUEUE_AFTER_MS } from '../../mod/hooks/register.mjs';
 import { fakeSession } from '../fixtures/fake-mod.mjs';
 
 const REPO = new URL('../../', import.meta.url).pathname;
@@ -253,4 +253,36 @@ test('the auto timer drives ticks', async () => {
   await wait(150);
   s.stop();
   assert.equal(json(beatPath).id, ID);
+});
+
+test('plat-e: modRoot order (P2C_HOME, LOCALAPPDATA, mac folder, XDG, ~/.cache)', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-modroot-'));
+  const mk = (env, exists = false) => ({
+    env: { get: async (n) => env[n] },
+    fs: { exists: async (p) => exists && p === `${home}/Library/Caches/pick-to-claude` },
+  });
+  const all = { P2C_HOME: '/p', LOCALAPPDATA: 'C:/L', XDG_CACHE_HOME: '/x' };
+  assert.equal(await modRoot(mk(all, true), home), '/p/mod');
+  assert.equal(await modRoot(mk({ ...all, P2C_HOME: undefined }, true), home), 'C:/L/pick-to-claude-cache/mod');
+  assert.equal(await modRoot(mk({ XDG_CACHE_HOME: '/x' }, true), home), `${home}/Library/Caches/pick-to-claude/mod`);
+  assert.equal(await modRoot(mk({ XDG_CACHE_HOME: '/x' }), home), '/x/pick-to-claude/mod');
+  assert.equal(await modRoot(mk({}), home), `${home}/.cache/pick-to-claude/mod`);
+  assert.equal(await modRoot(mk({}), undefined), '');
+  assert.equal(await modRoot(mk({ LOCALAPPDATA: 'C:/L' }), undefined), 'C:/L/pick-to-claude-cache/mod');
+});
+
+test('plat-e: a session with no mac folder writes its heartbeat under XDG_CACHE_HOME; none needs no HOME with LOCALAPPDATA', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-xdg-'));
+  const xdg = join(home, 'xdg');
+  const s = fakeSession({ home, sessionId: ID, cwd: '/w', macCache: false, xdgCache: xdg });
+  await s.start();
+  await s.fire();
+  assert.equal(existsSync(join(xdg, 'pick-to-claude', 'mod', 'sessions', `${ID}.json`)), true);
+  s.stop();
+  const local = join(home, 'local');
+  const w = fakeSession({ home: undefined, sessionId: ID, cwd: '/w', localAppData: local });
+  await w.start();
+  await w.fire();
+  assert.equal(existsSync(join(local, 'pick-to-claude-cache', 'mod', 'sessions', `${ID}.json`)), true);
+  w.stop();
 });
