@@ -1,6 +1,6 @@
 // Content script, injected on demand by sw.js after lib/selector.js. Draws the overlay, follows the pointer,
-// picks an element on click or Enter (ArrowUp/ArrowDown walk the tree, Shift+drag picks a region), then shows the
-// prompt iframe next to it.
+// picks an element on click or Enter (ArrowUp/ArrowDown walk the tree, a drag with or without Shift picks a region),
+// then shows the prompt iframe next to it.
 (() => {
   if (window.__p2c) window.__p2c.cancel();
 
@@ -17,6 +17,7 @@
   ];
   const PROMPT = { width: 380, height: 230, gap: 8 };
   const MIN_REGION = 8;
+  const HINT = '  · drag to pick a region';
   const MAX_WALK = 100000; // elements visited per look for shadow-root frames; a bigger page is cut off here
   const { cssSelector, trimHtml, pickStyles, imageSource, fetchImage, toBase64 } = globalThis.P2C;
   const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -40,7 +41,7 @@
   let current = null;
   let hoverEl = null; // the element the pointer was last over; a move onto another element resets the keyboard walk
   const stack = []; // the elements ArrowUp walked away from, newest last
-  let drag = null; // {x, y}: where a Shift+drag started
+  let drag = null; // {x, y}: where a drag (with or without Shift) picks a region from
   let region = null; // {x, y, width, height} (css px): the dragged rectangle
   let frame = 0;
   // iframe -> {div, key}: a transparent cover inside the overlay and the rect it was last written with. The pointer
@@ -161,7 +162,10 @@
       height: `${r.height}px`,
     });
     host.dataset.p2cRect = [r.left, r.top, r.width, r.height].map(Math.round).join(',');
-    label.textContent = region ? `region  ${Math.round(r.width)}x${Math.round(r.height)}` : describe(current);
+    const big = r.width * r.height >= (innerWidth * innerHeight) / 2;
+    const hint = !region && (['canvas', 'svg', 'video'].includes(current.localName) || big) ? HINT : '';
+    label.textContent = region ? `region  ${Math.round(r.width)}x${Math.round(r.height)}` : describe(current) + hint;
+    host.dataset.p2cLabel = label.textContent;
     label.style.display = 'block';
     label.style.left = `${Math.max(0, r.left)}px`;
     label.style.top = `${r.top > 22 ? r.top - 22 : r.bottom + 2}px`;
@@ -297,7 +301,7 @@
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.type === 'pointerdown') {
-      if (e.shiftKey && e.button === 0) {
+      if (e.button === 0) {
         drag = { x: e.clientX, y: e.clientY };
         region = null;
       }
@@ -307,8 +311,11 @@
       if (drag && e.buttons === 0) endDrag();
       if (drag) {
         region = regionOf(drag, e);
-        redraw();
-        return;
+        if (region.width >= MIN_REGION && region.height >= MIN_REGION) {
+          redraw();
+          return;
+        }
+        // Under 8x8 css px it is still a click: the hovered element stays outlined.
       }
       region = null;
       const el = targetOf(e);
