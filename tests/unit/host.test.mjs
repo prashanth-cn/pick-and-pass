@@ -15,9 +15,9 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
   'base64',
 );
 
-function callHost(origin, req, home) {
+function callHost(origin, req, home, env = {}) {
   const child = spawn(process.execPath, [HOST, origin], {
-    env: { ...process.env, P2C_HOME: home },
+    env: { ...process.env, P2C_HOME: home, ...env },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   child.stdin.end(encode(req));
@@ -165,4 +165,15 @@ test('a request cannot switch off the Claude check (requireClaude is ignored)', 
   );
   assert.deepEqual(reply, { ok: false, error: 'That pane is no longer running Claude Code (now: zsh)' });
   assert.ok(!calls.some((c) => c.args.includes('write')));
+});
+
+test('ping says claude is usable only for an absolute, executable path', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const id = loadConfig().extensionId;
+  const [bare] = await callHost(`chrome-extension://${id}/`, { op: 'ping' }, home, { P2C_CLAUDE_BIN: 'claude' });
+  assert.equal(bare.claude, false);
+  const [real] = await callHost(`chrome-extension://${id}/`, { op: 'ping' }, home, {
+    P2C_CLAUDE_BIN: process.execPath,
+  });
+  assert.equal(real.claude, true);
 });

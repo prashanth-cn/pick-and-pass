@@ -1,16 +1,30 @@
 // Prompt UI, shown in an iframe next to the picked element. Talks only to the service worker.
 const tabId = Number(new URLSearchParams(location.search).get('tab'));
 const $ = (id) => document.getElementById(id);
-const { targetKey, targetLabel, cutLabel, orderTargets } = globalThis.P2C;
+const {
+  basename,
+  targetKey,
+  targetLabel,
+  cutLabel,
+  orderTargets,
+  preselect,
+  tildePath,
+  expandHome,
+  newSessionTargets,
+} = globalThis.P2C;
+const OTHER = 'new-other';
 
 const promptBox = $('prompt');
 const select = $('target');
 const submitBox = $('submit');
 const sendBtn = $('send');
+const folderBox = $('folder');
 const status = $('status');
 
 let pick = null;
 let panes = [];
+let sessions = [];
+let newTargets = [];
 let home = '';
 let recent = {};
 let sending = false;
@@ -31,34 +45,70 @@ function ask(msg) {
 }
 
 function paneText(t) {
-  const cwd = home && t.cwd.startsWith(home) ? `~${t.cwd.slice(home.length)}` : t.cwd;
+  const cwd = tildePath(t.cwd, home);
   const state = t.state === 'working' ? ' · working' : t.state === 'blocked' ? ' · waiting for you' : '';
   return `${targetLabel(t)} — ${cwd} · ${t.session}${state}`;
 }
 
+function option(group, value, text) {
+  const opt = document.createElement('option');
+  opt.value = value;
+  opt.textContent = text;
+  group.append(opt);
+}
+
 function renderTargets() {
   select.textContent = '';
-  const group = document.createElement('optgroup');
-  group.label = 'Running Claude sessions';
-  for (const t of orderTargets(panes, recent)) {
-    const opt = document.createElement('option');
-    opt.value = targetKey(t);
-    opt.textContent = paneText(t);
-    group.append(opt);
+  const running = document.createElement('optgroup');
+  running.label = 'Running Claude sessions';
+  for (const t of orderTargets(panes, recent)) option(running, targetKey(t), paneText(t));
+  const fresh = document.createElement('optgroup');
+  fresh.label = 'New session';
+  newTargets = newSessionTargets({ panes, sessions, recent, home });
+  for (const t of newTargets) option(fresh, targetKey(t), `New session in ${tildePath(t.cwd, home)}`);
+  option(fresh, OTHER, 'New session in another folder…');
+  select.append(running, fresh);
+  // The newest used entry, else the first running pane, else the first new-session entry.
+  const first = preselect(panes, newTargets, recent);
+  select.value = first ? targetKey(first) : OTHER;
+  select.disabled = false;
+  onTargetChange();
+  if (panes.length === 0) setStatus('No running Claude sessions found in Rex. You can start a new one.');
+}
+
+// A new session ignores "Press Enter after pasting" (the prompt is Claude's first message), so the box is hidden.
+function onTargetChange() {
+  const isNew = select.value.startsWith('new:') || select.value === OTHER;
+  submitBox.parentElement.hidden = isNew;
+  folderBox.hidden = select.value !== OTHER;
+  if (!folderBox.hidden) folderBox.focus();
+}
+
+// What the bridge gets for the chosen option; null when "another folder" has no path yet.
+function chosenTarget() {
+  if (select.value === OTHER) {
+    const path = folderBox.value.trim();
+    if (!path) return null;
+    const cwd = expandHome(path, home);
+    return { ...(newTargets[0]?.sessionId && { sessionId: newTargets[0].sessionId }), kind: 'new-session', cwd };
   }
-  select.append(group);
-  select.disabled = panes.length === 0;
-  if (panes.length === 0) setStatus('No running Claude sessions found in Rex.', true);
+  return newTargets.find((t) => targetKey(t) === select.value) ?? panes.find((t) => targetKey(t) === select.value);
 }
 
 function refresh() {
-  sendBtn.disabled = sending || !pick || panes.length === 0;
+  sendBtn.disabled = sending || !pick || select.disabled;
 }
 
 async function send() {
   const text = promptBox.value;
   if (sendBtn.disabled || !text.trim()) return;
-  const target = panes.find((t) => targetKey(t) === select.value);
+  const target = chosenTarget();
+  if (!target) {
+    setStatus('Enter the folder path first.', true);
+    folderBox.focus();
+    return;
+  }
+  const isNew = target.kind === 'new-session';
   sending = true;
   refresh();
   setStatus('Sending…');
@@ -67,12 +117,13 @@ async function send() {
       type: 'send',
       pickId: pick.pickId,
       prompt: text,
-      submit: submitBox.checked,
+      submit: isNew || submitBox.checked,
       target: {
         kind: target.kind,
         blockId: target.blockId,
         sessionId: target.sessionId,
-        label: cutLabel(targetLabel(target)),
+        cwd: target.cwd,
+        label: cutLabel(isNew ? basename(target.cwd) : targetLabel(target)),
       },
     });
     if (!reply?.ok) throw new Error(reply?.error ?? 'No answer from the extension');
@@ -101,6 +152,13 @@ promptBox.addEventListener('keydown', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') cancel();
 });
+folderBox.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault();
+    send();
+  }
+});
+select.addEventListener('change', onTargetChange);
 sendBtn.addEventListener('click', send);
 $('close').addEventListener('click', cancel);
 submitBox.addEventListener('change', () => chrome.storage.local.set({ submit: submitBox.checked }));
@@ -119,6 +177,7 @@ async function init() {
   const gotTargets = ask({ type: 'targets' }).then((r) => {
     if (!r?.ok) throw new Error(r?.error ?? 'No answer from the extension');
     panes = r.panes;
+    sessions = r.sessions ?? [];
     home = r.home ?? '';
     renderTargets();
   });

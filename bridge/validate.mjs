@@ -33,7 +33,7 @@ function validateTarget(t) {
       throw new Error('target.sessionId is invalid');
   }
   if (t.kind === 'new-session') {
-    if (typeof t.cwd !== 'string') throw new Error('target.cwd must be a string');
+    str(t, 'cwd', 4096);
     const cwd = t.cwd === '~' || t.cwd.startsWith('~/') ? homedir() + t.cwd.slice(1) : t.cwd;
     if (!isAbsolute(cwd)) throw new Error('target.cwd must be an absolute path');
   }

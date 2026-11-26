@@ -61,6 +61,21 @@ test('prompt and target rules', () => {
   assert.ok(validateRequest(send({ target: { kind: 'new-session', cwd: '~/projekts' } })));
 });
 
+test('a new-session target checks cwd and sessionId', () => {
+  const ns = (t) => send({ target: { kind: 'new-session', cwd: '/tmp/x', ...t } });
+  assert.ok(validateRequest(ns({ sessionId: SESSION })));
+  rejects(ns({ sessionId: 'nope' }), /sessionId/);
+  rejects(ns({ sessionId: 5 }), /sessionId/);
+  rejects(send({ target: { kind: 'new-session' } }), /cwd/);
+  rejects(send({ target: { kind: 'new-session', cwd: 7 } }), /cwd/);
+});
+
+test('a cwd of 4096 characters passes and a longer one is rejected', () => {
+  const cwd = (n) => `/${'a'.repeat(n - 1)}`;
+  assert.ok(validateRequest(send({ target: { kind: 'new-session', cwd: cwd(4096) } })));
+  rejects(send({ target: { kind: 'new-session', cwd: cwd(4097) } }), /cwd is longer than 4096/);
+});
+
 test('a relative cwd is rejected', () => {
   rejects(send({ target: { kind: 'new-session', cwd: 'projekts/x' } }), /absolute/);
   rejects(send({ target: { kind: 'new-session', cwd: './x' } }), /absolute/);

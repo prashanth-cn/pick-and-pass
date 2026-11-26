@@ -1,5 +1,8 @@
+import { realpath, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { basename } from 'node:path';
-import { bracketed, field } from '../message.mjs';
+import { claudeUsable } from '../claude-bin.mjs';
+import { bracketed, field, stripControl } from '../message.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -111,4 +114,31 @@ export async function send(ctx, target, { text, submit, requireClaude = true }) 
   const label = field(target.label || basename(target.cwd ?? '') || 'Claude', 200);
   const queued = state === 'working';
   return { detail: queued ? `Queued in ${label} (Claude is working)` : `Sent to ${label}`, queued };
+}
+
+// A new Claude in the target's folder: a window in an existing session, or a new session when Rex has none.
+// text goes to claude as one argv element (no terminal paste); it is stripped again so no control byte survives.
+export async function newSession(ctx, target, { text }) {
+  const claudeBin = ctx.config.bins.claude;
+  if (!claudeUsable(claudeBin)) throw new Error('claude not found');
+  const cwd = target.cwd === '~' || target.cwd.startsWith('~/') ? homedir() + target.cwd.slice(1) : target.cwd;
+  let realCwd;
+  try {
+    realCwd = await realpath(cwd);
+    if (!(await stat(realCwd)).isDirectory()) throw new Error('not a directory');
+  } catch {
+    throw new Error(`Folder not found: ${target.cwd}`);
+  }
+  // A leading space keeps claude from reading a prompt that starts with - as a flag.
+  const stripped = stripControl(text);
+  const prompt = stripped.startsWith('-') ? ` ${stripped}` : stripped;
+  const { sessions = [] } = await rexJson(ctx, ['ls', '--json']);
+  const sid = sessions.find((s) => s.session_id === target.sessionId)?.session_id ?? sessions[0]?.session_id;
+  if (sid === undefined) {
+    await rex(ctx, ['new', 'claude', '-c', realCwd, '--json', '--', claudeBin, prompt]);
+  } else {
+    const label = `claude-${field(basename(realCwd) || realCwd, 100)}`;
+    await rex(ctx, ['window', 'new', '-s', sid, '-c', realCwd, '--json', label, '--', claudeBin, prompt]);
+  }
+  return { detail: `Started Claude in ${field(basename(cwd) || cwd, 200)}` };
 }

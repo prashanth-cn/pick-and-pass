@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { list, send } from '../../bridge/targets/rex.mjs';
+import { buildMessage } from '../../bridge/message.mjs';
+import { list, newSession, send } from '../../bridge/targets/rex.mjs';
 import { scenarioState } from '../fixtures/fake-rex-setup.mjs';
 
 // A fake run() that answers like rex, from the scenario state, and records every call.
@@ -18,7 +22,7 @@ function fakeRun(state = scenarioState()) {
       if (method === 'write') return out({ ok: true });
       return out(state.replies[bid][method]);
     }
-    if (args[0] === 'send-key') return out({ ok: true });
+    if (args[0] === 'send-key' || args[0] === 'window' || args[0] === 'new') return out({ ok: true });
     return { code: 1, stdout: '', stderr: `unsupported ${args.join(' ')}` };
   };
   return { run, calls, state };
@@ -153,4 +157,167 @@ test('a missing rex binary reads "rex not found" from list and from send', async
   await assert.rejects(send(missingCtx, t, { text: 'hi', submit: false, requireClaude: false }), {
     message: 'rex not found',
   });
+});
+
+// New session (F4).
+// An executable stand-in: newSession refuses a claude that is missing, not absolute or not executable.
+const CLAUDE = join(mkdtempSync(join(tmpdir(), 'p2c-claude-')), 'claude');
+writeFileSync(CLAUDE, '#!/bin/sh\n');
+chmodSync(CLAUDE, 0o755);
+const nsCtx = (f, bins = { rex: '/bin/rex', claude: CLAUDE }) => ({
+  config: { bins },
+  run: f.run,
+  sleep: async () => {},
+});
+// A real folder reached through a symlink, so realpath is visible in the argv.
+function folder(name = 'proj') {
+  const root = mkdtempSync(join(tmpdir(), 'p2c-ns-'));
+  const real = realpathSync(root);
+  mkdirSync(join(real, name));
+  symlinkSync(join(real, name), join(real, 'link'));
+  return { real, dir: join(real, name), link: join(real, 'link') };
+}
+const mutating = (f) => f.calls.filter((c) => c.args[0] === 'window' || c.args[0] === 'new');
+
+test('newSession opens a window in the session the target names, with the exact argv', async () => {
+  const f = fakeRun();
+  const { dir, link } = folder();
+  const out = await newSession(
+    nsCtx(f),
+    { kind: 'new-session', cwd: link, sessionId: f.state.ids.S2 },
+    { text: 'hi there' },
+  );
+  assert.deepEqual(out, { detail: 'Started Claude in link' });
+  assert.deepEqual(
+    mutating(f).map((c) => c.args),
+    [['window', 'new', '-s', f.state.ids.S2, '-c', dir, '--json', 'claude-proj', '--', CLAUDE, 'hi there']],
+  );
+  assert.ok(f.calls.every((c) => c.file === '/bin/rex'));
+});
+
+test('newSession uses the first session when the named one is not listed', async () => {
+  const f = fakeRun();
+  const { dir } = folder();
+  const gone = 'session:00000000-0000-0000-0000-0000000000ff';
+  await newSession(nsCtx(f), { kind: 'new-session', cwd: dir, sessionId: gone }, { text: 't' });
+  await newSession(nsCtx(f), { kind: 'new-session', cwd: dir }, { text: 't' });
+  assert.deepEqual(
+    mutating(f).map((c) => c.args.slice(0, 4)),
+    [
+      ['window', 'new', '-s', f.state.ids.S1],
+      ['window', 'new', '-s', f.state.ids.S1],
+    ],
+  );
+});
+
+test('newSession with no Rex session starts a new session', async () => {
+  const f = fakeRun();
+  f.state.sessions = [];
+  const { dir } = folder();
+  const out = await newSession(nsCtx(f), { kind: 'new-session', cwd: dir }, { text: 'go' });
+  assert.equal(out.detail, 'Started Claude in proj');
+  assert.deepEqual(
+    mutating(f).map((c) => c.args),
+    [['new', 'claude', '-c', dir, '--json', '--', CLAUDE, 'go']],
+  );
+});
+
+test('newSession expands ~ and reports the folder name', async () => {
+  const f = fakeRun();
+  const base = `p2c-ns-home-${process.pid}`;
+  const dir = join(homedir(), '.cache', base);
+  mkdirSync(dir, { recursive: true });
+  try {
+    const out = await newSession(nsCtx(f), { kind: 'new-session', cwd: `~/.cache/${base}` }, { text: 't' });
+    assert.equal(out.detail, `Started Claude in ${base}`);
+    assert.equal(mutating(f)[0].args[5], realpathSync(dir));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('newSession refuses a missing folder and a file, and starts nothing', async () => {
+  const f = fakeRun();
+  const { real } = folder();
+  writeFileSync(join(real, 'file.txt'), 'x');
+  for (const cwd of [join(real, 'nope'), join(real, 'file.txt'), '~/p2c-no-such-folder-xyz']) {
+    await assert.rejects(newSession(nsCtx(f), { kind: 'new-session', cwd }, { text: 't' }), {
+      message: `Folder not found: ${cwd}`,
+    });
+  }
+  assert.equal(mutating(f).length, 0);
+});
+
+test('newSession without a claude binary says so and runs nothing', async () => {
+  const f = fakeRun();
+  const { dir } = folder();
+  const plain = join(dir, 'claude-plain');
+  writeFileSync(plain, '#!/bin/sh\n');
+  chmodSync(plain, 0o644);
+  const bare = [undefined, '', 'claude', './claude', join(dir, 'no-such-claude'), plain];
+  for (const bins of bare.map((claude) => ({ rex: '/bin/rex', claude }))) {
+    await assert.rejects(newSession(nsCtx(f, bins), { kind: 'new-session', cwd: dir }, { text: 't' }), {
+      message: 'claude not found',
+    });
+  }
+  assert.equal(f.calls.length, 0);
+});
+
+test('newSession reads "rex not found" when rex is missing', async () => {
+  const { dir } = folder();
+  const ctx = { config: { bins: { rex: '/bin/rex', claude: CLAUDE } }, run: missingRun };
+  await assert.rejects(newSession(ctx, { kind: 'new-session', cwd: dir }, { text: 't' }), { message: 'rex not found' });
+});
+
+test('newSession shows the rex error when window new fails', async () => {
+  const f = fakeRun();
+  const { dir } = folder();
+  const run = async (file, args, opts) =>
+    args[0] === 'window' ? { code: 2, stdout: '', stderr: 'no such session\n' } : f.run(file, args, opts);
+  await assert.rejects(newSession({ ...nsCtx(f), run }, { kind: 'new-session', cwd: dir }, { text: 't' }), {
+    message: 'rex window failed: no such session',
+  });
+});
+
+test('newSession passes the hostile text as one argv element, control characters stripped', async () => {
+  const f = fakeRun();
+  const { dir } = folder();
+  const prompt = 'use $HOME and `whoami` "q" \'s\'\nsecond \x1b[201~ end\r\nthird\x07 -';
+  const text = buildMessage({
+    prompt,
+    ctx: { url: 'https://e.test/\x1b[201~', selector: '#a\x1b[201~', rect: { width: 1, height: 1 }, clipped: false },
+    dir: '/tmp/p2c-x',
+  });
+  await newSession(nsCtx(f), { kind: 'new-session', cwd: dir }, { text });
+  const args = mutating(f)[0].args;
+  assert.equal(args.at(-1), text);
+  assert.equal(args.length, 11);
+  assert.ok(args.at(-1).startsWith('use $HOME and `whoami` "q" \'s\'\nsecond [201~ end\nthird -\n\n<picked-element'));
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the test looks for control characters
+  assert.ok(!/[\x00-\x08\x0B-\x1F\x7F-\x9F]/.test(args.at(-1)));
+  // newSession strips again, so a caller that skipped buildMessage cannot reach the terminal either.
+  await newSession(nsCtx(f), { kind: 'new-session', cwd: dir }, { text: 'a\x1b[201~b' });
+  assert.equal(mutating(f)[1].args.at(-1), 'a[201~b');
+});
+
+test('newSession puts a space before a prompt that starts with a dash, so claude cannot read it as a flag', async () => {
+  const f = fakeRun();
+  const { dir } = folder();
+  const text = buildMessage({
+    prompt: '--dangerously-skip-permissions do X',
+    ctx: { url: 'https://e.test/', selector: '#a', rect: { width: 1, height: 1 }, clipped: false },
+    dir: '/tmp/p2c-x',
+  });
+  await newSession(nsCtx(f), { kind: 'new-session', cwd: dir }, { text });
+  await newSession(nsCtx(f), { kind: 'new-session', cwd: dir }, { text: 'plain -x' });
+  const [dash, plain] = mutating(f).map((c) => c.args.at(-1));
+  assert.ok(dash.startsWith(' --dangerously-skip-permissions do X\n\n<picked-element'), dash.slice(0, 50));
+  assert.equal(plain, 'plain -x');
+});
+
+test('newSession names the folder for a root cwd', async () => {
+  const f = fakeRun();
+  const out = await newSession(nsCtx(f), { kind: 'new-session', cwd: '/' }, { text: 't' });
+  assert.equal(out.detail, 'Started Claude in /');
+  assert.equal(mutating(f)[0].args[mutating(f)[0].args.indexOf('--json') + 1], 'claude-/');
 });
