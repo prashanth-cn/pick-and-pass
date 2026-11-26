@@ -225,6 +225,35 @@ test('d2: a slow cancel from the hover Esc does not orphan the next pick', async
   await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
 });
 
+// The same stale cancel, but its lookup is slow enough to find the next pick's saved record: it must not discard it.
+test('d3: a slow cancel from the hover Esc does not discard the next pick', async () => {
+  await page.reload();
+  await h.sw.evaluate(() => {
+    const store = chrome.storage.session;
+    const orig = store.get.bind(store);
+    store.get = async (...args) => {
+      if (typeof args[0] !== 'string' || !args[0].startsWith('pending:')) return orig(...args);
+      store.get = orig; // slows only the cancel's lookup of the saved pick; it answers after the next pick is saved
+      await new Promise((r) => setTimeout(r, 2500));
+      return orig(...args);
+    };
+  });
+  await startPicker(server.url);
+  await hoverCard(page);
+  await page.keyboard.press('Escape');
+  await waitFor(() => page.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await new Promise((r) => setTimeout(r, 3500)); // the slow cancel has finished by now
+  assert.ok(pickDirs().includes(fresh[0]), 'the stale cancel discarded the new pick');
+  assert.ok(promptFrame(page), 'the stale cancel closed the prompt');
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+  await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
+});
+
 test('e: the prompt iframe loads on a page with CSP frame-src none', async () => {
   const csp = await h.context.newPage();
   await csp.goto(`${cspServer.url}/page.html`);

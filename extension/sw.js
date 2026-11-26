@@ -28,6 +28,7 @@ globalThis.__p2cCaptures = 0;
 
 // tabId -> Promise<{pickId, thumb, size}>; the same record is kept in chrome.storage.session in case this worker restarts.
 const staging = new Map();
+const stagingTokens = new Map(); // tabId -> the picker's token of the pick in staging, so a picker cancel names it
 
 // The staging of a pick waits here for the picker's image message (lib/imagewait.js).
 const imageWaits = createImageWaits(IMAGE_WAIT_MS);
@@ -314,6 +315,7 @@ async function onPicked(msg, sender) {
   const staged = stagePick(tabId, msg, shotUrl, imagePromise, sender.frameId === 0 ? msg.sceneAt : undefined);
   staged.catch(() => {});
   staging.set(tabId, staged);
+  stagingTokens.set(tabId, msg.token);
   return { type: 'captured', tabId };
 }
 
@@ -334,15 +336,22 @@ async function forget(tabId, opts = {}) {
   imageWaits.drop(tabId);
   probes.delete(tabId);
   staging.delete(tabId);
+  stagingTokens.delete(tabId);
   await chrome.storage.session.remove(`pending:${tabId}`);
   if (notify) await chrome.tabs.sendMessage(tabId, { type: 'close' }).catch(() => {});
 }
 
-async function onCancel(tabId, notify) {
+// A cancel names the pick it cancels: the prompt by its pickId (null until it has loaded it), the picker by the token of the pick it sent. One
+// that names none (the hover Esc) discards nothing, and one that names a pick that is no longer the tab's current
+// pick (a slow, stale cancel) leaves the newer pick alone.
+async function onCancel(tabId, notify, { pickId: named, token } = {}) {
   const seen = staging.get(tabId);
+  const tokenMatches = token !== undefined && stagingTokens.get(tabId) === token;
+  if (named === undefined && !tokenMatches) return forget(tabId, { notify, only: seen });
   imageWaits.drop(tabId); // a cancel must not wait for a slow image
   try {
     const { pickId } = await currentPick(tabId);
+    if (named && named !== pickId) return; // null: a prompt that has not loaded its pick yet, so the tab's current one
     try {
       await native({ op: 'discard', pickId });
     } finally {
@@ -443,7 +452,7 @@ const handlers = {
     return { ok: true };
   },
   cancel: async (msg, sender) => {
-    await onCancel(msg.tabId ?? sender.tab?.id, msg.tabId !== undefined);
+    await onCancel(msg.tabId ?? sender.tab?.id, msg.tabId !== undefined, msg);
     return { ok: true };
   },
 };
