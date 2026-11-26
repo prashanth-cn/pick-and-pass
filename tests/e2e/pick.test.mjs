@@ -1172,7 +1172,10 @@ test('smart-a: a click on the blue rect outlines it (±2 css px) with an "object
     await clickAt(p, BLUE_AT, 'object');
     const r = await rectNums(p);
     assert.ok(near(r, [150, 150, 100, 75], 2), r.join());
-    assert.match(await labelOf(p), /^object {2}\d+x\d+ {2}· Enter to pick, Esc to go back$/);
+    assert.match(
+      await labelOf(p),
+      /^object {2}\d+x\d+ {2}· Enter to pick · drag a corner or use the arrow keys · Esc to go back$/,
+    );
     assert.equal(await glowOf(p), 'live');
     assert.equal(promptFrame(p), undefined);
     await p.keyboard.press('Escape');
@@ -1318,6 +1321,114 @@ test('smart-g: a canvas with no content area is picked without a canvas field', 
     assert.equal(ctx.region, true);
     assert.equal(ctx.canvas, undefined);
     await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+async function drag(p, from, to) {
+  await p.mouse.move(from.x, from.y);
+  await p.mouse.down();
+  await p.mouse.move(to.x, to.y, { steps: 5 });
+  await p.mouse.up();
+}
+
+test('adj-a: dragging the bottom-right handle by +30,+20 grows the box by that', async () => {
+  const p = await canvasPage();
+  try {
+    await clickAt(p, BLUE_AT, 'object');
+    const [x, y, w, hh] = await rectNums(p);
+    await drag(p, { x: x + w, y: y + hh }, { x: x + w + 30, y: y + hh + 20 });
+    await waitFor(async () => near(await rectNums(p), [x, y, w + 30, hh + 20], 1), { what: 'grown box' });
+    assert.match(
+      await labelOf(p),
+      /^object {2}\d+x\d+ {2}· Enter to pick · drag a corner or use the arrow keys · Esc to go back$/,
+    );
+    assert.equal(promptFrame(p), undefined);
+    await p.keyboard.press('Escape');
+    await p.keyboard.press('Escape');
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+test('adj-b: dragging inside moves it', async () => {
+  const p = await canvasPage();
+  try {
+    await clickAt(p, BLUE_AT, 'object');
+    const [x, y, w, hh] = await rectNums(p);
+    await drag(p, BLUE_AT, { x: BLUE_AT.x + 25, y: BLUE_AT.y + 15 });
+    await waitFor(async () => near(await rectNums(p), [x + 25, y + 15, w, hh], 1), { what: 'moved box' });
+    assert.equal(promptFrame(p), undefined);
+    await p.keyboard.press('Escape');
+    await p.keyboard.press('Escape');
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+test('adj-c: ArrowRight x3 moves 3 px, Alt+ArrowRight grows 1 px', async () => {
+  const p = await canvasPage();
+  try {
+    await clickAt(p, BLUE_AT, 'object');
+    const [x, y, w, hh] = await rectNums(p);
+    for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowRight');
+    await waitFor(async () => near(await rectNums(p), [x + 3, y, w, hh], 0.6), { what: 'moved 3 px' });
+    await p.keyboard.press('Alt+ArrowRight');
+    await waitFor(async () => near(await rectNums(p), [x + 3, y, w + 1, hh], 0.6), { what: 'grown 1 px' });
+    await p.keyboard.press('ArrowUp'); // does not walk the tree: the box moves and stays a smart box
+    await waitFor(async () => near(await rectNums(p), [x + 3, y - 1, w + 1, hh], 0.6), { what: 'moved up' });
+    assert.ok((await labelOf(p)).startsWith('object'));
+    await p.keyboard.press('Escape');
+    await p.keyboard.press('Escape');
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+test('adj-d: Enter after an adjustment picks the adjusted rect (the shot size matches)', async () => {
+  const p = await canvasPage();
+  try {
+    const known = pickDirs();
+    const count = () => h.sw.evaluate(() => globalThis.__p2cCaptures);
+    const base = await count();
+    await clickAt(p, BLUE_AT, 'object');
+    const [x, y, w, hh] = await rectNums(p);
+    await drag(p, { x: x + w, y: y + hh }, { x: x + w + 30, y: y + hh + 20 });
+    await waitFor(async () => near(await rectNums(p), [x, y, w + 30, hh + 20], 1), { what: 'grown box' });
+    const [, , cw, chh] = await rectNums(p);
+    await p.keyboard.press('Enter');
+    const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+    await frame.waitForFunction(
+      () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
+    );
+    assert.equal((await count()) - base, 1);
+    await frame.locator('#target').selectOption(`rex:${ids().A}`);
+    const before = writeCalls().length;
+    await frame.locator('#prompt').fill('adjusted');
+    await frame.locator('#prompt').press('Enter');
+    await waitFor(() => writeCalls().length > before, { what: 'write call' });
+    const data = JSON.parse(writeCalls().at(-1).stdin).data;
+    const dir = join(picks, pickDirs().find((n) => !known.includes(n)) ?? 'none');
+    const ctx = JSON.parse(readFileSync(join(dir, 'context.json'), 'utf8'));
+    assert.equal(ctx.regionSource, 'smart');
+    assert.ok(near([ctx.rect.width, ctx.rect.height], [cw, chh], 1), JSON.stringify(ctx.rect));
+    const png = readFileSync(/^screenshot: (.+)$/m.exec(data)[1]);
+    assert.ok(Math.abs(png.readUInt32BE(16) - 2 * cw) <= 2 && Math.abs(png.readUInt32BE(20) - 2 * chh) <= 2);
+    await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+test('adj-e: a drag that starts outside the box starts a new region', async () => {
+  const p = await canvasPage();
+  try {
+    await clickAt(p, BLUE_AT, 'object');
+    await drag(p, { x: 300, y: 130 }, { x: 420, y: 200 });
+    await waitFor(async () => (await labelOf(p))?.startsWith('region'), { what: 'region label' });
+    await waitFor(async () => near(await rectNums(p), [300, 130, 120, 70], 1), { what: 'new region' });
+    await p.keyboard.press('Escape');
   } finally {
     await p.close().catch(() => {});
   }
