@@ -154,6 +154,8 @@ const SVG_HTML = `<!doctype html><html><body>
     <rect id="titled"><title>Title text</title><text>inner</text></rect>
     <text id="plain"> Plain text </text>
     <g id="nested"><g><title>Deep title</title></g><text>Direct text</text></g>
+    <rect id="padlabel" aria-label="  March: 42  "></rect>
+    <rect id="padtitle"><title>  Title text  </title></rect>
     <text id="long">${'x'.repeat(3000)}</text>
   </svg>
 </body></html>`;
@@ -184,6 +186,8 @@ test('svg-b: svgText prefers aria-label, then title, then textContent', async ()
       plain: q('#plain'),
       nested: q('#nested'),
       long: q('#long'),
+      padlabel: q('#padlabel'),
+      padtitle: q('#padtitle'),
     };
   });
   assert.equal(r.labelled, 'March: 42');
@@ -191,4 +195,6 @@ test('svg-b: svgText prefers aria-label, then title, then textContent', async ()
   assert.equal(r.plain, 'Plain text');
   assert.equal(r.nested, 'Deep titleDirect text'); // only a direct <title> child counts; this falls to textContent
   assert.equal(r.long.length, 2000);
+  assert.equal(r.padlabel, 'March: 42'); // padding is trimmed on the aria-label and title branches too
+  assert.equal(r.padtitle, 'Title text');
 });

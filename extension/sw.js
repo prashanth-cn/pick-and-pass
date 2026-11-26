@@ -88,6 +88,7 @@ async function stagePick(tabId, info, shotUrl, imagePromise) {
       scale: crop.scale,
       clipped: crop.clipped,
       region: info.region,
+      frame: info.frame,
       shotPng,
       html: info.html,
       styles: info.styles,
