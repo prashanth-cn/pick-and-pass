@@ -209,6 +209,8 @@ done
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 rootp=$(pwd -P)
+plinks=""
+pwarn=""
 if [ -f Cargo.toml ]; then scan_path_deps; fi
 
 branch="feat/$feature"
