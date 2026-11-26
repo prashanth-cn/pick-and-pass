@@ -433,6 +433,76 @@ test('l: Shift+drag 300x150 over a canvas picks the region', async () => {
   await p.close();
 });
 
+test('u: a plain drag 300x150 over a canvas picks the region', async () => {
+  const p = await freshPage();
+  const known = pickDirs();
+  await startPicker(server.url);
+  const box = await p.locator('#chart').boundingBox();
+  await p.mouse.move(box.x, box.y);
+  await p.mouse.down();
+  await p.mouse.move(box.x + 300, box.y + 150, { steps: 5 });
+  await waitRect(p, `${Math.round(box.x)},${Math.round(box.y)},300,150`);
+  await p.mouse.up();
+  const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+  await frame.waitForFunction(
+    () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
+  );
+  const before = writeCalls().length;
+  await frame.locator('#prompt').fill('plain drag');
+  await frame.locator('#prompt').press('Enter');
+  await waitFor(() => writeCalls().length > before, { what: 'write call' });
+  const data = JSON.parse(writeCalls().at(-1).stdin).data;
+  assert.match(data, new RegExp(`^region: 300x150 css px at ${Math.round(box.x)},${Math.round(box.y)}$`, 'm'));
+  const dir = join(picks, pickDirs().find((n) => !known.includes(n)) ?? 'none');
+  const ctx = JSON.parse(readFileSync(join(dir, 'context.json'), 'utf8'));
+  assert.equal(ctx.region, true);
+  assert.equal(ctx.tag, 'canvas');
+  assert.equal(await p.evaluate(() => window.clicked), undefined);
+  await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
+  await p.close();
+});
+
+test('v: hovering a canvas shows the drag hint; a small element does not', async () => {
+  const p = await freshPage();
+  await startPicker(server.url);
+  const label = () => p.evaluate(() => document.querySelector('[data-p2c-rect]')?.dataset.p2cLabel);
+  const chart = await p.locator('#chart').boundingBox();
+  await p.mouse.move(chart.x + 10, chart.y + 10);
+  await waitFor(async () => (await label())?.startsWith('canvas'), { what: 'canvas label' });
+  assert.ok((await label()).endsWith('· drag to pick a region'), await label());
+  const at = await hoverCard(p);
+  await p.mouse.move(at.x + 1, at.y + 1);
+  await waitFor(async () => (await label())?.startsWith('div'), { what: 'card label' });
+  assert.ok(!(await label()).includes('drag to pick'), await label());
+  await p.close();
+});
+
+test('w: a plain drag under 8x8 keeps the hovered element outlined and is a click', async () => {
+  const p = await freshPage();
+  await startPicker(server.url);
+  const at = await hoverCard(p);
+  const rect = await roundedRect(p, '#card');
+  await waitRect(p, rect);
+  await p.mouse.down();
+  await p.mouse.move(at.x + 3, at.y + 3, { steps: 3 });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(await overlayRect(p), rect);
+  await p.mouse.up();
+  const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+  await frame.waitForFunction(
+    () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
+  );
+  const before = writeCalls().length;
+  await frame.locator('#prompt').fill('tiny plain drag');
+  await frame.locator('#prompt').press('Enter');
+  await waitFor(() => writeCalls().length > before, { what: 'write call' });
+  const data = JSON.parse(writeCalls().at(-1).stdin).data;
+  assert.match(data, /^size: 300x150 css px$/m);
+  assert.ok(!data.includes('region:'));
+  await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
+  await p.close();
+});
+
 test('m: a Shift+drag under 8x8 css px is a click on the hovered element', async () => {
   const p = await freshPage();
   await startPicker(server.url);
