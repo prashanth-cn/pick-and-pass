@@ -29,7 +29,11 @@ fi
 
 # A repo with no commits has no history to scan.
 if git rev-parse --verify -q HEAD >/dev/null; then
-  hist=$(git log -p --all 2>&1 | grep -nE "${PATTERNS[@]}"); rc=$?
+  # Through a file, not a pipe: a failing git must exit 2, not read as "no hits".
+  log=$(mktemp) || exit 2
+  trap 'rm -f "$log"' EXIT
+  git log -p --all >"$log" 2>/dev/null || { echo "secrets-scan: git log failed" >&2; exit 2; }
+  hist=$(grep -nE "${PATTERNS[@]}" "$log"); rc=$?
   if [ "$rc" -eq 0 ]; then
     found=1
     echo "secrets-scan: hits in history (git log -p --all, output line: text)"

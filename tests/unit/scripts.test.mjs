@@ -229,6 +229,30 @@ test('sec-a: a temp repo with a planted key exits 1; a clean one exits 0', async
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+  // Not a repo: exit 2. A repo whose history git cannot read (a missing object): exit 2, never "clean".
+  const plain = mkdtempSync(join(tmpdir(), 'secrets-scan-plain-'));
+  const broken = repo('secrets-scan-broken-');
+  try {
+    const none = scan(plain);
+    assert.equal(none.status, 2);
+    assert.ok(!none.stdout.includes('clean'));
+    writeFileSync(join(broken.d, 'a.txt'), `first ${Math.random()}\n`);
+    broken.commit('one');
+    writeFileSync(join(broken.d, 'a.txt'), 'second\n');
+    broken.commit('two');
+    const { readdirSync, unlinkSync } = await import('node:fs');
+    const firstBlob = execFileSync('git', ['-C', broken.d, 'rev-parse', 'HEAD~1:a.txt'], { encoding: 'utf8' }).trim();
+    const objects = join(broken.d, '.git', 'objects');
+    assert.ok(readdirSync(join(objects, firstBlob.slice(0, 2))).includes(firstBlob.slice(2)), 'a loose blob');
+    unlinkSync(join(objects, firstBlob.slice(0, 2), firstBlob.slice(2)));
+    const r = scan(broken.d);
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, /git log failed/);
+    assert.ok(!r.stdout.includes('secrets-scan: clean'));
+  } finally {
+    rmSync(plain, { recursive: true, force: true });
+    rmSync(broken.d, { recursive: true, force: true });
+  }
   // Each other pattern, in the tree of its own repo.
   const others = [
     `-----BEGIN ${'RSA '}PRIVATE KEY-----`,
