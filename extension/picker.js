@@ -24,6 +24,7 @@
     trimHtml,
     pickStyles,
     imageSource,
+    svgText,
     fetchImage,
     toBase64,
     placeNear,
@@ -330,7 +331,7 @@
       html: trimHtml(el),
       styles: pickStyles(el),
       // biome-ignore lint/performance/useDomNodeTextContent: the plan wants the rendered text (innerText)
-      text: el.innerText?.slice(0, 2000) ?? '',
+      text: el.innerText?.slice(0, 2000) ?? svgText(el),
       region: Boolean(dragged),
     };
     if (src) info.imageUrl = imageLabel(src);
@@ -379,8 +380,13 @@
       box.style.top = `${pos.top}px`;
       host.dataset.p2cDialog = [pos.left, pos.top, size.width, size.height].map(Math.round).join(',');
     };
-    const save = () => chrome.storage.local.set({ dialogAnchor: anchorOf(pos, view(), size) }).catch(() => {});
+    let kept = anchor; // the saved anchor, if any: a resize re-places the dialog from it, so a shrink does not stick
+    const save = () => {
+      kept = anchorOf(pos, view(), size);
+      chrome.storage.local.set({ dialogAnchor: kept }).catch(() => {});
+    };
     const reset = () => {
+      kept = undefined;
       chrome.storage.local.remove('dialogAnchor').catch(() => {});
       put(placeNear(r, view(), size, PROMPT.gap));
     };
@@ -389,26 +395,31 @@
       e.preventDefault();
     };
     let from = null; // {x, y, left, top}: where a drag started
+    let moved = false; // the pointer moved during this drag; a plain click stores no anchor
     grip.addEventListener('pointerdown', (e) => {
       stop(e);
       if (e.button !== 0 || !e.isTrusted) return;
       grip.setPointerCapture(e.pointerId);
       from = { x: e.clientX, y: e.clientY, left: pos.left, top: pos.top };
+      moved = false;
       grip.style.cursor = 'grabbing';
     });
     grip.addEventListener('pointermove', (e) => {
       stop(e);
-      if (from) put({ left: from.left + e.clientX - from.x, top: from.top + e.clientY - from.y });
+      if (!from) return;
+      moved = true;
+      put({ left: from.left + e.clientX - from.x, top: from.top + e.clientY - from.y });
     });
     const end = (e) => {
       stop(e);
       if (!from) return;
       from = null;
       grip.style.cursor = 'grab';
-      if (e.type === 'pointerup') save();
+      if (e.type === 'pointerup' && moved) save();
     };
     grip.addEventListener('pointerup', end);
     grip.addEventListener('pointercancel', end);
+    grip.addEventListener('lostpointercapture', end);
     grip.addEventListener('dblclick', (e) => {
       stop(e);
       reset();
@@ -429,7 +440,7 @@
       put({ left: pos.left + dx, top: pos.top + dy });
       save();
     };
-    const onResize = () => put(pos);
+    const onResize = () => put(kept ? fromAnchor(kept, view(), size, PROMPT.gap) : pos);
     window.addEventListener('resize', onResize);
     stopDialog = () => window.removeEventListener('resize', onResize);
     put(pos);
