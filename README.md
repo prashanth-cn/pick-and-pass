@@ -57,7 +57,7 @@ Linux is in beta. The owner has not run it on a real machine. The Claude Code mo
 
 ### Windows
 
-Windows is experimental. The owner has not run it on a real machine. Only the Claude Code mod target works. You need the native `claude.exe`, not a `.cmd` script.
+Windows is experimental. The owner has not run it on a real machine. Only the Claude Code mod target works; Rex and Claude desktop are not available. You need the native `claude.exe`, not a `.cmd` script.
 
 1. In PowerShell, run `node bridge/install.mjs`. It copies the bridge to `%LOCALAPPDATA%\pick-to-claude` and registers the host under `HKCU` for Chrome, Chromium, Edge and Brave.
 2. Open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick the `extension` folder.

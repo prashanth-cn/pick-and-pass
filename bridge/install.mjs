@@ -28,14 +28,16 @@ const sq = (s) => `'${s.replaceAll("'", "'\\''")}'`;
 export const hostScript = (node, bridgeDir) => `#!/bin/sh\nexec ${sq(node)} ${sq(`${bridgeDir}/host.mjs`)} "$@"\n`;
 
 // Characters cmd.exe treats as special even inside quotes ("), or expands (%), or chains and redirects.
-const CMD_META = /["%^&|<>\r\n]/;
+const CMD_META = /["%^&|<>\r\n!]/;
 
 // host.cmd: runs host.mjs with node and passes every argument on. Only the installer's own paths go in, and
 // a path with a cmd metacharacter is refused because quoting cannot make it safe.
 export function hostCmd(node, bridgeDir) {
   for (const p of [node, bridgeDir]) {
     if (CMD_META.test(p)) {
-      throw new Error(`refusing to use ${JSON.stringify(p)}: a path with any of " % ^ & | < > cannot go into host.cmd`);
+      throw new Error(
+        `refusing to use ${JSON.stringify(p)}: a path with any of " % ^ & | < > ! or a line break cannot go into host.cmd`,
+      );
     }
   }
   return `@echo off\r\n"${node}" "${bridgeDir}\\host.mjs" %*\r\n`;
@@ -118,7 +120,9 @@ export function winRegKeys(only) {
   return out;
 }
 
-export const winRegExe = (env = process.env) => `${env.SystemRoot || 'C:\\Windows'}\\System32\\reg.exe`;
+// SystemRoot only when it is a drive path: a relative or UNC value could run a planted reg.exe
+export const winRegExe = (env = process.env) =>
+  `${/^[A-Za-z]:\\/.test(env.SystemRoot || '') ? env.SystemRoot : 'C:\\Windows'}\\System32\\reg.exe`;
 
 export const winRegArgs = (key, manifestFile) => ['add', key, '/ve', '/t', 'REG_SZ', '/d', manifestFile, '/f'];
 

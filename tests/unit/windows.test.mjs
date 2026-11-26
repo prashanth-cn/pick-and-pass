@@ -32,9 +32,19 @@ test('win-a: hostCmd text, and a path with a cmd metacharacter is refused', () =
     hostCmd('C:\\Program Files\\nodejs\\node.exe', 'C:\\Users\\me\\AppData\\Local\\pick-to-claude\\bridge'),
     '@echo off\r\n"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\me\\AppData\\Local\\pick-to-claude\\bridge\\host.mjs" %*\r\n',
   );
-  for (const c of ['"', '%', '^', '&', '|', '<', '>']) {
+  for (const c of ['"', '%', '^', '&', '|', '<', '>', '\r', '\n', '!']) {
     assert.throws(() => hostCmd(`C:\\a${c}b\\node.exe`, 'C:\\b'), /cannot go into host\.cmd/, c);
     assert.throws(() => hostCmd('C:\\node.exe', `C:\\a${c}b`), /cannot go into host\.cmd/, c);
+  }
+  {
+    const msg = (() => {
+      try {
+        hostCmd('C:\\a!b\\node.exe', 'C:\\b');
+      } catch (e) {
+        return e.message;
+      }
+    })();
+    assert.match(msg, /any of " % \^ & \| < > ! or a line break cannot go into host\.cmd$/);
   }
 });
 
@@ -50,6 +60,10 @@ test('win-b: reg add argv per browser, exactly, through an injected run', async 
     WIN.map(([, key]) => ['D:\\Win\\System32\\reg.exe', ['add', key, '/ve', '/t', 'REG_SZ', '/d', MANIFEST, '/f']]),
   );
   assert.equal(winRegExe({}), 'C:\\Windows\\System32\\reg.exe');
+  for (const SystemRoot of ['rel', '\\\\evil\\share']) {
+    assert.equal(winRegExe({ SystemRoot }), 'C:\\Windows\\System32\\reg.exe', SystemRoot);
+  }
+  assert.equal(winRegExe({ SystemRoot: 'D:\\Win' }), 'D:\\Win\\System32\\reg.exe');
   assert.deepEqual(winRegArgs('K', 'M'), ['add', 'K', '/ve', '/t', 'REG_SZ', '/d', 'M', '/f']);
   // only the browsers with a win key; --browser narrows; one without a key is an error
   assert.deepEqual(

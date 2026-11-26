@@ -282,3 +282,17 @@ test('context.json keeps regionSource and canvas when the pick has them', () => 
   const plain = loadPick(h, stage(h, pick(), NOW).pickId);
   assert.ok(!('regionSource' in plain) && !('canvas' in plain));
 });
+
+test('resend-s1: a re-staged pick from an older version keeps only the known fields (no files, attachments or thumb)', () => {
+  const h = home();
+  const old = pick({
+    files: { shot: '../../x' },
+    attachments: [{ file: '1-a.png', name: '\x1b[201~' }],
+    thumb: 'data:image/jpeg;base64,AAAA',
+    pickId: 'old',
+  });
+  const { pickId } = stage(h, old, NOW);
+  const ctx = loadPick(h, pickId);
+  assert.deepEqual(ctx.files, { shot: 'shot.png', html: 'element.html' });
+  for (const k of ['attachments', 'thumb', 'pickId']) assert.equal(k in ctx, false, k);
+});

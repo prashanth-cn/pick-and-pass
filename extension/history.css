@@ -352,3 +352,17 @@ dialog::backdrop {
     grid-template-columns: 1fr;
   }
 }
+.resend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.resend > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.resend[hidden] {
+  display: none;
+}
