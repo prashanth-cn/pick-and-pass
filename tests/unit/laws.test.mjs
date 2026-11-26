@@ -23,3 +23,31 @@ test('L2: no shell option and no exec( anywhere in bridge/', () => {
     assert.ok(!/\bexec\s*\(/.test(src), `${f} has exec(`);
   }
 });
+
+const MOD = new URL('../../mod/', import.meta.url).pathname;
+
+test('L1: the mod reaches only $.fs, $.clock, $.env, $.session, $.prompt', () => {
+  for (const f of files(MOD)) {
+    const src = readFileSync(f, 'utf8');
+    for (const bad of [
+      /\$\.http/,
+      /\$\.process/,
+      /\$\.mcp/,
+      /\$\.session\.send/,
+      /\bimport\s*\(/,
+      /\brequire\s*\(/,
+      /node:/,
+    ]) {
+      assert.ok(!bad.test(src), `${f} matches ${bad}`);
+    }
+  }
+});
+
+test('L1: nothing in bridge/ or mod/ opens a socket', () => {
+  for (const f of [...files(BRIDGE), ...files(MOD)]) {
+    const src = readFileSync(f, 'utf8');
+    for (const bad of [/node:net/, /node:http/, /node:https/, /node:dgram/, /createServer/]) {
+      assert.ok(!bad.test(src), `${f} matches ${bad}`);
+    }
+  }
+});

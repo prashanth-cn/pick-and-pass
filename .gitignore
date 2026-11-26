@@ -3,3 +3,4 @@ bridge/config.json
 bridge/host.sh
 .worktrees/
 test-results/
+mod/.claude-plugin/types/
