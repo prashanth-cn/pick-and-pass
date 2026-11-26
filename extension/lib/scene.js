@@ -13,6 +13,8 @@
   };
   // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point
   const CONTROL = /[\x00-\x1F\x7F-\x9F]/;
+  // Bidi controls, zero-width characters and the BOM are removed; U+2028/2029 are line breaks (the bridge refuses them).
+  const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
 
   // The value of an own data property (never a getter), or undefined.
   function own(obj, key) {
@@ -36,7 +38,8 @@
         // A line break or tab in a name is layout, not text; any other control character drops the scene.
         const s = v
           .slice(0, MAX)
-          .replace(/[\t\n\r]+/g, ' ')
+          .replace(INVISIBLE, '')
+          .replace(/[\t\n\r\u2028\u2029]+/g, ' ')
           .trim();
         if (CONTROL.test(s)) return undefined;
         if (s) out[key] = s;

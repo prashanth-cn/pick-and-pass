@@ -88,7 +88,7 @@ const SCENE = {
   d3: { str: ['datum'], num: [], need: ['datum'] },
 };
 // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point
-const CONTROL = /[\x00-\x1F\x7F-\x9F]/;
+const CONTROL = /[\x00-\x1F\x7F-\x9F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
 
 // The rules of extension/lib/scene.js cleanScene, applied strictly: its output passes, anything else is refused.
 function validateScene(s) {

@@ -1,8 +1,8 @@
 // Runs in the page's MAIN world (chrome.scripting.executeScript with func: p2cScene). It has no closure, receives only
-// two coordinates, and returns plain data or null. Everything it reads belongs to the page and is hostile: the service
+// a point and the picked element's rect, and returns plain data or null. Everything it reads belongs to the page and is hostile: the service
 // worker cuts and checks the result (lib/scene.js) and the bridge checks it again. It never sees the prompt, and it
 // holds no extension API or message channel. Names are cut to 200 characters here; the limits that count are outside.
-function p2cScene(x, y) {
+function p2cScene(x, y, rect) {
   try {
     const clip = (v) => {
       const s = typeof v === 'number' ? (Number.isFinite(v) ? String(v) : undefined) : v;
@@ -21,8 +21,11 @@ function p2cScene(x, y) {
         return null;
       }
     };
+    // The point must lie on the picked element (when the caller names its rect), and the element there must be a canvas
+    // or an svg (or inside one): a page overlay at the point is not the chart, so no library is asked.
+    if (rect && !(x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height)) return null;
     const el = document.elementFromPoint(x, y);
-    if (!el) return null;
+    if (!el || !(el.localName === 'canvas' || el.closest('svg'))) return null;
     const canvas = el.localName === 'canvas' ? el : null;
 
     const chartjs = () => {

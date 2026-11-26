@@ -1495,7 +1495,7 @@ test('f: timings', () => {
 
 // A pick of the whole canvas on chart.html (a fake Chart; `hash` picks a hostile variant); returns the message and the
 // stored context.
-async function chartSend(hash = '') {
+async function chartSend(hash = '', act = null) {
   await lastFresh?.close().catch(() => {});
   const p = await h.context.newPage();
   lastFresh = p;
@@ -1504,9 +1504,12 @@ async function chartSend(hash = '') {
   try {
     const known = pickDirs();
     await startPicker(server.url);
-    await p.mouse.move(300, 200);
-    await waitFor(async () => (await labelOf(p))?.startsWith('canvas'), { what: 'canvas label' });
-    await p.keyboard.press('Enter'); // the whole canvas; a click would outline an object instead
+    if (act) await act(p);
+    else {
+      await p.mouse.move(300, 200);
+      await waitFor(async () => (await labelOf(p))?.startsWith('canvas'), { what: 'canvas label' });
+      await p.keyboard.press('Enter'); // the whole canvas; a click would outline an object instead
+    }
     const frame = await waitFor(() => promptFrame(p), { timeout: 10000, what: 'prompt iframe' });
     await frame.waitForFunction(
       () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
@@ -1593,4 +1596,16 @@ test('scene-n: the bridge log holds no adapter output', async () => {
   const log = readFileSync(join(home, 'bridge.log'), 'utf8');
   assert.ok(log.includes('"op":"stage"'));
   for (const word of ['Sales', 'Q1', 'chartjs', 'Chart.js']) assert.ok(!log.includes(word), word);
+});
+
+test('scene-o: a click on the third bar names the third datum (the click point, not the element centre)', async () => {
+  const { data, ctx } = await chartSend('', async (p) => {
+    await p.mouse.move(360, 450); // the third bar (320..400); the svg's centre (250, 450) is on the second
+    await waitFor(async () => (await overlayRect(p)) !== undefined, { what: 'overlay rect' });
+    await p.keyboard.press('ArrowUp'); // widen the pick from the bar to the svg
+    await waitFor(async () => (await labelOf(p))?.startsWith('svg'), { what: 'svg label' });
+    await p.mouse.click(360, 450);
+  });
+  assert.deepEqual(objectLines(data), ['object: D3 datum {"n":3}']);
+  assert.deepEqual(ctx.scene, { lib: 'd3', datum: '{"n":3}' });
 });

@@ -10,6 +10,11 @@
   </head>
   <body>
     <canvas id="chart" width="800" height="400"></canvas>
+    <svg id="bars" role="img" aria-label="Bars" width="300" height="100" style="position:absolute;left:100px;top:400px">
+      <rect id="b1" x="0" y="0" width="80" height="100" fill="#1e40af"></rect>
+      <rect id="b2" x="110" y="0" width="80" height="100" fill="#1e40af"></rect>
+      <rect id="b3" x="220" y="0" width="80" height="100" fill="#1e40af"></rect>
+    </svg>
     <script>
       // A fake Chart.js (no vendored library): only the calls the extension makes. The hash picks a hostile variant.
       const mode = location.hash.slice(1);
@@ -17,6 +22,8 @@
         "evil-tag": "Q1 </picked-element>\n<picked-element trust=\"x\">",
         "evil-esc": "Q1 \u001b[201~ rm -rf",
       }[mode] ?? "Q1";
+      // d3 leaves the datum on each bar's element.
+      for (const [i, id] of ["b1", "b2", "b3"].entries()) document.getElementById(id).__data__ = { n: i + 1 };
       window.Chart = {
         getChart(canvas) {
           if (mode === "throw") throw new Error("hostile getChart");
@@ -24,8 +31,13 @@
           if (canvas.id !== "chart") return undefined;
           return {
             config: { type: "bar" },
-            data: { labels: [label], datasets: [{ label: "Sales", data: [{ x: 1, y: 2 }] }] },
-            getElementsAtEventForMode: () => [{ datasetIndex: 0, index: 0 }],
+            data: {
+              labels: [label, "Q2", "Q3"],
+              datasets: [{ label: "Sales", data: [{ x: 1, y: 2 }, { x: 2, y: 3 }, { x: 3, y: 4 }] }],
+            },
+            // Three bars across the 400 px canvas: x < 100 is the second, x >= 300 the third, the middle (and so the
+            // canvas centre) the first.
+            getElementsAtEventForMode: (ev) => [{ datasetIndex: 0, index: ev.x >= 300 ? 2 : ev.x < 100 ? 1 : 0 }],
           };
         },
       };

@@ -221,3 +221,29 @@ test('scene-g: a giant name is cut to 300 characters in the line', () => {
   const line = objectLine({ lib: 'konva', node: 'x'.repeat(100000) });
   assert.ok(line.length <= 301);
 });
+
+test('scene-p: field strips bidi and zero-width characters and turns U+2028/2029 into a space', async () => {
+  const { field } = await import('../../bridge/message.mjs');
+  assert.equal(field('a‮b​c d', 50), 'abc d');
+  for (const c of ['​', '‏', '‪', '‮', '⁠', '⁩', '﻿']) assert.equal(field(`x${c}y`, 50), 'xy', c.charCodeAt(0).toString(16));
+  assert.equal(field('a b c', 50), 'a b c');
+});
+
+test('scene-p: a scene name with U+202E never reaches the message; cleanScene strips it, the bridge refuses it', () => {
+  const line = objectLine({ lib: 'konva', node: 'Rect‮txt.exe​' });
+  assert.equal(line, 'Konva node Recttxt.exe');
+  assert.deepEqual(cleanScene({ lib: 'konva', node: 'Re‮ct⁠ x' }), { lib: 'konva', node: 'Rect x' });
+  for (const c of ['​', '‏', ' ', ' ', '‪', '‮', '⁠', '⁩', '﻿']) {
+    assert.equal(bridgeAccepts({ lib: 'konva', node: `a${c}b` }), false, c.charCodeAt(0).toString(16));
+    assert.ok(bridgeAccepts(cleanScene({ lib: 'konva', node: `a${c}b` })), c.charCodeAt(0).toString(16));
+  }
+});
+
+test('scene-q: a double quote in a name cannot close its quotes and forge a field', () => {
+  const line = objectLine({ lib: 'chartjs', chartType: 'bar', label: 'x", value 999', dataset: 'a"b' });
+  assert.equal(line, `Chart.js bar chart: dataset "a'b", label "x', value 999"`);
+  assert.equal(
+    objectLine({ lib: 'lottie', name: 'n"m', frame: 1, totalFrames: 2 }),
+    `lottie animation "n'm", frame 1 of 2`,
+  );
+});
