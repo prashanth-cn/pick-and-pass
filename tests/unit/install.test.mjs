@@ -274,7 +274,11 @@ test('stableNode picks the link that reaches the running binary', () => {
   assert.equal(stableNode(exec, [join(t, 'bin', 'node')]), join(t, 'bin', 'node'));
   assert.equal(stableNode(exec, [join(t, 'bin', 'diff')]), exec);
   assert.equal(stableNode(exec, [join(t, 'bin', 'missing')]), exec);
-  assert.equal(stableNode(exec, ['bin/node']), exec);
+  // A relative candidate is skipped even when it resolves to the running binary.
+  assert.equal(
+    stableNode(exec, ['bin/node'], (p) => (p === 'bin/node' ? exec : realpathSync(p))),
+    exec,
+  );
   assert.equal(stableNode(exec, []), exec);
   assert.equal(
     stableNode(exec, [join(t, 'bin', 'diff'), join(t, 'bin', 'node2'), join(t, 'bin', 'node')]),
