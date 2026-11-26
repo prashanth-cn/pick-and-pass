@@ -21,6 +21,10 @@ fmt:
 lint:
     npx biome ci .
 
+# Render extension/icons/*.png from the SVG sources
+icons:
+    node scripts/icons.mjs
+
 # Unit tests (logic)
 test:
     node --test 'tests/unit/**/*.test.mjs'
