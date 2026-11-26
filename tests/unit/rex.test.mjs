@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildMessage } from '../../bridge/message.mjs';
-import { list, newSession, send } from '../../bridge/targets/rex.mjs';
+import { list, newSession, send, sessionFlags } from '../../bridge/targets/rex.mjs';
 import { scenarioState } from '../fixtures/fake-rex-setup.mjs';
 
 // A fake run() that answers like rex, from the scenario state, and records every call.
@@ -220,6 +220,47 @@ test('newSession with no Rex session starts a new session', async () => {
     mutating(f).map((c) => c.args),
     [['new', 'claude', '-c', dir, '--json', '--', CLAUDE, 'go']],
   );
+});
+
+test('opt-a: argv with model opus and effort high is exactly [...,--,claudeBin,--model,opus,--effort,high,text]', async () => {
+  const f = fakeRun();
+  const { dir } = folder();
+  await newSession(
+    nsCtx(f),
+    { kind: 'new-session', cwd: dir, sessionId: f.state.ids.S2, model: 'opus', effort: 'high' },
+    { text: 'hi' },
+  );
+  await newSession(
+    nsCtx(f),
+    { kind: 'new-session', cwd: dir, sessionId: f.state.ids.S2, model: 'opusplan' },
+    { text: '-x' },
+  );
+  assert.deepEqual(
+    mutating(f).map((c) => c.args.slice(8)),
+    [
+      ['--', CLAUDE, '--model', 'opus', '--effort', 'high', 'hi'],
+      ['--', CLAUDE, '--model', 'opusplan', ' -x'],
+    ],
+  );
+  assert.deepEqual(sessionFlags({ model: '', effort: '' }), []);
+  assert.deepEqual(sessionFlags({ effort: 'max' }), ['--effort', 'max']);
+});
+
+test('opt-a: a model or effort outside the lists never reaches argv', async () => {
+  const hostile = ['opus; rm -rf ~', '--dangerously-skip-permissions', '\x1b[201~', 'OPUS', ' opus'];
+  for (const bad of hostile) {
+    const f = fakeRun();
+    const { dir } = folder();
+    await assert.rejects(
+      newSession(nsCtx(f), { kind: 'new-session', cwd: dir, model: bad }, { text: 't' }),
+      /target.model is not supported/,
+    );
+    await assert.rejects(
+      newSession(nsCtx(f), { kind: 'new-session', cwd: dir, effort: bad }, { text: 't' }),
+      /target.effort is not supported/,
+    );
+    assert.deepEqual(mutating(f), []);
+  }
 });
 
 test('newSession expands ~ and reports the folder name', async () => {
