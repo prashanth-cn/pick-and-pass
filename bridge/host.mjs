@@ -89,7 +89,7 @@ export async function handle(req, ctx) {
 export async function main() {
   const config = loadConfig();
   const ctx = { config, run, log, now: () => new Date() };
-  if (process.argv[2] !== `chrome-extension://${config.extensionId}/`) {
+  if (!config.extensionIds.some((id) => process.argv[2] === `chrome-extension://${id}/`)) {
     await writeOne(process.stdout, { ok: false, error: 'unknown caller' });
     return;
   }

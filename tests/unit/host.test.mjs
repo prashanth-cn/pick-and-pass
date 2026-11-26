@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../../bridge/config.mjs';
 import { handle } from '../../bridge/host.mjs';
+import { installHost } from '../../bridge/install.mjs';
 import { log } from '../../bridge/log.mjs';
 import { encode, readOne } from '../../bridge/protocol.mjs';
 import { scenarioState } from '../fixtures/fake-rex-setup.mjs';
@@ -285,4 +287,57 @@ test('att-log: a refused attach logs a fixed error, never the file name (L6)', a
   assert.equal(lines.at(-1).error, 'attach refused');
   const text = readFileSync(join(home, 'bridge.log'), 'utf8');
   assert.ok(!text.includes('evil') && !text.includes('exe'));
+});
+
+// An installed copy of the bridge (so config.json is read) with the given config; returns its host.mjs path.
+function installedHost(config) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'p2c ids-')));
+  const base = join(root, 'pick-to-claude');
+  const { dest } = installHost({
+    src: fileURLToPath(new URL('../../bridge/', import.meta.url)),
+    base,
+    nmh: join(root, 'nmh'),
+    node: process.execPath,
+    config: { version: '1.0.0', home: join(root, 'home'), retentionDays: 7, bins: {}, ...config },
+  });
+  return join(dest, 'host.mjs');
+}
+
+function callInstalled(hostMjs, origin, home) {
+  const child = spawn(process.execPath, [hostMjs, origin], {
+    env: { ...process.env, P2C_HOME: home },
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  child.stdin.end(encode({ op: 'ping' }));
+  return readOne(child.stdout);
+}
+
+const PINNED = 'abcdefghijklmnopabcdefghijklmnop';
+const STORE = 'ponmlkjihgfedcbaponmlkjihgfedcba';
+
+test('ids-a: a configured store ID is accepted, an unknown one gets "unknown caller"', async () => {
+  const host = installedHost({ extensionId: PINNED, storeIds: [STORE] });
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  assert.equal((await callInstalled(host, `chrome-extension://${STORE}/`, home)).ok, true);
+  assert.equal((await callInstalled(host, `chrome-extension://${PINNED}/`, home)).ok, true);
+  const unknown = await callInstalled(host, `chrome-extension://${'a'.repeat(32)}/`, home);
+  assert.deepEqual(unknown, { ok: false, error: 'unknown caller' });
+});
+
+test('ids-d: a path after the ID, a near-miss ID and a missing argument are refused', async () => {
+  const host = installedHost({ extensionId: PINNED, storeIds: [STORE] });
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const bad = [
+    `chrome-extension://${STORE}/x`,
+    `chrome-extension://${STORE}`,
+    ` chrome-extension://${STORE}/`,
+    `chrome-extension://${STORE.slice(1)}/`,
+    `chrome-extension://${STORE.slice(0, 31)}q/`,
+    `chrome-extension://${STORE}a/`,
+    `chrome-extension://${PINNED}/x`,
+    '',
+  ];
+  for (const origin of bad) {
+    assert.deepEqual(await callInstalled(host, origin, home), { ok: false, error: 'unknown caller' }, origin);
+  }
 });

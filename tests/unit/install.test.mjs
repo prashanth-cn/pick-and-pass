@@ -430,3 +430,37 @@ test('v21-b: install with an unknown --browser prints the message, no stack trac
   assert.doesNotMatch(r.stderr, /\n\s+at /);
   assert.equal(r.stdout, '');
 });
+
+const STORE_ID = 'ponmlkjihgfedcbaponmlkjihgfedcba';
+
+test('ids-b: allowed_origins lists both IDs', () => {
+  const f = fixture();
+  const { manifestFile } = installHost({ ...f.args, config: { ...f.config, storeIds: [STORE_ID] } });
+  assert.deepEqual(JSON.parse(readFileSync(manifestFile, 'utf8')).allowed_origins, [
+    `chrome-extension://${ID}/`,
+    `chrome-extension://${STORE_ID}/`,
+  ]);
+});
+
+test('ids-c: an ID not matching [a-p]{32} is dropped, duplicates and the pinned ID again are removed', () => {
+  const storeIds = [
+    '',
+    'abc',
+    `${STORE_ID}\n`,
+    ` ${STORE_ID}`,
+    `${STORE_ID}a`,
+    'Q'.repeat(32),
+    'q'.repeat(32),
+    5,
+    STORE_ID,
+    STORE_ID,
+    ID,
+  ];
+  assert.deepEqual(hostManifest({ hostSh: '/h/host.sh', id: ID, storeIds }).allowed_origins, [
+    `chrome-extension://${ID}/`,
+    `chrome-extension://${STORE_ID}/`,
+  ]);
+  assert.deepEqual(hostManifest({ hostSh: '/h/host.sh', id: ID, storeIds: 'nope' }).allowed_origins, [
+    `chrome-extension://${ID}/`,
+  ]);
+});
