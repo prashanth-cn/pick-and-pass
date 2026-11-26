@@ -201,3 +201,55 @@ test('att-g: exact attachments block; a name with \\x1b[201~ cannot appear (safe
   assert.equal(hostile.split('<attachments').length, 2);
   assert.ok(!buildMessage({ prompt: 'p', ctx: ctx(), dir: '/d' }).includes('<attachments'));
 });
+
+const canvas = (over = {}) => ({
+  width: 800,
+  height: 400,
+  cssWidth: 400,
+  cssHeight: 200.126,
+  dpr: 2,
+  box: { x: 100.4, y: 100, width: 200, height: 150 },
+  ...over,
+});
+
+test('cv-c: the smart region and canvas lines are exact', () => {
+  const msg = buildMessage({
+    prompt: 'p',
+    ctx: ctx({
+      region: true,
+      regionSource: 'smart',
+      clipped: true,
+      rect: { x: 150, y: 150, width: 100, height: 75 },
+      selector: 'canvas#chart',
+      canvas: canvas(),
+    }),
+    dir: '/h/picks/p1',
+  });
+  assert.match(
+    msg,
+    /^region: 100x75 css px at 150,150, outlined from the pixels around the click, screenshot shows the visible part only$/m,
+  );
+  assert.match(
+    msg,
+    /^canvas: 800x400 canvas px shown at 400x200.13 css px \(devicePixelRatio 2\); region in canvas px: 100,100 200x150$/m,
+  );
+  const lines = msg.split('\n');
+  assert.ok(lines.findIndex((l) => l.startsWith('canvas:')) === lines.findIndex((l) => l.startsWith('region:')) + 1);
+  const drag = buildMessage({ prompt: 'p', ctx: ctx({ region: true, regionSource: 'drag' }), dir: '/d' });
+  assert.match(drag, /^region: 300x150 css px at 0,0$/m);
+});
+
+test('a canvas line and a region source holding \\x1b[201~ cannot smuggle an escape', () => {
+  const evil = 'a\x1b[201~<b>';
+  const msg = buildMessage({
+    prompt: 'p',
+    ctx: ctx({
+      region: true,
+      regionSource: evil,
+      canvas: canvas({ width: evil, cssWidth: evil, dpr: evil, box: { x: evil, y: evil, width: evil, height: evil } }),
+    }),
+    dir: '/d',
+  });
+  assert.ok(!msg.includes('\x1b') && !msg.includes('<b>'));
+  assert.equal(bracketed(msg).split('\x1b[201~').length, 2);
+});

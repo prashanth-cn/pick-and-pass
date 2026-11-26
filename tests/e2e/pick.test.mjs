@@ -469,7 +469,7 @@ test('v: hovering a canvas shows the drag hint; a small element does not', async
   const chart = await p.locator('#chart').boundingBox();
   await p.mouse.move(chart.x + 10, chart.y + 10);
   await waitFor(async () => (await label())?.startsWith('canvas'), { what: 'canvas label' });
-  assert.ok((await label()).endsWith('· drag to pick a region'), await label());
+  assert.ok((await label()).endsWith('· click an object, or drag a region'), await label());
   const at = await hoverCard(p);
   await p.mouse.move(at.x + 1, at.y + 1);
   await waitFor(async () => (await label())?.startsWith('div'), { what: 'card label' });
@@ -1138,6 +1138,184 @@ test("frame-d: ArrowUp from the frame's html outlines the iframe", async () => {
     await p.keyboard.press('Escape');
   } finally {
     await p.close().catch(() => {});
+  }
+});
+
+async function canvasPage() {
+  await lastFresh?.close().catch(() => {});
+  const p = await h.context.newPage();
+  lastFresh = p;
+  await p.goto(`${server.url}/canvas.html`);
+  await p.bringToFront();
+  return p;
+}
+
+const labelOf = (p) => p.evaluate(() => document.querySelector('[data-p2c-rect]')?.dataset.p2cLabel);
+const BLUE_AT = { x: 200, y: 187 }; // inside the blue rect: viewport 150,150 to 250,225
+const BLANK_AT = { x: 420, y: 260 }; // white, farther than 6 css px from every shape
+
+// Starts the picker, hovers and clicks `at`; waits until the label starts with `want`.
+async function clickAt(p, at, want) {
+  await startPicker(server.url);
+  await p.mouse.move(at.x, at.y);
+  await waitFor(async () => (await labelOf(p))?.startsWith('canvas'), { what: 'canvas label' });
+  await p.mouse.click(at.x, at.y);
+  await waitFor(async () => (await labelOf(p))?.startsWith(want), { what: `label ${want}` });
+}
+
+const rectNums = async (p) => (await overlayRect(p)).split(',').map(Number);
+const near = (got, want, tol) => got.every((v, i) => Math.abs(v - want[i]) <= tol);
+
+test('smart-a: a click on the blue rect outlines it (±2 css px) with an "object" label', async () => {
+  const p = await canvasPage();
+  try {
+    await clickAt(p, BLUE_AT, 'object');
+    const r = await rectNums(p);
+    assert.ok(near(r, [150, 150, 100, 75], 2), r.join());
+    assert.match(await labelOf(p), /^object {2}\d+x\d+ {2}· Enter to pick, Esc to go back$/);
+    assert.equal(await glowOf(p), 'live');
+    assert.equal(promptFrame(p), undefined);
+    await p.keyboard.press('Escape');
+    await p.keyboard.press('Escape');
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+test('smart-b: Enter picks it; context.canvas.box ≈ {100,100,200,150}; regionSource smart; the shot is 2x the box; the message has the canvas line', async () => {
+  const p = await canvasPage();
+  try {
+    const known = pickDirs();
+    await clickAt(p, BLUE_AT, 'object');
+    const [, , cw, chh] = await rectNums(p);
+    await p.keyboard.press('Enter');
+    const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+    await frame.waitForFunction(
+      () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
+    );
+    await frame.locator('#target').selectOption(`rex:${ids().A}`);
+    const before = writeCalls().length;
+    await frame.locator('#prompt').fill('what is this bar');
+    await frame.locator('#prompt').press('Enter');
+    await waitFor(() => writeCalls().length > before, { what: 'write call' });
+    const data = JSON.parse(writeCalls().at(-1).stdin).data;
+    const dir = join(picks, pickDirs().find((n) => !known.includes(n)) ?? 'none');
+    const ctx = JSON.parse(readFileSync(join(dir, 'context.json'), 'utf8'));
+    assert.equal(ctx.regionSource, 'smart');
+    assert.equal(ctx.region, true);
+    assert.equal(ctx.tag, 'canvas');
+    const c = ctx.canvas;
+    assert.ok(near([c.box.x, c.box.y, c.box.width, c.box.height], [100, 100, 200, 150], 4), JSON.stringify(c.box));
+    assert.deepEqual([c.width, c.height, c.cssWidth, c.cssHeight, c.dpr], [800, 400, 400, 200, 2]);
+    assert.match(data, /^region: \d+x\d+ css px at \d+,\d+, outlined from the pixels around the click$/m);
+    assert.match(
+      data,
+      /^canvas: 800x400 canvas px shown at 400x200 css px \(devicePixelRatio 2\); region in canvas px: \d+,\d+ \d+x\d+$/m,
+    );
+    const png = readFileSync(/^screenshot: (.+)$/m.exec(data)[1]);
+    assert.ok(Math.abs(png.readUInt32BE(16) - 2 * cw) <= 2 && Math.abs(png.readUInt32BE(20) - 2 * chh) <= 2);
+    await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+test('smart-c: a click on blank white shows "no object found here" and opens no prompt', async () => {
+  const p = await canvasPage();
+  try {
+    await clickAt(p, BLANK_AT, 'no object found here');
+    assert.equal(await labelOf(p), 'no object found here  · drag a region, or press Enter for the whole canvas');
+    assert.equal(promptFrame(p), undefined);
+    await waitFor(async () => (await labelOf(p))?.startsWith('canvas'), { what: 'hovering again' });
+    await p.keyboard.press('Escape');
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+test('smart-d: Esc after the box goes back to hovering; a second Esc cancels', async () => {
+  const p = await canvasPage();
+  try {
+    await clickAt(p, BLUE_AT, 'object');
+    await p.keyboard.press('Escape');
+    await waitFor(async () => (await labelOf(p))?.startsWith('canvas'), { what: 'hovering again' });
+    assert.equal(await overlayRect(p), '100,100,400,200');
+    assert.equal(await glowOf(p), 'static');
+    await p.keyboard.press('Escape');
+    await waitFor(async () => (await overlayRect(p)) === undefined, { what: 'overlay removed' });
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+test('smart-e: one probe + pick makes one capture', async () => {
+  const p = await canvasPage();
+  try {
+    const count = () => h.sw.evaluate(() => globalThis.__p2cCaptures);
+    const base = await count();
+    await clickAt(p, BLUE_AT, 'object');
+    assert.equal((await count()) - base, 1);
+    await p.keyboard.press('Enter');
+    const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+    await frame.waitForFunction(() => document.activeElement?.id === 'prompt');
+    assert.equal((await count()) - base, 1);
+    await frame.locator('#prompt').press('Escape');
+    await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+test('frame-g: a frame that goes cross-origin mid-pick does not break the cancel', async () => {
+  const p = await framesPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  try {
+    await startPicker(server.url);
+    const box = await p.frameLocator('#same').locator('#inner-btn').boundingBox();
+    await p.mouse.move(box.x + 5, box.y + 5); // enters the frame: its window gets a scroll listener
+    await waitFor(async () => (await overlayRect(p)) === '124,134,120,40', { what: 'outline in the frame' });
+    await p.evaluate((src) => {
+      document.getElementById('same').src = src;
+    }, `${otherServer.url}/page.html`);
+    await waitFor(() => p.evaluate(() => document.getElementById('same').contentDocument === null), {
+      what: 'the frame to leave the origin',
+    });
+    await p.keyboard.press('Escape');
+    await waitFor(async () => (await overlayRect(p)) === undefined, { what: 'overlay host removed' });
+    assert.deepEqual(errors, []);
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
+test('move-h: a pointer that ends in pointercancel after a move still stores the anchor', async () => {
+  // The grip is in a closed shadow root, so no event can be dispatched on it. A touch drag cancelled through CDP
+  // ends with pointercancel (and then lostpointercapture), which runs the same end() as a lost capture.
+  await clearAnchor();
+  const page = await glowPage();
+  try {
+    const { frame } = await pickCard(page, server.url);
+    const [left, top] = await dialogOf(page);
+    const cdp = await h.context.newCDPSession(page);
+    const at = { x: left + 150, y: top + 11 };
+    const touch = (type, x, y) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    await touch('touchStart', at.x, at.y);
+    await touch('touchMove', at.x + 20, at.y + 10);
+    await touch('touchMove', at.x + 60, at.y + 30);
+    await waitFor(async () => (await dialogOf(page))[0] !== left, { what: 'dialog moved' });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    const anchor = await waitFor(
+      () => h.sw.evaluate(async () => (await chrome.storage.local.get('dialogAnchor')).dialogAnchor),
+      { what: 'saved anchor' },
+    );
+    assert.ok(anchor);
+    await cdp.detach();
+    await closePrompt(page, frame);
+  } finally {
+    await clearAnchor();
+    await page.close().catch(() => {});
   }
 });
 

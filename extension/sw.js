@@ -1,11 +1,16 @@
 // Service worker: starts the picker, captures and crops the screenshot, talks to the native bridge.
-importScripts('lib/crop.js', 'lib/bytes.js', 'lib/capture.js', 'lib/targets.js', 'lib/imagewait.js');
+importScripts('lib/crop.js', 'lib/bytes.js', 'lib/capture.js', 'lib/targets.js', 'lib/imagewait.js', 'lib/segment.js');
 
 const HOST = 'com.pick_to_claude.bridge';
 const NATIVE_TIMEOUT_MS = 15000;
 // The picker's fetch gives up after 3 s; this leaves room for encoding and the message hop.
 const IMAGE_WAIT_MS = 4500;
-const { cropRect, fitWithin, toBase64, guardImage, nativeError, createImageWaits } = globalThis.P2C;
+const { cropRect, fitWithin, toBase64, guardImage, nativeError, createImageWaits, smartBox } = globalThis.P2C;
+
+// tabId -> {token, shotUrl}: the screenshot a probe took, which the pick of that smart box reuses.
+const probes = new Map();
+// captureVisibleTab calls made (the e2e test reads this).
+globalThis.__p2cCaptures = 0;
 
 // tabId -> Promise<{pickId, thumb, size}>; the same record is kept in chrome.storage.session in case this worker restarts.
 const staging = new Map();
@@ -16,7 +21,7 @@ const imageWaits = createImageWaits(IMAGE_WAIT_MS);
 async function startPicker(tabId) {
   await chrome.scripting.executeScript({
     target: { tabId },
-    files: ['lib/selector.js', 'lib/bytes.js', 'lib/capture.js', 'lib/place.js', 'picker.js'],
+    files: ['lib/selector.js', 'lib/bytes.js', 'lib/capture.js', 'lib/place.js', 'lib/canvas.js', 'picker.js'],
   });
 }
 globalThis.startPicker = startPicker;
@@ -88,6 +93,8 @@ async function stagePick(tabId, info, shotUrl, imagePromise) {
       scale: crop.scale,
       clipped: crop.clipped,
       region: info.region,
+      regionSource: info.regionSource,
+      canvas: info.canvas,
       frame: info.frame,
       shotPng,
       html: info.html,
@@ -105,12 +112,55 @@ async function stagePick(tabId, info, shotUrl, imagePromise) {
   return record;
 }
 
+// A screenshot of the visible tab. Chrome allows two captures a second; one retry after the pause it asks for.
+async function captureTab(windowId) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      globalThis.__p2cCaptures++;
+      return await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
+    } catch (err) {
+      if (attempt > 0 || !String(err.message).includes('MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND')) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    }
+  }
+}
+
+// The box (viewport css px) of the object at msg.point inside msg.rect, or null; keeps the screenshot for the pick.
+async function onProbe(msg, sender) {
+  const tabId = sender.tab.id;
+  const shotUrl = await captureTab(sender.tab.windowId);
+  const bitmap = await createImageBitmap(await (await fetch(shotUrl)).blob());
+  const crop = cropRect({ rect: msg.rect, viewport: msg.viewport, image: bitmap });
+  const canvas = new OffscreenCanvas(crop.sw, crop.sh);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bitmap, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.sw, crop.sh);
+  const img = ctx.getImageData(0, 0, crop.sw, crop.sh);
+  const seed = {
+    x: (msg.point.x - Math.max(0, msg.rect.x)) * crop.scale,
+    y: (msg.point.y - Math.max(0, msg.rect.y)) * crop.scale,
+  };
+  const box = smartBox(img, seed);
+  probes.set(tabId, { token: msg.token, shotUrl });
+  if (!box) return { ok: true, box: null };
+  return {
+    ok: true,
+    box: {
+      x: (crop.sx + box.x) / crop.scale,
+      y: (crop.sy + box.y) / crop.scale,
+      width: box.width / crop.scale,
+      height: box.height / crop.scale,
+    },
+  };
+}
+
 async function onPicked(msg, sender) {
   const tabId = sender.tab.id;
   const imagePromise = msg.imageUrl ? imageWaits.expect(tabId, msg.token, msg.imageUrl) : undefined;
   let shotUrl;
+  const probe = probes.get(tabId);
+  probes.delete(tabId);
   try {
-    shotUrl = await chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: 'png' });
+    shotUrl = msg.probeToken && probe?.token === msg.probeToken ? probe.shotUrl : await captureTab(sender.tab.windowId);
   } catch (err) {
     imageWaits.drop(tabId);
     return { type: 'error', error: err.message };
@@ -132,6 +182,7 @@ async function currentPick(tabId) {
 // Drops the pick record; tells the page to remove its prompt iframe unless the picker itself asked (it is gone already).
 async function forget(tabId, { notify = true } = {}) {
   imageWaits.drop(tabId);
+  probes.delete(tabId);
   staging.delete(tabId);
   await chrome.storage.session.remove(`pending:${tabId}`);
   if (notify) await chrome.tabs.sendMessage(tabId, { type: 'close' }).catch(() => {});
@@ -148,6 +199,7 @@ async function onCancel(tabId, notify) {
 
 const handlers = {
   picked: onPicked,
+  probe: onProbe,
   image: async (msg, sender) => {
     imageWaits.deliver(sender.tab?.id, msg.token, msg.image);
     return { ok: true };
