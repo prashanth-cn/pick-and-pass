@@ -13,7 +13,7 @@ function bridgeCopy() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'p2c inst-')));
   const dir = join(root, 'Application Support', 'bridge');
   mkdirSync(dir, { recursive: true });
-  for (const f of ['config.mjs', 'extension-id.mjs']) copyFileSync(join(SRC, f), join(dir, f));
+  for (const f of ['config.mjs', 'extension-id.mjs', 'platform.mjs']) copyFileSync(join(SRC, f), join(dir, f));
   writeFileSync(
     join(dir, 'config.json'),
     JSON.stringify({ extensionId: ID, version: '9.9.9', bins: { claude: '/x/claude' } }),
