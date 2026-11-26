@@ -15,7 +15,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { MIN_CLAUDE } from '../../bridge/config.mjs';
 import {
+  claudeVersionWarning,
   hostManifest,
   hostScript,
   installHost,
@@ -294,4 +296,17 @@ test('install-v: versionAtLeast compares x.y.z numerically and rejects what does
   assert.equal(versionAtLeast('2.1.99', '2.1.292'), false);
   assert.equal(versionAtLeast('abc', '2.1.292'), false);
   assert.equal(versionAtLeast(undefined, '2.1.292'), false);
+});
+
+test('install-w: claudeVersionWarning is null for a new enough version and never prints undefined', () => {
+  assert.equal(claudeVersionWarning(`${MIN_CLAUDE} (Claude Code)\n`), null);
+  assert.equal(claudeVersionWarning('99.0.0 (Claude Code)'), null);
+  const old = claudeVersionWarning('1.0.0 (Claude Code)');
+  assert.equal(
+    old,
+    `Warning: Claude Code 1.0.0 is older than ${MIN_CLAUDE}; the Claude Code mod needs ${MIN_CLAUDE} or newer.`,
+  );
+  const unreadable = `Warning: could not read the Claude Code version; the Claude Code mod needs ${MIN_CLAUDE} or newer.`;
+  for (const out of ['', 'oops', undefined]) assert.equal(claudeVersionWarning(out), unreadable);
+  for (const m of [old, unreadable, claudeVersionWarning(undefined)]) assert.ok(!m.includes('undefined'));
 });

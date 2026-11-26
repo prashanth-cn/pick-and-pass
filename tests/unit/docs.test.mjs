@@ -13,6 +13,7 @@ test('docs-a: README requirements match the sources', () => {
   assert.ok(readme.includes(`Chrome ${manifest.minimum_chrome_version}`));
   assert.ok(readme.includes(`Node.js ${node}`));
   assert.ok(readme.includes(`Claude Code ${MIN_CLAUDE}`));
+  assert.match(readme.match(/^\| OS \|.*$/m)?.[0] ?? '', /macOS only/);
 });
 
 test('docs-b: LICENSE is MIT and package.json says so', () => {
@@ -27,4 +28,9 @@ test('docs-c: every recipe CONTRIBUTING names exists in the justfile', () => {
   const names = [...read('CONTRIBUTING.md').matchAll(/`just ([a-z][a-z0-9-]*)[^`]*`/g)].map((m) => m[1]);
   assert.ok(names.length >= 10);
   for (const name of names) assert.match(justfile, new RegExp(`^${name}\\b.*:`, 'm'), `just ${name}`);
+  const recipes = [...justfile.matchAll(/^([a-z][a-z0-9-]*)\b[^:=\n]*:(?!=)/gm)].map((m) => m[1]);
+  assert.ok(recipes.length >= 10);
+  const doc = read('CONTRIBUTING.md');
+  for (const name of recipes)
+    assert.match(doc, new RegExp(`^- \`just ${name}\`: `, 'm'), `CONTRIBUTING bullet for just ${name}`);
 });

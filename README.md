@@ -19,7 +19,7 @@ Pick an element on any web page, type what you want, and send it with a screensh
 | Claude Code | Claude Code 2.1.292 (mods need 2.1.287+; install uses `claude plugin install --marketplace`) |
 | Node.js | Node.js 22.2 |
 | Chrome or Chromium browser | Chrome 120 |
-| OS | macOS; Linux beta; Windows experimental |
+| OS | macOS only; Linux and Windows not supported yet |
 | Rex | optional, for Rex targets |
 | just | optional (`node bridge/install.mjs` works) |
 

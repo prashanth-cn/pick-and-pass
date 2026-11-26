@@ -15,7 +15,7 @@ You need macOS, Node.js 22.2 or newer, and [just](https://github.com/casey/just)
 - `just lint`: Lint the code
 - `just test`: Unit tests (logic)
 - `just test-dom`: DOM tests (Playwright Chromium pages)
-    e2e             # End-to-end tests (Chromium with the extension loaded)
+- `just e2e`: End-to-end tests (Chromium with the extension loaded)
 - `just check`: Everything a commit needs: format and lint check, then all three test suites
 - `just install`: Copy the bridge to ~/Library/Application Support/pick-to-claude, register the native messaging host, print the setup steps (owner only; builders never run this)
 - `just uninstall`: Remove the native messaging host, the bridge copy and the Claude Code mod (owner only)
