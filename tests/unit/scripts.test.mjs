@@ -12,7 +12,7 @@ test('every git merge/commit in scripts/ is signed with -S', () => {
       .split('\n')
       .forEach((line, i) => {
         if (/^\s*#/.test(line)) return;
-        if (/\bgit (-C \S+ )?(merge|commit)\b(?! --abort)(?!-base)/.test(line) && !/\s-S\b/.test(line))
+        if (/\bgit (-C \S+ )?(merge|commit)\b(?! --abort)(?!-base)(?!-tree)/.test(line) && !/\s-S\b/.test(line))
           bad.push(`${name}:${i + 1}`);
       });
   }
@@ -92,5 +92,93 @@ test('review.sh removes the old summary even when it refuses', async () => {
     assert.match(st2.stderr, /no summary/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// land.sh: main may move by tasks/-only commits after the review; anything else needs a re-review.
+test('land.sh accepts a tasks/-only move of main and refuses the rest', async () => {
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, chmodSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const script = join(import.meta.dirname, '..', '..', 'scripts', 'land.sh');
+  const root = mkdtempSync(join(tmpdir(), 'land-tasks-'));
+  try {
+    // A `git` shim that drops -S, so the merge needs no signing key.
+    const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'git'),
+      `#!/bin/bash\nargs=()\nfor a in "$@"; do [ "$a" = -S ] || args+=("$a"); done\nexec ${realGit} "\${args[@]}"\n`,
+    );
+    chmodSync(join(bin, 'git'), 0o755);
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+
+    // A repo with release/f ahead of main (changes a.txt and tasks/todo.md); returns helpers.
+    const setup = (name) => {
+      const dir = join(root, name);
+      mkdirSync(dir);
+      const git = (...a) => execFileSync(realGit, ['-C', dir, ...a], { encoding: 'utf8' });
+      const commit = (file, text, msg) => {
+        mkdirSync(join(dir, file, '..'), { recursive: true });
+        writeFileSync(join(dir, file), text);
+        git('add', file);
+        git('commit', '-q', '-m', msg);
+      };
+      git('init', '-q', '-b', 'main');
+      git('config', 'user.email', 't@example.com');
+      git('config', 'user.name', 't');
+      git('config', 'commit.gpgsign', 'false');
+      commit('a.txt', 'a\n', 'init');
+      commit('tasks/todo.md', 'one\n', 'todo');
+      const main_sha = git('rev-parse', 'main').trim();
+      git('switch', '-q', '-c', 'release/f');
+      commit('b.txt', 'b\n', 'feature');
+      commit('tasks/todo.md', 'release\n', 'release todo');
+      const release_sha = git('rev-parse', 'HEAD').trim();
+      git('switch', '-q', 'main');
+      const state = join(dir, '.git', 'flow-review', 'f');
+      mkdirSync(state, { recursive: true });
+      writeFileSync(
+        join(state, 'summary.txt'),
+        `overall: PASS\nrelease_sha: ${release_sha}\nmain_sha: ${main_sha}\nfull_clean: no\n`,
+      );
+      const land = () => spawnSync('bash', [script, 'f'], { cwd: dir, encoding: 'utf8', env });
+      return { dir, git, commit, land };
+    };
+
+    // (a) a tasks/-only commit on another file: land proceeds with a merge commit.
+    const a = setup('a');
+    a.commit('tasks/notes.md', 'n\n', 'bookkeeping');
+    const ra = a.land();
+    assert.equal(ra.status, 0, ra.stderr + ra.stdout);
+    assert.match(
+      ra.stdout,
+      /^land: main moved by tasks\/ bookkeeping only \(1 commits\); landing without a re-review$/m,
+    );
+    assert.match(ra.stdout, /LANDED feature=f/);
+    assert.match(a.git('log', '-1', '--format=%s', 'main').trim(), /^Merge branch 'release\/f'$/);
+    assert.equal(a.git('rev-list', '--parents', '-n1', 'main').trim().split(' ').length, 3);
+
+    // (b) a commit that touches a file outside tasks/: the old refusal.
+    const b = setup('b');
+    b.commit('tasks/notes.md', 'n\n', 'bookkeeping');
+    b.commit('c.txt', 'c\n', 'code');
+    const rb = b.land();
+    assert.notEqual(rb.status, 0);
+    assert.match(rb.stderr, /land: main moved since the review .*Run just review f --reuse/);
+    assert.doesNotMatch(rb.stdout, /LANDED/);
+
+    // (c) a tasks/-only commit that conflicts with the release: refused, repo left clean.
+    const c = setup('c');
+    c.commit('tasks/todo.md', 'main\n', 'todo on main');
+    const rc = c.land();
+    assert.notEqual(rc.status, 0);
+    assert.match(rc.stderr, /land: release\/f no longer merges cleanly into main; run just review f --reuse/);
+    assert.doesNotMatch(rc.stdout, /LANDED/);
+    assert.ok(!existsSync(join(c.dir, '.git', 'MERGE_HEAD')), 'no merge in progress');
+    assert.equal(c.git('status', '--porcelain').trim(), '');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
