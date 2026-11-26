@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
 
 const OPS = ['ping', 'stage', 'targets', 'send', 'discard'];
-const KINDS = ['rex-pane', 'new-session', 'desktop'];
+const KINDS = ['rex-pane', 'new-session', 'desktop', 'mod'];
 const PICK_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
 const BLOCK_ID = /^block:[0-9a-f-]{36}$/;
 const SESSION_ID = /^session:[0-9a-f-]{36}$/;
@@ -30,6 +30,7 @@ function validateTarget(t) {
   if (t.kind === 'rex-pane') {
     if (typeof t.blockId !== 'string' || !BLOCK_ID.test(t.blockId)) throw new Error('target.blockId is invalid');
   }
+  if (t.kind === 'mod' && !isModId(t.modId)) throw new Error('target.modId is invalid');
   if (t.kind === 'rex-pane' || (t.kind === 'new-session' && t.sessionId !== undefined)) {
     if (typeof t.sessionId !== 'string' || !SESSION_ID.test(t.sessionId))
       throw new Error('target.sessionId is invalid');

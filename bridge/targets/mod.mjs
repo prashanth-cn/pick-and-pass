@@ -106,7 +106,7 @@ export async function send(ctx, target, { text, submit }) {
       await (ctx.sleep ?? sleep)(POLL_MS);
     }
     throw new Error(
-      `That Claude Code session did not take the message within ${Math.round(timeout / 1000)} s. Is it still open?`,
+      `That Claude Code session did not confirm the message within ${Math.round(timeout / 1000)} s. It may still arrive; check that session before sending again.`,
     );
   } finally {
     rmSync(join(dir, `${id}.tmp`), { force: true });
