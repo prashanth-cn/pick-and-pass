@@ -7,7 +7,7 @@ import { log } from './log.mjs';
 import { buildMessage } from './message.mjs';
 import { readOne, writeOne } from './protocol.mjs';
 import { run } from './run.mjs';
-import { discard, loadPick, pickDir, stage, sweep, touch } from './store.mjs';
+import { addAttachment, discard, loadPick, pickDir, removeAttachment, stage, sweep, touch } from './store.mjs';
 import { listTargets, sendTo } from './targets/index.mjs';
 import { sweepMod } from './targets/mod.mjs';
 import { validateRequest } from './validate.mjs';
@@ -37,6 +37,11 @@ async function dispatch(req, ctx) {
       touch(config.home, req.pickId, ctx.now());
       return { ok: true, ...out };
     }
+    case 'attach':
+      return { ok: true, ...addAttachment(config.home, req.pickId, req.name, Buffer.from(req.base64, 'base64')) };
+    case 'detach':
+      removeAttachment(config.home, req.pickId, req.file);
+      return { ok: true };
     case 'discard':
       discard(config.home, req.pickId);
       return { ok: true };
@@ -72,7 +77,10 @@ export async function handle(req, ctx) {
         fields.origin = new URL(req.pick.url).origin;
       } catch {}
     }
-    if (!reply.ok) fields.error = String(reply.error).slice(0, 300);
+    // attach/detach errors can hold a user-chosen file name (L6): log a fixed text.
+    if (!reply.ok)
+      fields.error =
+        fields.op === 'attach' || fields.op === 'detach' ? `${fields.op} refused` : String(reply.error).slice(0, 300);
     ctx.log(ctx.config.home, fields);
   } catch {}
   return reply;
