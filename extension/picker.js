@@ -25,13 +25,31 @@
   const host = document.createElement('div');
   host.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647';
   const shadow = host.attachShadow({ mode: 'closed' });
+  const style = document.createElement('style');
+  style.textContent = `.ring{position:fixed;display:none;box-sizing:border-box;border-radius:4px;pointer-events:none}
+.tint{position:absolute;inset:0;border-radius:inherit;background:rgba(217,119,87,.12)}
+.band{position:absolute;inset:0;border-radius:inherit;padding:2px;overflow:hidden;
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.spin{position:absolute;left:50%;top:50%;width:var(--d);height:var(--d);transform:translate(-50%,-50%);
+  background:conic-gradient(#d97757,#f2b591,#fbeee2,#f2b591,#d97757)}
+.ring.live .spin{animation:p2c-spin 2.4s linear infinite}
+@keyframes p2c-spin{to{transform:translate(-50%,-50%) rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.ring.live .spin{animation:none}}`;
   const outline = document.createElement('div');
-  outline.style.cssText =
-    'position:fixed;display:none;box-sizing:border-box;border:2px solid #d97757;background:rgba(217,119,87,.12)';
+  outline.className = 'ring';
+  const tint = document.createElement('div');
+  tint.className = 'tint';
+  const band = document.createElement('div');
+  band.className = 'band';
+  const spin = document.createElement('div');
+  spin.className = 'spin';
+  band.append(spin);
+  outline.append(tint, band);
   const label = document.createElement('div');
   label.style.cssText =
     'position:fixed;display:none;font:11px/1.4 ui-monospace,monospace;color:#fff;background:#d97757;padding:1px 5px;border-radius:3px;white-space:nowrap';
-  shadow.append(outline, label);
+  shadow.append(style, outline, label);
   document.documentElement.append(host);
 
   const savedCursor = document.documentElement.style.cursor;
@@ -44,6 +62,7 @@
   let drag = null; // {x, y}: where a drag (with or without Shift) picks a region from
   let region = null; // {x, y, width, height} (css px): the dragged rectangle
   let frame = 0;
+  let stopFollowing = () => {};
   // iframe -> {div, key}: a transparent cover inside the overlay and the rect it was last written with. The pointer
   // over an iframe sends its events to the frame's own document, so the cover catches them and lets the iframe be
   // picked as one element.
@@ -74,6 +93,15 @@
     };
     walk(document);
     return found;
+  }
+
+  const motionOk = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // 'static' (hover) or 'live' (the selection); a live ring stays still under reduced motion.
+  function setGlow(state) {
+    const live = state === 'live' && motionOk();
+    outline.classList.toggle('live', live);
+    host.dataset.p2cGlow = live ? 'live' : state === 'live' ? 'still' : 'static';
   }
 
   const firstElement = (e) => e.composedPath().find((n) => n instanceof Element) ?? null;
@@ -146,6 +174,36 @@
     return `${el.localName}${id}${cls}  ${Math.round(r.width)}x${Math.round(r.height)}`;
   }
 
+  function placeOutline(r) {
+    Object.assign(outline.style, {
+      display: 'block',
+      left: `${r.left}px`,
+      top: `${r.top}px`,
+      width: `${r.width}px`,
+      height: `${r.height}px`,
+    });
+    outline.style.setProperty('--d', `${Math.ceil(Math.hypot(r.width, r.height))}px`);
+    host.dataset.p2cRect = [r.left, r.top, r.width, r.height].map(Math.round).join(',');
+  }
+
+  // The live selection keeps to its element (or, for a region, to the page it was dragged on) through scroll and resize.
+  function followSelection(el, dragged) {
+    const x0 = scrollX;
+    const y0 = scrollY;
+    const place = () => {
+      const r = dragged
+        ? new DOMRect(dragged.x - (scrollX - x0), dragged.y - (scrollY - y0), dragged.width, dragged.height)
+        : el.getBoundingClientRect();
+      placeOutline(r);
+    };
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    stopFollowing = () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }
+
   function draw() {
     frame = 0;
     if (!picking) return;
@@ -154,14 +212,8 @@
     const r = region
       ? { left: region.x, top: region.y, width: region.width, height: region.height, bottom: region.y + region.height }
       : current.getBoundingClientRect();
-    Object.assign(outline.style, {
-      display: 'block',
-      left: `${r.left}px`,
-      top: `${r.top}px`,
-      width: `${r.width}px`,
-      height: `${r.height}px`,
-    });
-    host.dataset.p2cRect = [r.left, r.top, r.width, r.height].map(Math.round).join(',');
+    setGlow('static');
+    placeOutline(r);
     const big = r.width * r.height >= (innerWidth * innerHeight) / 2;
     const hint = !region && (['canvas', 'svg', 'video'].includes(current.localName) || big) ? HINT : '';
     label.textContent = region ? `region  ${Math.round(r.width)}x${Math.round(r.height)}` : describe(current) + hint;
@@ -198,6 +250,7 @@
 
   function remove() {
     stopListening();
+    stopFollowing();
     if (frame) cancelAnimationFrame(frame);
     chrome.runtime.onMessage.removeListener(onMessage);
     host.remove();
@@ -286,6 +339,9 @@
     }
     if (reply?.type !== 'captured') return showError(`Failed: ${reply?.error ?? 'capture did not finish'}`);
     imagePromise?.then((image) => chrome.runtime.sendMessage({ type: 'image', token, image }).catch(() => {}));
+    placeOutline(r);
+    setGlow('live');
+    followSelection(el, dragged);
     const iframe = document.createElement('iframe');
     iframe.src = `${chrome.runtime.getURL('prompt.html')}?tab=${reply.tabId}`;
     const pos = placeFrame(r);
