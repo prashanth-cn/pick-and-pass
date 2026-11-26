@@ -523,6 +523,23 @@ test('close-a: a close that names another pick leaves the prompt open', async ()
   await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
 });
 
+// D1: a send that fails still started, so Esc closes the box and keeps the pick folder (a timeout may have delivered).
+test('d1-keep: Esc after a failed send closes the prompt and keeps the pick folder', async () => {
+  await page.reload();
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await frame.locator('#target').selectOption(`rex:${ids().D}`);
+  await frame.locator('#prompt').fill('please read this');
+  await frame.locator('#send').click();
+  await frame.waitForFunction((t) => document.querySelector('#status').textContent === t, FAILED_D);
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
+  await sleep(1500);
+  assert.ok(pickDirs().includes(fresh[0]), 'the pick folder was discarded');
+});
+
 // Tab-lifecycle tests (security-fix-2).
 async function pickOn(p) {
   const known = pickDirs();
