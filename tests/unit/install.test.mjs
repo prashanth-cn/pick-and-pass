@@ -1,31 +1,54 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   hostManifest,
   hostScript,
+  installHost,
   installMod,
+  installNote,
   MOD_NAME,
   modInstallArgs,
   modUninstallArgs,
+  nodeWarning,
+  protectedNode,
+  removeLegacy,
+  runtimeFiles,
+  uninstallHost,
   uninstallMod,
+  uninstallSummary,
 } from '../../bridge/install.mjs';
+import { encode, readOne } from '../../bridge/protocol.mjs';
 
 const json = (name) =>
   JSON.parse(readFileSync(new URL(`../../mod/.claude-plugin/${name}.json`, import.meta.url), 'utf8'));
 
 test('the host manifest names the host, the script and only the extension origin', () => {
-  assert.deepEqual(hostManifest({ repo: '/r', id: 'abc' }), {
+  assert.deepEqual(hostManifest({ hostSh: '/a b/pick-to-claude/bridge/host.sh', id: 'abc' }), {
     name: 'com.pick_to_claude.bridge',
     description: 'pick-to-claude bridge',
-    path: '/r/bridge/host.sh',
+    path: '/a b/pick-to-claude/bridge/host.sh',
     type: 'stdio',
     allowed_origins: ['chrome-extension://abc/'],
   });
 });
 
 test('host.sh runs host.mjs with the absolute node and passes the arguments on', () => {
-  assert.equal(hostScript('/n/node', '/r'), '#!/bin/sh\nexec "/n/node" "/r/bridge/host.mjs" "$@"\n');
+  assert.equal(hostScript('/n/node', '/a b/bridge'), "#!/bin/sh\nexec '/n/node' '/a b/bridge/host.mjs' \"$@\"\n");
+  assert.equal(hostScript("/n/it's", '/b'), "#!/bin/sh\nexec '/n/it'\\''s' '/b/host.mjs' \"$@\"\n");
 });
 
 test('the mod install and uninstall argv are exact and use the names in mod/.claude-plugin', () => {
@@ -97,4 +120,139 @@ test('uninstallMod runs both removals with a 60 s timeout and is true only when 
     modUninstallArgs().map((a) => ['/bin/claude', a, { timeoutMs: 60000 }]),
   );
   assert.equal(await uninstallMod({ claude: '/bin/claude', runCmd: recorder(1).runCmd }), false);
+});
+
+const SRC = fileURLToPath(new URL('../../bridge/', import.meta.url));
+const VERSION = JSON.parse(readFileSync(new URL('../../extension/manifest.json', import.meta.url), 'utf8')).version;
+const ID = 'abcdefghijklmnopabcdefghijklmnop';
+const RUNTIME = [
+  'claude-bin.mjs',
+  'config.mjs',
+  'extension-id.mjs',
+  'host.mjs',
+  'log.mjs',
+  'message.mjs',
+  'protocol.mjs',
+  'run.mjs',
+  'store.mjs',
+  'targets/index.mjs',
+  'targets/mod.mjs',
+  'targets/rex.mjs',
+  'validate.mjs',
+];
+
+// A temp root whose name has a space, resolved so /var vs /private/var cannot upset host.mjs's main check.
+function fixture() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'p2c inst-')));
+  const base = join(root, 'Application Support', 'pick-to-claude');
+  const nmh = join(root, 'NativeMessagingHosts');
+  const home = join(root, 'home');
+  const config = { extensionId: ID, version: VERSION, home, retentionDays: 7, bins: {} };
+  return { root, base, nmh, home, config, args: { src: SRC, base, nmh, node: process.execPath, config } };
+}
+
+const listing = (dir, rel = '') =>
+  readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? listing(dir, join(rel, e.name)) : [join(rel, e.name)],
+  );
+
+test('runtimeFiles lists host.mjs and its imports only', () => {
+  assert.deepEqual(runtimeFiles(SRC), RUNTIME);
+});
+
+test('installHost copies the runtime files, writes config.json, host.sh and the host manifest', () => {
+  const f = fixture();
+  const { dest, hostSh, manifestFile } = installHost(f.args);
+  assert.deepEqual(listing(dest).sort(), [...RUNTIME, 'config.json', 'host.sh'].sort());
+  for (const file of RUNTIME) assert.deepEqual(readFileSync(join(dest, file)), readFileSync(join(SRC, file)));
+  assert.deepEqual(JSON.parse(readFileSync(join(dest, 'config.json'), 'utf8')), f.config);
+  assert.equal(readFileSync(hostSh, 'utf8'), hostScript(process.execPath, dest));
+  assert.equal(statSync(hostSh).mode & 0o777, 0o755);
+  const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+  assert.deepEqual(manifest, hostManifest({ hostSh: join(dest, 'host.sh'), id: ID }));
+  assert.match(manifest.path, /Application Support/);
+});
+
+function callSh(hostSh, origin, req, home) {
+  const child = spawn(hostSh, [origin], {
+    env: { ...process.env, P2C_HOME: home },
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  child.stdin.end(encode(req));
+  const exited = new Promise((resolve) => child.on('exit', resolve));
+  return Promise.all([readOne(child.stdout), exited]);
+}
+
+test('the installed host.sh answers ping from a path with a space', async () => {
+  const f = fixture();
+  const { hostSh } = installHost(f.args);
+  const [res, code] = await callSh(hostSh, `chrome-extension://${ID}/`, { op: 'ping' }, f.home);
+  assert.equal(code, 0);
+  assert.equal(res.ok, true);
+  assert.equal(res.version, VERSION);
+  const [bad] = await callSh(hostSh, `chrome-extension://${'a'.repeat(32)}/`, { op: 'ping' }, f.home);
+  assert.deepEqual(bad, { ok: false, error: 'unknown caller' });
+});
+
+test('reinstall replaces the copy and touches nothing outside it', () => {
+  const f = fixture();
+  const { dest } = installHost(f.args);
+  writeFileSync(join(dest, 'stale.mjs'), 'x');
+  writeFileSync(join(f.base, 'keep.txt'), 'x');
+  installHost(f.args);
+  assert.equal(existsSync(join(dest, 'stale.mjs')), false);
+  assert.equal(existsSync(join(f.base, 'keep.txt')), true);
+});
+
+test('installHost and uninstallHost refuse a base not named pick-to-claude', () => {
+  const f = fixture();
+  const other = join(f.root, 'other');
+  assert.throws(() => installHost({ ...f.args, base: other }), /refusing to use/);
+  assert.equal(existsSync(other), false);
+  mkdirSync(other);
+  assert.throws(() => uninstallHost({ base: other, nmh: f.nmh }), /refusing to use/);
+  assert.equal(existsSync(other), true);
+});
+
+test('uninstallHost removes the manifest and the install dir only', () => {
+  const f = fixture();
+  const { manifestFile } = installHost(f.args);
+  const otherManifest = join(f.nmh, 'other.json');
+  const otherFile = join(f.root, 'Application Support', 'other.txt');
+  writeFileSync(otherManifest, '{}');
+  writeFileSync(otherFile, 'x');
+  uninstallHost({ base: f.base, nmh: f.nmh });
+  assert.equal(existsSync(f.base), false);
+  assert.equal(existsSync(manifestFile), false);
+  assert.equal(existsSync(otherManifest), true);
+  assert.equal(existsSync(otherFile), true);
+});
+
+test('removeLegacy deletes only the old repo config.json and host.sh', () => {
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'p2c inst-')));
+  mkdirSync(join(repo, 'bridge'));
+  for (const n of ['config.json', 'host.sh', 'host.mjs']) writeFileSync(join(repo, 'bridge', n), 'x');
+  removeLegacy(repo);
+  assert.deepEqual(readdirSync(join(repo, 'bridge')), ['host.mjs']);
+});
+
+test('install and uninstall text', () => {
+  assert.equal(
+    installNote('/A S/bridge'),
+    'The bridge runs from a copy in /A S/bridge. After changing bridge code, run "just install" again.',
+  );
+  assert.equal(
+    uninstallSummary(true),
+    'Removed the native messaging host, the bridge copy in ~/Library/Application Support/pick-to-claude and the Claude Code mod. Picks stay in ~/Library/Caches/pick-to-claude.',
+  );
+  assert.equal(
+    uninstallSummary(false),
+    'Removed the native messaging host and the bridge copy in ~/Library/Application Support/pick-to-claude. Picks stay in ~/Library/Caches/pick-to-claude.',
+  );
+  for (const d of ['Documents', 'Desktop', 'Downloads']) assert.equal(protectedNode(`/h/${d}/n/node`, '/h'), true);
+  assert.equal(protectedNode('/opt/homebrew/bin/node', '/h'), false);
+  assert.equal(
+    nodeWarning('/h/Documents/node'),
+    'Warning: node is at /h/Documents/node, in a folder macOS keeps from Chrome. Install node elsewhere (for example with Homebrew) and run "just install" again.',
+  );
 });

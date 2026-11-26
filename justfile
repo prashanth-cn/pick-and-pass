@@ -37,11 +37,11 @@ e2e:
 check:
     npx biome ci . && just test && just test-dom && just e2e
 
-# Write the native messaging host and print the setup steps (owner only; builders never run this)
+# Copy the bridge to ~/Library/Application Support/pick-to-claude, register the native messaging host, print the setup steps (owner only; builders never run this)
 install:
     node bridge/install.mjs
 
-# Remove the native messaging host (owner only)
+# Remove the native messaging host, the bridge copy and the Claude Code mod (owner only)
 uninstall:
     node bridge/uninstall.mjs
 
