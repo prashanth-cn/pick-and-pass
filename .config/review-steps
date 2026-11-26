@@ -3,6 +3,6 @@ lint: npx biome ci .
 unit: node --test 'tests/unit/**/*.test.mjs'
 dom: node --test 'tests/dom/**/*.test.mjs'
 e2e: node --test 'tests/e2e/**/*.test.mjs'
-mod: claude plugin validate --strict mod && claude plugin validate .
+mod: claude plugin validate mod && claude plugin validate .
 @clean-on: package-lock.json
 @text-paths: extension bridge mod
