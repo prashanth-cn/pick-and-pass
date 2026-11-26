@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -7,7 +16,7 @@ import { makeFakeRex } from '../fixtures/fake-rex-setup.mjs';
 import { launchWithExtension } from './harness.mjs';
 import { startServer } from './server.mjs';
 
-const CLAUDE_BIN = '/opt/p2c-fake/claude';
+let CLAUDE_BIN; // an executable stand-in; the bridge refuses a claude that is missing or not absolute
 const FAILED_D =
   'Failed: Claude in that pane is waiting for your answer (permission or question). Answer it, then send again.';
 
@@ -75,6 +84,8 @@ const writeCalls = () => fake.calls().filter((c) => c.argv.includes('write'));
 before(async () => {
   home = mkdtempSync(join(tmpdir(), 'p2c-home-'));
   picks = join(home, 'picks');
+  CLAUDE_BIN = join(home, 'claude');
+  writeFileSync(CLAUDE_BIN, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   fake = makeFakeRex();
   server = await startServer();
   cspServer = await startServer({ headers: { 'Content-Security-Policy': "frame-src 'none'; default-src 'self'" } });

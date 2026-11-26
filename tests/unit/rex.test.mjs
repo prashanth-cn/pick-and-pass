@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -160,7 +160,10 @@ test('a missing rex binary reads "rex not found" from list and from send', async
 });
 
 // New session (F4).
-const CLAUDE = '/Users/x/.local/bin/claude';
+// An executable stand-in: newSession refuses a claude that is missing, not absolute or not executable.
+const CLAUDE = join(mkdtempSync(join(tmpdir(), 'p2c-claude-')), 'claude');
+writeFileSync(CLAUDE, '#!/bin/sh\n');
+chmodSync(CLAUDE, 0o755);
 const nsCtx = (f, bins = { rex: '/bin/rex', claude: CLAUDE }) => ({
   config: { bins },
   run: f.run,
@@ -248,7 +251,11 @@ test('newSession refuses a missing folder and a file, and starts nothing', async
 test('newSession without a claude binary says so and runs nothing', async () => {
   const f = fakeRun();
   const { dir } = folder();
-  for (const bins of [{ rex: '/bin/rex' }, { rex: '/bin/rex', claude: '' }]) {
+  const plain = join(dir, 'claude-plain');
+  writeFileSync(plain, '#!/bin/sh\n');
+  chmodSync(plain, 0o644);
+  const bare = [undefined, '', 'claude', './claude', join(dir, 'no-such-claude'), plain];
+  for (const bins of bare.map((claude) => ({ rex: '/bin/rex', claude }))) {
     await assert.rejects(newSession(nsCtx(f, bins), { kind: 'new-session', cwd: dir }, { text: 't' }), {
       message: 'claude not found',
     });
@@ -306,4 +313,11 @@ test('newSession puts a space before a prompt that starts with a dash, so claude
   const [dash, plain] = mutating(f).map((c) => c.args.at(-1));
   assert.ok(dash.startsWith(' --dangerously-skip-permissions do X\n\n<picked-element'), dash.slice(0, 50));
   assert.equal(plain, 'plain -x');
+});
+
+test('newSession names the folder for a root cwd', async () => {
+  const f = fakeRun();
+  const out = await newSession(nsCtx(f), { kind: 'new-session', cwd: '/' }, { text: 't' });
+  assert.equal(out.detail, 'Started Claude in /');
+  assert.equal(mutating(f)[0].args[mutating(f)[0].args.indexOf('--json') + 1], 'claude-/');
 });

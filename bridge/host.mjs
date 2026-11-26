@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { claudeUsable } from './claude-bin.mjs';
 import { loadConfig, VERSION } from './config.mjs';
 import { log } from './log.mjs';
 import { buildMessage } from './message.mjs';
@@ -18,7 +19,7 @@ async function dispatch(req, ctx) {
         ok: true,
         version: VERSION,
         rex: existsSync(config.bins.rex),
-        claude: existsSync(config.bins.claude),
+        claude: claudeUsable(config.bins.claude),
         home: config.home,
       };
     case 'stage': {

@@ -2,8 +2,17 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
-const { cutLabel, expandHome, nativeError, newSessionTargets, orderTargets, targetKey, targetLabel, tildePath } =
-  createRequire(import.meta.url)('../../extension/lib/targets.js');
+const {
+  cutLabel,
+  expandHome,
+  nativeError,
+  newSessionTargets,
+  orderTargets,
+  preselect,
+  targetKey,
+  targetLabel,
+  tildePath,
+} = createRequire(import.meta.url)('../../extension/lib/targets.js');
 
 const pane = (blockId, state, title, cwd = '/tmp/x') => ({
   kind: 'rex-pane',
@@ -120,4 +129,23 @@ test('newSessionTargets: a recent ~ path and the pane cwd under home are one ent
 
 test('newSessionTargets: nothing known gives an empty list', () => {
   assert.deepEqual(newSessionTargets({ panes: [], sessions: [], recent: {} }), []);
+});
+
+test('preselect with no history takes the first running pane, even when a new-session entry ranks equal', () => {
+  const panes = [pane('b1', 'blocked', 'Z'), pane('b2', 'blocked', 'A')];
+  const fresh = [
+    { kind: 'new-session', cwd: '/tmp/a' },
+    { kind: 'new-session', cwd: '/tmp/b' },
+  ];
+  assert.equal(orderTargets([...panes, ...fresh], {})[0].kind, 'new-session');
+  assert.equal(preselect(panes, fresh, {}).blockId, 'b2');
+  assert.equal(preselect([], fresh, {}).cwd, '/tmp/a');
+  assert.equal(preselect([], [], {}), undefined);
+});
+
+test('preselect with history takes the newest used entry, pane or new session', () => {
+  const panes = [pane('b1', 'idle', 'A')];
+  const fresh = [{ kind: 'new-session', cwd: '/tmp/a' }];
+  assert.equal(preselect(panes, fresh, { 'new:/tmp/a': 5, 'rex:b1': 3 }).kind, 'new-session');
+  assert.equal(preselect(panes, fresh, { 'new:/tmp/a': 5, 'rex:b1': 9 }).blockId, 'b1');
 });

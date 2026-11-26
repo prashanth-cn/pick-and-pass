@@ -1,8 +1,17 @@
 // Prompt UI, shown in an iframe next to the picked element. Talks only to the service worker.
 const tabId = Number(new URLSearchParams(location.search).get('tab'));
 const $ = (id) => document.getElementById(id);
-const { basename, targetKey, targetLabel, cutLabel, orderTargets, tildePath, expandHome, newSessionTargets } =
-  globalThis.P2C;
+const {
+  basename,
+  targetKey,
+  targetLabel,
+  cutLabel,
+  orderTargets,
+  preselect,
+  tildePath,
+  expandHome,
+  newSessionTargets,
+} = globalThis.P2C;
 const OTHER = 'new-other';
 
 const promptBox = $('prompt');
@@ -60,7 +69,7 @@ function renderTargets() {
   option(fresh, OTHER, 'New session in another folder…');
   select.append(running, fresh);
   // The newest used entry, else the first running pane, else the first new-session entry.
-  const first = orderTargets([...panes, ...newTargets], recent)[0];
+  const first = preselect(panes, newTargets, recent);
   select.value = first ? targetKey(first) : OTHER;
   select.disabled = false;
   onTargetChange();

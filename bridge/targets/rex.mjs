@@ -1,6 +1,7 @@
 import { realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
+import { claudeUsable } from '../claude-bin.mjs';
 import { bracketed, field, stripControl } from '../message.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -119,7 +120,7 @@ export async function send(ctx, target, { text, submit, requireClaude = true }) 
 // text goes to claude as one argv element (no terminal paste); it is stripped again so no control byte survives.
 export async function newSession(ctx, target, { text }) {
   const claudeBin = ctx.config.bins.claude;
-  if (!claudeBin) throw new Error('claude not found');
+  if (!claudeUsable(claudeBin)) throw new Error('claude not found');
   const cwd = target.cwd === '~' || target.cwd.startsWith('~/') ? homedir() + target.cwd.slice(1) : target.cwd;
   let realCwd;
   try {
@@ -136,8 +137,8 @@ export async function newSession(ctx, target, { text }) {
   if (sid === undefined) {
     await rex(ctx, ['new', 'claude', '-c', realCwd, '--json', '--', claudeBin, prompt]);
   } else {
-    const label = `claude-${field(basename(realCwd), 100)}`;
+    const label = `claude-${field(basename(realCwd) || realCwd, 100)}`;
     await rex(ctx, ['window', 'new', '-s', sid, '-c', realCwd, '--json', label, '--', claudeBin, prompt]);
   }
-  return { detail: `Started Claude in ${field(basename(cwd), 200)}` };
+  return { detail: `Started Claude in ${field(basename(cwd) || cwd, 200)}` };
 }

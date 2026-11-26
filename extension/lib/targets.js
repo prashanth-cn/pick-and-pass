@@ -36,6 +36,13 @@
     });
   }
 
+  // The entry to preselect: the newest used one; with none used, the first running pane, else the first new-session entry.
+  function preselect(panes, newTargets, recent = {}) {
+    const all = [...panes, ...newTargets];
+    if (all.some((t) => recent[targetKey(t)] !== undefined)) return orderTargets(all, recent)[0];
+    return orderTargets(panes, recent)[0] ?? newTargets[0];
+  }
+
   // /Users/me/x -> ~/x when it sits under home (whole path segments only).
   function tildePath(path, home) {
     if (home && path === home) return '~';
@@ -78,6 +85,7 @@
     targetLabel,
     cutLabel,
     orderTargets,
+    preselect,
     tildePath,
     expandHome,
     newSessionTargets,
