@@ -36,7 +36,7 @@
   // The native message limit is 64 MiB; keep 1 MiB for everything that is not the image or the screenshot.
   const REQUEST_LIMIT = 63 * 1024 * 1024;
 
-  const shortenData = (v) => v.replace(/(?<![^\s])data:\S+/gi, (m) => m.slice(0, 100));
+  const shortenData = (v) => v.replace(/(?<![^\s,])data:\S+/gi, (m) => m.slice(0, 100));
 
   // Html of el without scripts, event handlers, nonces, secrets and long data: URLs, cut to max characters.
   function trimHtml(el, max = 50000) {

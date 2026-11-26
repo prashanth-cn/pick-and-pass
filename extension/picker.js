@@ -98,16 +98,18 @@
     return { left, top: clamp(top, PROMPT.gap, vh - PROMPT.height - PROMPT.gap) };
   }
 
-  // The picked element's source image as {url, mime, base64} or {url, error}; undefined when it has none.
-  async function captureImage(el) {
-    const src = imageSource(el);
-    if (!src) return undefined;
+  // The shortened url the image is recorded under ('inline svg' for markup).
+  const imageLabel = (src) =>
+    src.svg ? 'inline svg' : src.url.startsWith('data:') ? src.url.slice(0, 100) : src.url.slice(0, 4096);
+
+  // The image of src as {url, mime, base64} or {url, error}.
+  async function captureImage(src) {
+    const url = imageLabel(src);
     if (src.svg) {
       const bytes = new TextEncoder().encode(src.svg);
-      if (bytes.length > MAX_IMAGE_BYTES) return { url: 'inline svg', error: 'the image is larger than 10 MB' };
-      return { url: 'inline svg', mime: 'image/svg+xml', base64: toBase64(bytes.buffer) };
+      if (bytes.length > MAX_IMAGE_BYTES) return { url, error: 'the image is larger than 10 MB' };
+      return { url, mime: 'image/svg+xml', base64: toBase64(bytes.buffer) };
     }
-    const url = src.url.startsWith('data:') ? src.url.slice(0, 100) : src.url.slice(0, 4096);
     return { url, ...(await fetchImage(src.url)) };
   }
 
@@ -118,8 +120,11 @@
     const r = el.getBoundingClientRect();
     const rect = { x: r.left, y: r.top, width: r.width, height: r.height };
     const selector = cssSelector(el);
+    const src = imageSource(el);
+    const token = crypto.randomUUID();
     const info = {
       type: 'picked',
+      token,
       url: location.href,
       selector,
       tag: el.localName,
@@ -131,11 +136,10 @@
       text: el.innerText?.slice(0, 2000) ?? '',
       region: false,
     };
-    const [image] = await Promise.all([
-      captureImage(el),
-      new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-    ]);
-    if (image) info.image = image;
+    if (src) info.imageUrl = imageLabel(src);
+    // The image is fetched while the pick is staged; it follows as its own message so the prompt never waits for it.
+    const imagePromise = src ? captureImage(src) : undefined;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     let reply;
     try {
       reply = await chrome.runtime.sendMessage(info);
@@ -143,6 +147,7 @@
       reply = { type: 'error', error: err.message };
     }
     if (reply?.type !== 'captured') return showError(`Failed: ${reply?.error ?? 'capture did not finish'}`);
+    imagePromise?.then((image) => chrome.runtime.sendMessage({ type: 'image', token, image }).catch(() => {}));
     const iframe = document.createElement('iframe');
     iframe.src = `${chrome.runtime.getURL('prompt.html')}?tab=${reply.tabId}`;
     const pos = placeFrame(r);

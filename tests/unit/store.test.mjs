@@ -112,6 +112,30 @@ test('an image is saved as original.<ext> by mime, and recorded without its byte
   }
 });
 
+test('an inline svg gets the untrusted comment; a fetched svg stays verbatim', () => {
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  const inline = stage(
+    home(),
+    pick({ image: { url: 'inline svg', mime: 'image/svg+xml', base64: svg.toString('base64') } }),
+    NOW,
+  );
+  const text = readFileSync(join(inline.dir, 'original.svg'), 'utf8');
+  assert.ok(
+    text.startsWith('<!-- pick-to-claude: untrusted content captured from https://example.com at '),
+    text.slice(0, 80),
+  );
+  assert.ok(text.endsWith(`-->\n${svg}`));
+  assert.equal(JSON.parse(readFileSync(join(inline.dir, 'context.json'), 'utf8')).image.bytes, Buffer.byteLength(text));
+
+  const xml = Buffer.from('<?xml version="1.0"?><svg/>');
+  const fetched = stage(
+    home(),
+    pick({ image: { url: 'https://example.com/a.svg', mime: 'image/svg+xml', base64: xml.toString('base64') } }),
+    NOW,
+  );
+  assert.deepEqual(readFileSync(join(fetched.dir, 'original.svg')), xml);
+});
+
 test('an image error is recorded and no original file is written', () => {
   const h = home();
   const { dir, pickId } = stage(h, pick({ image: { url: 'https://other.example/a.png', error: 'blocked' } }), NOW);

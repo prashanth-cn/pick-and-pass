@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
 import { createRequire } from 'node:module';
+import { test } from 'node:test';
 
 const { guardImage, STYLE_PROPS } = createRequire(import.meta.url)('../../extension/lib/capture.js');
 

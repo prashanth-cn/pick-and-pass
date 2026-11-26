@@ -60,6 +60,17 @@ test('trimHtml shortens data: URLs to 100 characters', async () => {
   assert.ok(src.startsWith('data:image/png;base64,'));
 });
 
+test('trimHtml shortens data: URLs in srcset, with or without a space after the comma', async () => {
+  const html = await run(() => {
+    const img = document.createElement('img');
+    const d = `data:image/png;base64,${'A'.repeat(300)}`;
+    img.setAttribute('srcset', `a.png 1x,${d} 2x, ${d} 3x`);
+    return P2C.trimHtml(img);
+  });
+  assert.ok(html.length < 400, `${html.length}: ${html}`);
+  assert.match(html, /a\.png 1x,data:image\/png;base64,A+ 2x, data:image\/png;base64,A+ 3x/);
+});
+
 test('trimHtml cuts a 60 KB element with the truncated comment', async () => {
   const html = await run(() => {
     const big = document.querySelector('#big');

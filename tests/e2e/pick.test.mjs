@@ -14,6 +14,7 @@ let h;
 let server;
 let cspServer;
 let otherServer;
+let slowServer;
 let fake;
 let home;
 let picks;
@@ -77,6 +78,7 @@ before(async () => {
   server = await startServer();
   cspServer = await startServer({ headers: { 'Content-Security-Policy': "frame-src 'none'; default-src 'self'" } });
   otherServer = await startServer();
+  slowServer = await startServer({ slow: { '/slow.png': { file: 'hero.png', delayMs: 2500 } } });
   h = await launchWithExtension({ env: { P2C_HOME: home, ...fake.env } });
   page = await h.context.newPage();
   await page.goto(`${server.url}/page.html`);
@@ -88,6 +90,7 @@ after(async () => {
   await server?.close();
   await cspServer?.close();
   await otherServer?.close();
+  await slowServer?.close();
 });
 
 test('a: pick, prompt, send to the idle pane as one bracketed paste', async () => {
@@ -192,8 +195,10 @@ async function pickAndSend(p, base, selector) {
   await waitFor(() => p.evaluate(() => document.querySelector('[data-p2c-rect]')?.dataset.p2cRect), {
     what: 'overlay rect',
   });
+  const t0 = Date.now();
   await p.mouse.click(at.x, at.y);
   const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+  const prompt = Date.now() - t0;
   await frame.waitForFunction(
     () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
   );
@@ -205,7 +210,7 @@ async function pickAndSend(p, base, selector) {
   const fresh = pickDirs().filter((n) => !known.includes(n));
   assert.equal(fresh.length, 1);
   await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
-  return { data, dir: join(picks, fresh[0]) };
+  return { data, dir: join(picks, fresh[0]), prompt };
 }
 
 test('g: an image pick saves original.png, trimmed html and styles', async () => {
@@ -252,8 +257,29 @@ test('h: a cross-origin image is reported, not saved, and has no message line', 
   await p.close();
 });
 
+test('i: a slow image does not delay the prompt, and is still saved', async () => {
+  const p = await h.context.newPage();
+  await p.goto(`${slowServer.url}/page.html`);
+  await p.evaluate(() => {
+    const img = document.createElement('img');
+    img.id = 'slow-img';
+    img.src = 'slow.png'; // the server answers after 2.5 s
+    img.width = 64;
+    img.height = 48;
+    img.style.cssText = 'position:absolute;left:300px;top:320px';
+    document.body.append(img);
+  });
+  await p.bringToFront();
+  const { dir, prompt } = await pickAndSend(p, slowServer.url, '#slow-img');
+  timings.slowPrompt = prompt;
+  assert.ok(prompt < 1000, `the prompt took ${prompt} ms`);
+  const fixture = readFileSync(new URL('../fixtures/hero.png', import.meta.url));
+  assert.deepEqual(readFileSync(join(dir, 'original.png')), fixture);
+  await p.close();
+});
+
 test('f: timings', () => {
   console.log(
-    `REVIEW-NOTE: e2e timings overlay=${timings.overlay} prompt=${timings.prompt} targets=${timings.targets} send=${timings.send}`,
+    `REVIEW-NOTE: e2e timings overlay=${timings.overlay} prompt=${timings.prompt} targets=${timings.targets} send=${timings.send} slowPrompt=${timings.slowPrompt}`,
   );
 });
