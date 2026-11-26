@@ -393,6 +393,9 @@ while [ $i -lt "$count" ]; do
             any_fail=true
             if [ $i -eq 0 ]; then gate_ok=false; fi
         fi
+        # node --test prints "ℹ tests N", "ℹ pass N", "ℹ fail N": copy them, so counts come from the log.
+        counts=$(awk '/^ℹ (tests|pass|fail) [0-9]+$/ { printf " %s=%s", $2, $3 }' "$state/$name.log")
+        line="$line$counts"
     else
         line="step $name: SKIP 0s rc=- log=-"
     fi
