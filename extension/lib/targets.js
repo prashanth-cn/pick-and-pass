@@ -7,6 +7,7 @@
   }
 
   function targetKey(t) {
+    if (t.kind === 'mod') return `mod:${t.modId}`;
     if (t.kind === 'rex-pane') return `rex:${t.blockId}`;
     if (t.kind === 'new-session') return `new:${t.cwd}`;
     return 'desktop';
@@ -21,26 +22,41 @@
     return label.slice(0, 200);
   }
 
-  // recent: {key: ms}. Recently used first (newest first), then by state, then by label A-Z.
+  // When t was last used. A mod session inside a Rex pane also inherits the pane's history (the larger of the two).
+  function recentOf(t, recent) {
+    const own = recent[targetKey(t)];
+    if (t.kind !== 'mod' || !t.rexBlock) return own;
+    const pane = recent[`rex:${t.rexBlock}`];
+    return own === undefined ? pane : pane === undefined ? own : Math.max(own, pane);
+  }
+
+  const KIND_RANK = (t) => (t.kind === 'mod' ? 0 : 1);
+
+  // recent: {key: ms}. Recently used first (newest first), then mod before pane, then by state, then by label A-Z.
   function orderTargets(entries, recent = {}) {
     const rank = (t) => STATE_RANK[t.state] ?? STATE_RANK.unknown;
     return [...entries].sort((a, b) => {
-      const ra = recent[targetKey(a)];
-      const rb = recent[targetKey(b)];
+      const ra = recentOf(a, recent);
+      const rb = recentOf(b, recent);
       if (ra !== undefined || rb !== undefined) {
         if (ra === undefined) return 1;
         if (rb === undefined) return -1;
         if (ra !== rb) return rb - ra;
       }
-      return rank(a) - rank(b) || targetLabel(a).localeCompare(targetLabel(b));
+      return KIND_RANK(a) - KIND_RANK(b) || rank(a) - rank(b) || targetLabel(a).localeCompare(targetLabel(b));
     });
   }
 
   // The entry to preselect: the newest used one; with none used, the first running pane, else the first new-session entry.
   function preselect(panes, newTargets, recent = {}) {
     const all = [...panes, ...newTargets];
-    if (all.some((t) => recent[targetKey(t)] !== undefined)) return orderTargets(all, recent)[0];
+    if (all.some((t) => recentOf(t, recent) !== undefined)) return orderTargets(all, recent)[0];
     return orderTargets(panes, recent)[0] ?? newTargets[0];
+  }
+
+  // A mod session listed as a pane for newSessionTargets: its Rex session id sits in rexSessionId.
+  function modAsPane(m) {
+    return { ...m, sessionId: m.rexSessionId };
   }
 
   // /Users/me/x -> ~/x when it sits under home (whole path segments only).
@@ -60,8 +76,8 @@
   function newSessionTargets({ panes, sessions, recent = {}, home = '', limit = NEW_SESSION_LIMIT }) {
     const listed = new Set(sessions.map((s) => s.sessionId));
     const lastPane = panes
-      .filter((p) => recent[targetKey(p)] !== undefined && listed.has(p.sessionId))
-      .sort((a, b) => recent[targetKey(b)] - recent[targetKey(a)])[0];
+      .filter((p) => recentOf(p, recent) !== undefined && listed.has(p.sessionId))
+      .sort((a, b) => recentOf(b, recent) - recentOf(a, recent))[0];
     const recentCwds = Object.keys(recent)
       .filter((k) => k.startsWith('new:'))
       .sort((a, b) => recent[b] - recent[a])
@@ -69,6 +85,15 @@
     const paneCwds = orderTargets(panes, recent).map((p) => p.cwd);
     const cwds = [...new Set([...recentCwds, ...paneCwds].filter(Boolean))].slice(0, limit);
     return cwds.map((cwd) => ({ kind: 'new-session', cwd, ...(lastPane && { sessionId: lastPane.sessionId }) }));
+  }
+
+  // The mod's delivery note (tooltip of the target list). Claude Code labels a plugin's prompt even when the mod
+  // submits it as the user, so never say the pick looks typed.
+  const MOD_NOTE = 'Arrives in Claude Code as a message from the pick-to-claude plugin.';
+
+  // Status when the mod session was busy: the message waits for the current turn.
+  function modQueuedText(label) {
+    return `Queued in ${label}. It will run when Claude finishes its current turn.`;
   }
 
   const HOST_MISSING = 'Specified native messaging host not found.';
@@ -92,6 +117,10 @@
     targetLabel,
     cutLabel,
     orderTargets,
+    recentOf,
+    modAsPane,
+    MOD_NOTE,
+    modQueuedText,
     preselect,
     tildePath,
     expandHome,

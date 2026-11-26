@@ -169,7 +169,7 @@ test('send without an ack times out and leaves the inbox empty', async () => {
   ctx.config.ackTimeoutMs = 1000;
   await assert.rejects(
     send(ctx, target, { text: 'hi', submit: true }),
-    /^Error: That Claude Code session did not take the message within 1 s\. Is it still open\?$/,
+    /^Error: That Claude Code session did not confirm the message within 1 s\. It may still arrive; check that session before sending again\.$/,
   );
   assert.deepEqual(left(home), []);
 });

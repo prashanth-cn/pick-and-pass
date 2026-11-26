@@ -61,6 +61,14 @@ test('prompt and target rules', () => {
   assert.ok(validateRequest(send({ target: { kind: 'new-session', cwd: '~/projekts' } })));
 });
 
+test('a mod target needs a modId that is a session UUID', () => {
+  const MOD = '1bfd1b66-aa7a-4ad5-adf2-e6ea5c08ba48';
+  assert.ok(validateRequest(send({ target: { kind: 'mod', modId: MOD, label: 'Plan tool' } })));
+  rejects(send({ target: { kind: 'mod' } }), /target.modId is invalid/);
+  rejects(send({ target: { kind: 'mod', modId: '../x' } }), /target.modId is invalid/);
+  rejects(send({ target: { kind: 'mod', modId: SESSION } }), /target.modId is invalid/);
+});
+
 test('a new-session target checks cwd and sessionId', () => {
   const ns = (t) => send({ target: { kind: 'new-session', cwd: '/tmp/x', ...t } });
   assert.ok(validateRequest(ns({ sessionId: SESSION })));

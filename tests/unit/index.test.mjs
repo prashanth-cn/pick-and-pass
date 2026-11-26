@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { listTargets, sendTo } from '../../bridge/targets/index.mjs';
+import { scenarioState } from '../fixtures/fake-rex-setup.mjs';
+
+const MOD = '1bfd1b66-aa7a-4ad5-adf2-e6ea5c08ba48';
+
+// A fake run() that answers like rex, from the scenario state, and records every call.
+function fakeRun(state = scenarioState()) {
+  const calls = [];
+  const run = async (file, args, opts = {}) => {
+    calls.push({ file, args, input: opts.input });
+    const out = (o) => ({ code: 0, stdout: JSON.stringify(o), stderr: '' });
+    const flag = (n) => args[args.indexOf(n) + 1];
+    if (args[0] === 'ls') return out({ sessions: state.sessions });
+    if (args[0] === 'block' && args[1] === 'ls') return out({ blocks: state.blocks[flag('-s')] });
+    if (args[0] === 'block' && args[1] === 'call') {
+      const bid = flag('-b');
+      const method = args[args.indexOf(bid) + 1];
+      if (method === 'write') return out({ ok: true });
+      return out(state.replies[bid][method]);
+    }
+    if (args[0] === 'send-key' || args[0] === 'window' || args[0] === 'new') return out({ ok: true });
+    return { code: 1, stdout: '', stderr: `unsupported ${args.join(' ')}` };
+  };
+  return { run, calls, state };
+}
+
+function setup(f, beat) {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-index-'));
+  mkdirSync(join(home, 'mod', 'sessions'), { recursive: true });
+  mkdirSync(join(home, 'mod', 'inbox'), { recursive: true });
+  if (beat) {
+    writeFileSync(
+      join(home, 'mod', 'sessions', `${MOD}.json`),
+      JSON.stringify({ v: 1, id: MOD, cwd: '/work/app', state: 'idle', ...beat }),
+    );
+  }
+  const ctx = {
+    config: { home, bins: { rex: '/bin/rex' } },
+    run: f.run,
+    now: () => new Date(),
+    sleep: async () => {},
+  };
+  return ctx;
+}
+
+test('a mod session inside a Rex pane is one entry with the pane title, and the pane is not listed twice', async () => {
+  const f = fakeRun();
+  const { mods, panes, sessions, desktop } = await listTargets(setup(f, { rexBlock: f.state.ids.A }));
+  assert.equal(mods.length, 1);
+  assert.equal(mods[0].kind, 'mod');
+  assert.equal(mods[0].modId, MOD);
+  assert.equal(mods[0].title, 'Plan tool');
+  assert.equal(mods[0].session, 'work');
+  assert.equal(mods[0].rexSessionId, f.state.ids.S1);
+  assert.equal(mods[0].state, 'idle');
+  assert.deepEqual(
+    panes.map((p) => p.blockId),
+    [f.state.ids.C, f.state.ids.D],
+  );
+  assert.equal(sessions.length, 2);
+  assert.equal(desktop, false);
+});
+
+test('a mod session in a blocked pane is blocked', async () => {
+  const f = fakeRun();
+  const { mods } = await listTargets(setup(f, { rexBlock: f.state.ids.D }));
+  assert.equal(mods[0].state, 'blocked');
+});
+
+test('with no heartbeat, mods is empty and the panes are exactly the Rex panes', async () => {
+  const f = fakeRun();
+  const { mods, panes, rexError } = await listTargets(setup(f));
+  assert.deepEqual(mods, []);
+  assert.deepEqual(
+    panes.map((p) => p.blockId),
+    [f.state.ids.A, f.state.ids.C, f.state.ids.D],
+  );
+  assert.equal(rexError, undefined);
+});
+
+test('a Rex failure with a live mod gives rexError; with no mod it throws', async () => {
+  const run = async () => {
+    throw Object.assign(new Error('spawn rex ENOENT'), { code: 'ENOENT' });
+  };
+  const f = { run };
+  const live = await listTargets(setup(f, { cwd: '/work/app' }));
+  assert.equal(live.mods.length, 1);
+  assert.deepEqual(live.panes, []);
+  assert.deepEqual(live.sessions, []);
+  assert.equal(live.desktop, false);
+  assert.equal(live.rexError, 'rex not found');
+  await assert.rejects(listTargets(setup(f)), /rex not found/);
+});
+
+test('an unwritable home does not hide the Rex panes', async () => {
+  const f = fakeRun();
+  const ctx = setup(f);
+  const blocker = join(ctx.config.home, 'blocker');
+  writeFileSync(blocker, 'x');
+  ctx.config.home = join(blocker, 'home'); // mkdir under a file fails with ENOTDIR
+  const { mods, panes } = await listTargets(ctx);
+  assert.deepEqual(mods, []);
+  assert.equal(panes.length, 3);
+});
+
+test('sendTo routes a mod target to the mod mailbox, not to rex', async () => {
+  const f = fakeRun();
+  const ctx = setup(f); // no heartbeat: the mod adapter refuses, and rex is never called
+  await assert.rejects(sendTo(ctx, { kind: 'mod', modId: MOD }, { text: 't', submit: true }), /no longer running/);
+  assert.equal(f.calls.length, 0);
+});
