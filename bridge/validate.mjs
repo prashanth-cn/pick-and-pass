@@ -1,0 +1,96 @@
+import { homedir } from 'node:os';
+import { isAbsolute } from 'node:path';
+
+const OPS = ['ping', 'stage', 'targets', 'send', 'discard'];
+const KINDS = ['rex-pane', 'new-session', 'desktop'];
+const PICK_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
+const BLOCK_ID = /^block:[0-9a-f-]{36}$/;
+const SESSION_ID = /^session:[0-9a-f-]{36}$/;
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+export const isPickId = (s) => typeof s === 'string' && PICK_ID.test(s);
+
+const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const decodedLength = (b64) => Math.floor((b64.length * 3) / 4);
+
+function str(obj, key, max, { min = 0 } = {}) {
+  const v = obj[key];
+  if (typeof v !== 'string') throw new Error(`${key} must be a string`);
+  if (v.length < min) throw new Error(`${key} is empty`);
+  if (v.length > max) throw new Error(`${key} is longer than ${max} characters`);
+  return v;
+}
+
+function validateTarget(t) {
+  if (!isObject(t)) throw new Error('target must be an object');
+  if (!KINDS.includes(t.kind)) throw new Error('target.kind is not supported');
+  if (t.kind === 'rex-pane') {
+    if (typeof t.blockId !== 'string' || !BLOCK_ID.test(t.blockId)) throw new Error('target.blockId is invalid');
+  }
+  if (t.kind === 'rex-pane' || (t.kind === 'new-session' && t.sessionId !== undefined)) {
+    if (typeof t.sessionId !== 'string' || !SESSION_ID.test(t.sessionId))
+      throw new Error('target.sessionId is invalid');
+  }
+  if (t.kind === 'new-session') {
+    if (typeof t.cwd !== 'string') throw new Error('target.cwd must be a string');
+    const cwd = t.cwd === '~' || t.cwd.startsWith('~/') ? homedir() + t.cwd.slice(1) : t.cwd;
+    if (!isAbsolute(cwd)) throw new Error('target.cwd must be an absolute path');
+  }
+  if (t.label !== undefined) str(t, 'label', 200);
+}
+
+function validateImage(image) {
+  if (!isObject(image)) throw new Error('image must be an object');
+  str(image, 'url', 4096);
+  if ('error' in image) return str(image, 'error', 300);
+  str(image, 'mime', 100);
+  if (decodedLength(str(image, 'base64', 14_000_000)) > 10 * 1024 * 1024) throw new Error('image is larger than 10 MB');
+}
+
+function validatePick(p) {
+  if (!isObject(p)) throw new Error('pick must be an object');
+  const url = str(p, 'url', 4096, { min: 1 });
+  try {
+    new URL(url);
+  } catch {
+    throw new Error('pick.url is not a valid URL');
+  }
+  str(p, 'selector', 2000);
+  str(p, 'tag', 40);
+  for (const [name, keys] of [
+    ['rect', ['x', 'y', 'width', 'height']],
+    ['viewport', ['width', 'height']],
+  ]) {
+    if (!isObject(p[name]) || !keys.every((k) => isNum(p[name][k])))
+      throw new Error(`pick.${name} must hold finite numbers`);
+  }
+  if (!isNum(p.scale) || p.scale <= 0) throw new Error('pick.scale must be a number above 0');
+  if (typeof p.clipped !== 'boolean') throw new Error('pick.clipped must be true or false');
+  if (typeof p.region !== 'boolean') throw new Error('pick.region must be true or false');
+  const png = str(p, 'shotPng', 40_000_000, { min: 1 });
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(png)) throw new Error('pick.shotPng is not base64');
+  if (!Buffer.from(png.slice(0, 12), 'base64').subarray(0, 8).equals(PNG)) throw new Error('pick.shotPng is not a PNG');
+  if (p.html !== undefined) str(p, 'html', 60000);
+  if (p.styles !== undefined && (!isObject(p.styles) || Object.keys(p.styles).length > 40)) {
+    throw new Error('pick.styles must be an object with at most 40 keys');
+  }
+  if (p.text !== undefined) str(p, 'text', 4000);
+  if (p.image !== undefined) validateImage(p.image);
+}
+
+// Returns req when valid; throws Error with a plain reason (never the offending value).
+export function validateRequest(req) {
+  if (!isObject(req)) throw new Error('request must be an object');
+  if (!OPS.includes(req.op)) throw new Error('unknown op');
+  if (req.op === 'stage') validatePick(req.pick);
+  if (req.op === 'send' || req.op === 'discard') {
+    if (!isPickId(req.pickId)) throw new Error('pickId is invalid');
+  }
+  if (req.op === 'send') {
+    str(req, 'prompt', 20000, { min: 1 });
+    validateTarget(req.target);
+    if (typeof req.submit !== 'boolean') throw new Error('submit must be true or false');
+  }
+  return req;
+}

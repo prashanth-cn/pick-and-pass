@@ -1,0 +1,20 @@
+import { execFile } from 'node:child_process';
+
+// The only place the bridge starts another program: argv array, no shell.
+export function run(file, args, { input, timeoutMs = 5000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      file,
+      args,
+      { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8' },
+      (err, stdout, stderr) => {
+        if (err && typeof err.code !== 'number') {
+          reject(new Error(`${file} could not run: ${err.killed ? 'timed out' : err.message}`));
+          return;
+        }
+        resolve({ code: err ? err.code : 0, stdout, stderr });
+      },
+    );
+    if (input !== undefined) child.stdin.end(input);
+  });
+}

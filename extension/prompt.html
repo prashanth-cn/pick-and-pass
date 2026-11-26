@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Pick to Claude</title>
+    <link rel="stylesheet" href="prompt.css" />
+  </head>
+  <body>
+    <header>
+      <img id="thumb" alt="" />
+      <span id="size"></span>
+      <button id="close" type="button" aria-label="Cancel">✕</button>
+    </header>
+    <textarea id="prompt" rows="3" placeholder="What should Claude do with this element?"></textarea>
+    <select id="target" aria-label="Send to" disabled></select>
+    <div class="row">
+      <label><input id="submit" type="checkbox" checked /> Press Enter after pasting</label>
+      <button id="send" type="button" disabled>Send</button>
+    </div>
+    <div id="status" role="status"></div>
+    <script src="lib/targets.js"></script>
+    <script src="prompt.js"></script>
+  </body>
+</html>

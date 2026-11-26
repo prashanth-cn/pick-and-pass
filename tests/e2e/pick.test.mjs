@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { makeFakeRex } from '../fixtures/fake-rex-setup.mjs';
+import { launchWithExtension } from './harness.mjs';
+import { startServer } from './server.mjs';
+
+const FAILED_D =
+  'Failed: Claude in that pane is waiting for your answer (permission or question). Answer it, then send again.';
+
+let h;
+let server;
+let cspServer;
+let fake;
+let home;
+let picks;
+let page;
+const timings = {};
+
+const ids = () => fake.state.ids;
+const promptFrame = (p) => p.frames().find((f) => f.url().includes('/prompt.html'));
+
+async function waitFor(fn, { timeout = 5000, what = 'condition' } = {}) {
+  const t0 = Date.now();
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() - t0 > timeout) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+async function startPicker(base) {
+  const t0 = Date.now();
+  await h.sw.evaluate(async (pattern) => {
+    const [tab] = await chrome.tabs.query({ url: pattern });
+    await startPicker(tab.id);
+  }, `${base}/*`);
+  return Date.now() - t0;
+}
+
+async function hoverCard(p) {
+  const box = await p.locator('#card').boundingBox();
+  const at = { x: box.x + 10, y: box.y + 10 };
+  await p.mouse.move(at.x, at.y);
+  await waitFor(() => p.evaluate(() => document.querySelector('[data-p2c-rect]')?.dataset.p2cRect), {
+    what: 'overlay rect',
+  });
+  return at;
+}
+
+async function pickCard(p, base) {
+  const overlay = await startPicker(base);
+  const at = await hoverCard(p);
+  const t0 = Date.now();
+  await p.mouse.click(at.x, at.y);
+  const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+  await frame.waitForFunction(() => document.activeElement?.id === 'prompt');
+  const prompt = Date.now() - t0;
+  const t1 = Date.now();
+  await frame.waitForFunction(
+    () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
+  );
+  return { frame, overlay, prompt, targets: Date.now() - t1 };
+}
+
+const pickDirs = () => (existsSync(picks) ? readdirSync(picks) : []);
+const writeCalls = () => fake.calls().filter((c) => c.argv.includes('write'));
+
+before(async () => {
+  home = mkdtempSync(join(tmpdir(), 'p2c-home-'));
+  picks = join(home, 'picks');
+  fake = makeFakeRex();
+  server = await startServer();
+  cspServer = await startServer({ headers: { 'Content-Security-Policy': "frame-src 'none'; default-src 'self'" } });
+  h = await launchWithExtension({ env: { P2C_HOME: home, ...fake.env } });
+  page = await h.context.newPage();
+  await page.goto(`${server.url}/page.html`);
+  await page.bringToFront();
+});
+
+after(async () => {
+  await h?.close();
+  await server?.close();
+  await cspServer?.close();
+});
+
+test('a: pick, prompt, send to the idle pane as one bracketed paste', async () => {
+  const { frame, overlay, prompt, targets } = await pickCard(page, server.url);
+  Object.assign(timings, { overlay, prompt, targets });
+
+  const rect = await page.evaluate(() => {
+    const r = document.querySelector('#card').getBoundingClientRect();
+    return [r.left, r.top, r.width, r.height].map(Math.round).join(',');
+  });
+  assert.equal(rect, '100,120,300,150');
+  assert.equal(await page.evaluate(() => window.clicked), undefined, 'the page must not see the click');
+
+  const options = await frame.$$eval('#target option', (os) => os.map((o) => o.textContent));
+  assert.deepEqual(options, [
+    'Plan tool — /tmp/p2c-a · work',
+    'Busy one — /tmp/p2c-c · work · working',
+    'Needs answer — /tmp/p2c-d · other · waiting for you',
+  ]);
+
+  await frame.locator('#prompt').fill('make this blue');
+  const t0 = Date.now();
+  await frame.locator('#prompt').press('Enter');
+  await frame.waitForFunction(() => document.querySelector('#status').textContent === 'Sent to Plan tool');
+  timings.send = Date.now() - t0;
+
+  const calls = fake.calls();
+  const i = calls.findIndex((c) => c.argv.includes('write'));
+  assert.ok(i >= 0, 'no write call');
+  const write = calls[i];
+  assert.deepEqual(write.argv, ['block', 'call', '-s', ids().S1, '-b', ids().A, 'write', '-']);
+  const { data } = JSON.parse(write.stdin);
+  assert.ok(data.startsWith('\x1b[200~make this blue\n\n<picked-element'), data.slice(0, 60));
+  assert.ok(data.endsWith('</picked-element>\x1b[201~'));
+  assert.deepEqual(calls[i + 1].argv, ['send-key', '-s', ids().S1, '-b', ids().A, 'enter']);
+
+  const shot = /^screenshot: (.+)$/m.exec(data)[1];
+  assert.ok(existsSync(shot), shot);
+  const png = readFileSync(shot);
+  const [w, hgt] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+  assert.ok(Math.abs(w - 600) <= 2 && Math.abs(hgt - 300) <= 2, `${w}x${hgt}`);
+
+  await waitFor(() => !promptFrame(page), { timeout: 3000, what: 'iframe to close' });
+});
+
+test('b: the last used pane is preselected', async () => {
+  const { frame } = await pickCard(page, server.url);
+  assert.equal(await frame.locator('#target').inputValue(), `rex:${ids().A}`);
+});
+
+test('c: a blocked pane is refused and the text stays', async () => {
+  const frame = promptFrame(page);
+  await frame.locator('#target').selectOption(`rex:${ids().D}`);
+  await frame.locator('#prompt').fill('please read this');
+  await frame.locator('#send').click();
+  await frame.waitForFunction((t) => document.querySelector('#status').textContent === t, FAILED_D);
+  assert.equal(await frame.locator('#prompt').inputValue(), 'please read this');
+  assert.equal(
+    writeCalls().filter((c) => c.argv.includes(ids().D)).length,
+    0,
+    'nothing may be typed into the blocked pane',
+  );
+});
+
+test('d: Esc while hovering leaves no pick; Esc in the prompt deletes the pick', async () => {
+  await page.reload();
+  const before = pickDirs();
+  await startPicker(server.url);
+  await hoverCard(page);
+  await page.keyboard.press('Escape');
+  await waitFor(() => page.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+  assert.deepEqual(
+    pickDirs().filter((n) => !before.includes(n)),
+    [],
+  );
+
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+  await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
+});
+
+test('e: the prompt iframe loads on a page with CSP frame-src none', async () => {
+  const csp = await h.context.newPage();
+  await csp.goto(`${cspServer.url}/page.html`);
+  await csp.bringToFront();
+  const { frame } = await pickCard(csp, cspServer.url);
+  assert.ok(await frame.evaluate(() => document.activeElement?.id === 'prompt'));
+  await csp.close();
+});
+
+test('f: timings', () => {
+  console.log(
+    `REVIEW-NOTE: e2e timings overlay=${timings.overlay} prompt=${timings.prompt} targets=${timings.targets} send=${timings.send}`,
+  );
+});
