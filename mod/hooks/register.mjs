@@ -16,17 +16,20 @@ export const QUEUE_AFTER_MS = 2500;
 export const MAX_TEXT = 100000;
 
 export const rootOf = (home) => `${home}/Library/Caches/pick-to-claude/mod`;
+// An absolute path: posix, or a Windows drive.
+const ABS = /^(\/|[A-Za-z]:[\\/])/;
+
 // The mailbox folder: P2C_HOME, then Windows' LOCALAPPDATA, then the macOS cache folder when it exists (install makes
 // it), else XDG_CACHE_HOME or ~/.cache. Returns '' when no folder can be named.
 export async function modRoot($, home) {
-  const p2c = await $.env.get('P2C_HOME');
+  const p2c = await $.env.get('P2C_HOME'); // empty counts as unset, as in the bridge
   if (p2c) return `${p2c}/mod`;
   const local = await $.env.get('LOCALAPPDATA');
-  if (local) return `${local}/pick-to-claude-cache/mod`;
+  if (local && ABS.test(local)) return `${local}/pick-to-claude-cache/mod`;
   if (!home) return '';
   if (await $.fs.exists(`${home}/Library/Caches/pick-to-claude`)) return rootOf(home);
   const xdg = await $.env.get('XDG_CACHE_HOME');
-  return `${xdg || `${home}/.cache`}/pick-to-claude/mod`;
+  return `${xdg && ABS.test(xdg) ? xdg : `${home}/.cache`}/pick-to-claude/mod`;
 }
 const cut = (s, max) => String(s).replace(CONTROL_ALL, '').slice(0, max);
 

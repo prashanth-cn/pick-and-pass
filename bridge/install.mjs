@@ -2,6 +2,7 @@ import { chmodSync, copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync,
 import { homedir } from 'node:os';
 import { basename, dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hostDirs, onlyFromArgv, registeredLine } from './browsers.mjs';
 import { APP_DIR, MIN_CLAUDE, NAME } from './config.mjs';
 import { extensionId } from './extension-id.mjs';
 import { platformPaths } from './platform.mjs';
@@ -9,8 +10,8 @@ import { run } from './run.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 
-export const nmhDir = () =>
-  join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts');
+// Chrome's NativeMessagingHosts folder on this OS (undefined on win32, which uses the registry).
+export const nmhDir = (opts = {}) => hostDirs({ ...opts, only: ['chrome'] })[0]?.dir;
 
 export function hostManifest({ hostSh, id }) {
   return {
@@ -49,7 +50,15 @@ const ownDir = (base) => {
 };
 
 // Copies the host and its imports into base/bridge, writes config.json and host.sh there, and registers the host.
-export function installHost({ src, base, nmh, node, config, hostFile = platformPaths().hostFile }) {
+export function installHost({
+  src,
+  base,
+  nmh,
+  nmhs = nmh ? [nmh] : [],
+  node,
+  config,
+  hostFile = platformPaths().hostFile,
+}) {
   ownDir(base);
   const files = runtimeFiles(src);
   const dest = join(base, 'bridge');
@@ -62,15 +71,19 @@ export function installHost({ src, base, nmh, node, config, hostFile = platformP
   const hostSh = join(dest, hostFile);
   writeFileSync(hostSh, hostScript(node, dest));
   chmodSync(hostSh, 0o755);
-  mkdirSync(nmh, { recursive: true });
-  const manifestFile = join(nmh, `${NAME}.json`);
-  writeFileSync(manifestFile, `${JSON.stringify(hostManifest({ hostSh, id: config.extensionId }), null, 2)}\n`);
-  return { dest, hostSh, manifestFile };
+  const text = `${JSON.stringify(hostManifest({ hostSh, id: config.extensionId }), null, 2)}\n`;
+  const manifestFiles = nmhs.map((dir) => {
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${NAME}.json`);
+    writeFileSync(file, text);
+    return file;
+  });
+  return { dest, hostSh, manifestFile: manifestFiles[0], manifestFiles };
 }
 
-export function uninstallHost({ base, nmh }) {
+export function uninstallHost({ base, nmh, nmhs = nmh ? [nmh] : [] }) {
   ownDir(base);
-  rmSync(join(nmh, `${NAME}.json`), { force: true });
+  for (const dir of nmhs) rmSync(join(dir, `${NAME}.json`), { force: true });
   rmSync(base, { recursive: true, force: true });
 }
 
@@ -106,10 +119,14 @@ export function stableNode(execPath, candidates, real = realpathSync) {
 export const nodeWarning = (node) =>
   `Warning: node is at ${node}, in a folder macOS keeps from Chrome. Install node elsewhere (for example with Homebrew) and run "just install" again.`;
 
-export const uninstallSummary = (modRemoved) =>
-  modRemoved
-    ? 'Removed the native messaging host, the bridge copy in ~/Library/Application Support/pick-to-claude and the Claude Code mod. Picks stay in ~/Library/Caches/pick-to-claude.'
-    : 'Removed the native messaging host and the bridge copy in ~/Library/Application Support/pick-to-claude. Picks stay in ~/Library/Caches/pick-to-claude.';
+// ~ for the home folder, but only at a folder boundary.
+const tilde = (p, home) => (p === home || /^[\\/]/.test(p.slice(home.length)) ? `~${p.slice(home.length)}` : p);
+
+export const uninstallSummary = (modRemoved, paths = platformPaths(), home = homedir()) => {
+  const app = tilde(paths.appDir, home);
+  const mod = modRemoved ? `, the bridge copy in ${app} and the Claude Code mod` : ` and the bridge copy in ${app}`;
+  return `Removed the native messaging host${mod}. Picks stay in ${tilde(paths.cacheDir, home)}.`;
+};
 
 // The Claude Code mod: a folder marketplace (mod/) holding one plugin, both named like MOD_NAME.
 export const MOD_NAME = 'pick-to-claude';
@@ -197,7 +214,7 @@ async function which(name) {
 
 // The Read rule for the picks folder, with ~ for the home folder; always forward slashes.
 export function readRule(cacheDir, home) {
-  const shown = cacheDir.startsWith(home) ? `~${cacheDir.slice(home.length)}` : cacheDir;
+  const shown = tilde(cacheDir, home);
   return `Read(${shown.replaceAll('\\', '/')}/**)`;
 }
 
@@ -210,6 +227,8 @@ export function claudeVersionWarning(stdout) {
 }
 
 async function main() {
+  const only = onlyFromArgv(process.argv.slice(2));
+  const targets = hostDirs({ only });
   const manifest = JSON.parse(readFileSync(join(REPO, 'extension', 'manifest.json'), 'utf8'));
   const id = extensionId(manifest.key);
   const rex = await which('rex');
@@ -236,7 +255,7 @@ async function main() {
   const { dest } = installHost({
     src: join(REPO, 'bridge'),
     base: APP_DIR,
-    nmh: nmhDir(),
+    nmhs: targets.map((t) => t.dir),
     node,
     config,
   });
@@ -245,6 +264,7 @@ async function main() {
   mkdirSync(join(home, 'mod', 'sessions'), { recursive: true, mode: 0o700 });
   mkdirSync(join(home, 'mod', 'inbox'), { recursive: true, mode: 0o700 });
   console.log(`Installed the native messaging host for extension ${id}.`);
+  console.log(registeredLine(targets.map((t) => t.name)));
   console.log(installNote(dest));
   if (protectedNode(node, homedir())) console.log(nodeWarning(node));
   if (claude) for (const line of await installMod({ claude, repo: REPO })) console.log(line);
