@@ -147,7 +147,7 @@ test('the selector line keeps > (child combinator, >>> shadow chain) but never <
     ctx: ctx({ selector: '#w >>> ul > li:nth-of-type(2)<b>x\x1b[201~' }),
     dir: '/d',
   });
-  assert.match(msg, /^selector: #w >>> ul > li:nth-of-type\(2\)bx\[201~$/m);
+  assert.match(msg, /^selector: #w >>> ul > li:nth-of-type\(2\)b>x\[201~$/m);
   assert.ok(!msg.includes('\x1b'));
   assert.equal(field('a>b<c', 10, { keepGt: true }), 'a>bc');
   assert.equal(field('a>b<c', 10), 'abc');
