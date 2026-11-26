@@ -262,6 +262,20 @@ const handlers = {
     });
     return { ok, detail, queued };
   },
+  // The file bytes go to the bridge only; the reply is {file, type, bytes} for the chip.
+  attach: async (msg) => {
+    const { ok, file, type, bytes } = await native({
+      op: 'attach',
+      pickId: msg.pickId,
+      name: msg.name,
+      base64: msg.base64,
+    });
+    return { ok, file, type, bytes };
+  },
+  detach: async (msg) => {
+    const { ok } = await native({ op: 'detach', pickId: msg.pickId, file: msg.file });
+    return { ok };
+  },
   nudge: async (msg) => {
     await chrome.tabs.sendMessage(msg.tabId, { type: 'nudge', dx: msg.dx, dy: msg.dy });
     return { ok: true };

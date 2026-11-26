@@ -15,7 +15,13 @@ const {
   MOD_NOTE,
   modQueuedText,
 } = globalThis.P2C;
+const { toBase64 } = globalThis.P2C;
 const OTHER = 'new-other';
+// The same limits and texts as the bridge (bridge/store.mjs); the bridge checks them again.
+const ATTACH_EXTS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'txt', 'md', 'csv', 'json', 'log'];
+const MAX_FILES = 5;
+const MAX_FILE = 10 * 1024 * 1024;
+const MAX_TOTAL = 20 * 1024 * 1024;
 
 const promptBox = $('prompt');
 const select = $('target');
@@ -23,6 +29,9 @@ const submitBox = $('submit');
 const sendBtn = $('send');
 const folderBox = $('folder');
 const status = $('status');
+const chipsBox = $('chips');
+const dropBox = $('drop');
+const fileInput = $('files');
 
 let pick = null;
 let mods = [];
@@ -33,6 +42,9 @@ let newTargets = [];
 let home = '';
 let recent = {};
 let sending = false;
+let uploads = 0; // attach and detach requests queued or running
+let queue = Promise.resolve();
+let attached = []; // {file, name, bytes}: the chips
 
 function setStatus(text, isError = false) {
   status.textContent = text;
@@ -118,7 +130,98 @@ function chosenTarget() {
 }
 
 function refresh() {
-  sendBtn.disabled = sending || !pick || select.disabled;
+  sendBtn.disabled = sending || uploads > 0 || !pick || select.disabled;
+}
+
+const kbText = (bytes) => `${Math.ceil(bytes / 1024)} KB`;
+
+function renderChips() {
+  chipsBox.textContent = '';
+  chipsBox.hidden = attached.length === 0;
+  for (const a of attached) {
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    const label = document.createElement('span');
+    label.className = 'chip-name';
+    label.textContent = `${a.name} (${kbText(a.bytes)})`;
+    label.title = a.name;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '✕';
+    remove.setAttribute('aria-label', `Remove ${a.name}`);
+    remove.addEventListener('click', () => removeFile(a));
+    chip.append(label, remove);
+    chipsBox.append(chip);
+  }
+}
+
+// Every attach and detach runs strictly after the one before: the bridge checks the 5-file and 20 MB limits with a
+// read-then-write of context.json, so parallel requests could exceed them.
+function enqueue(job) {
+  uploads++;
+  refresh();
+  const run = queue.then(job);
+  queue = run
+    .catch(() => {})
+    .then(() => {
+      uploads--;
+      refresh();
+    });
+  return run;
+}
+
+function checkFile(name, size) {
+  const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+  if (!ATTACH_EXTS.includes(ext))
+    throw new Error(`${name}: this file type is not supported (images, PDF and text files only).`);
+  if (size > MAX_FILE) throw new Error(`${name} is larger than 10 MB.`);
+  if (attached.length >= MAX_FILES) throw new Error(`Too many files: at most ${MAX_FILES}.`);
+  if (attached.reduce((n, a) => n + a.bytes, 0) + size > MAX_TOTAL)
+    throw new Error('Attachments are limited to 20 MB in total.');
+}
+
+async function attachOne(file) {
+  const name = file.name || 'pasted.png';
+  checkFile(name, file.size);
+  setStatus(`Attaching ${name}…`);
+  const base64 = toBase64(await file.arrayBuffer());
+  const reply = await ask({ type: 'attach', pickId: pick.pickId, name, base64 });
+  if (!reply?.ok) throw new Error(reply?.error ?? 'No answer from the extension');
+  attached.push({ file: reply.file, name, bytes: reply.bytes });
+  renderChips();
+}
+
+// One file after the other; a refused file does not stop the rest, and the first refusal is what the status shows.
+async function addFiles(fileList) {
+  const files = [...fileList];
+  if (!files.length || !pick) return;
+  await enqueue(async () => {
+    const errors = [];
+    for (const file of files) {
+      try {
+        await attachOne(file);
+      } catch (err) {
+        errors.push(err.message);
+      }
+    }
+    if (errors.length) failure(errors[0]);
+    else setStatus('');
+  });
+}
+
+async function removeFile(a) {
+  await enqueue(async () => {
+    try {
+      const reply = await ask({ type: 'detach', pickId: pick.pickId, file: a.file });
+      if (!reply?.ok) throw new Error(reply?.error ?? 'No answer from the extension');
+      attached = attached.filter((x) => x !== a);
+      renderChips();
+      setStatus('');
+    } catch (err) {
+      failure(err.message);
+    }
+  });
+  promptBox.focus();
 }
 
 async function send() {
@@ -140,6 +243,7 @@ async function send() {
       pickId: pick.pickId,
       prompt: text,
       submit: isNew || submitBox.checked,
+      attachments: attached.map(({ name, bytes }) => ({ name, bytes })),
       target: {
         kind: target.kind,
         blockId: target.blockId,
@@ -187,6 +291,32 @@ folderBox.addEventListener('keydown', (e) => {
     e.preventDefault();
     send();
   }
+});
+$('attach').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => {
+  const picked = [...fileInput.files];
+  fileInput.value = '';
+  addFiles(picked);
+});
+const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+document.addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dropBox.hidden = false;
+});
+document.addEventListener('dragleave', (e) => {
+  if (e.relatedTarget === null) dropBox.hidden = true;
+});
+document.addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dropBox.hidden = true;
+  addFiles(e.dataTransfer.files);
+});
+promptBox.addEventListener('paste', (e) => {
+  if (!e.clipboardData?.files.length) return;
+  e.preventDefault();
+  addFiles(e.clipboardData.files);
 });
 select.addEventListener('change', onTargetChange);
 sendBtn.addEventListener('click', send);
