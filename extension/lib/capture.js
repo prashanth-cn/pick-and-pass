@@ -70,8 +70,16 @@
       return url ? { url } : null;
     }
     if (el.localName === 'svg') return { svg: el.outerHTML };
+    if (el.ownerSVGElement) return { svg: el.ownerSVGElement.outerHTML };
     const bg = /url\((["']?)(.*?)\1\)/.exec(getComputedStyle(el).backgroundImage);
     return bg?.[2] ? { url: bg[2] } : null;
+  }
+
+  // The text of an svg element (it has no innerText): its aria-label, else its direct <title>, else its text; max 2000.
+  function svgText(el) {
+    const title = [...el.children].find((c) => c.localName === 'title' && c.namespaceURI === el.namespaceURI);
+    const text = el.getAttribute('aria-label') || title?.textContent || el.textContent.trim();
+    return text.slice(0, 2000);
   }
 
   // Fetches the image with the page's own credentials; resolves {mime, base64} or {error}, never rejects.
@@ -107,7 +115,7 @@
     return image;
   }
 
-  const api = { trimHtml, pickStyles, imageSource, fetchImage, guardImage, STYLE_PROPS };
+  const api = { trimHtml, pickStyles, imageSource, svgText, fetchImage, guardImage, STYLE_PROPS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else globalThis.P2C = Object.assign(globalThis.P2C || {}, api);
 })();

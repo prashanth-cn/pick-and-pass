@@ -146,3 +146,49 @@ test('fetchImage returns mime and base64, or an error and never rejects', async 
   assert.equal(r.bad.mime, undefined);
   assert.match(r.bad.error, /blocked/);
 });
+
+const SVG_HTML = `<!doctype html><html><body>
+  <svg id="chart" width="100" height="50"><g id="g"><rect id="bar" width="10" height="10" /></g></svg>
+  <svg width="100" height="50">
+    <rect id="labelled" aria-label="March: 42"><title>Ignored</title></rect>
+    <rect id="titled"><title>Title text</title><text>inner</text></rect>
+    <text id="plain"> Plain text </text>
+    <g id="nested"><g><title>Deep title</title></g><text>Direct text</text></g>
+    <text id="long">${'x'.repeat(3000)}</text>
+  </svg>
+</body></html>`;
+
+const runSvg = (fn) =>
+  withPage(SVG_HTML, async (page) => {
+    await page.addScriptTag({ content: lib('bytes.js') });
+    await page.addScriptTag({ content: lib('capture.js') });
+    return page.evaluate(fn);
+  });
+
+test('svg-a: imageSource of a rect inside an inline svg is the owner svg markup', async () => {
+  const r = await runSvg(() => {
+    const q = (s) => P2C.imageSource(document.querySelector(s));
+    return { bar: q('#bar'), g: q('#g'), svg: q('#chart') };
+  });
+  assert.match(r.bar.svg, /^<svg id="chart"[^>]*><g id="g"><rect id="bar"/);
+  assert.equal(r.g.svg, r.bar.svg);
+  assert.equal(r.svg.svg, r.bar.svg);
+});
+
+test('svg-b: svgText prefers aria-label, then title, then textContent', async () => {
+  const r = await runSvg(() => {
+    const q = (s) => P2C.svgText(document.querySelector(s));
+    return {
+      labelled: q('#labelled'),
+      titled: q('#titled'),
+      plain: q('#plain'),
+      nested: q('#nested'),
+      long: q('#long'),
+    };
+  });
+  assert.equal(r.labelled, 'March: 42');
+  assert.equal(r.titled, 'Title text');
+  assert.equal(r.plain, 'Plain text');
+  assert.equal(r.nested, 'Deep titleDirect text'); // only a direct <title> child counts; this falls to textContent
+  assert.equal(r.long.length, 2000);
+});
