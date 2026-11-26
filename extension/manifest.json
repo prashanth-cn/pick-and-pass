@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Pick to Claude",
+  "version": "0.1.0",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoI0x42mZzi6ygiLXVRNSQtEVyxhgElEqMFOzy2Fw7l2HORvdEjTTXv91RDJvrqJkUVPUyceU8aERoCX8JuQZ+UQvrZwJrgnc093FDLXtdYyxnwqlGV9mFpBQLy8HJJKbTpfRNLAURDRSBHxQY3ize9MmDPsG+chNOFRuSqDa9OmFerUZgY74A7a/of5FZ5lQ/2+eExB4O8CYxHkWnOpKWlTdJbhZt3pJ9CVGnIE5d71HqiM6iAFBIaQ6novvfTYF8n8JA06coV2hatzo3Q+GbVhsg7vA5rFgPYUwqI+XwkHLY5+t4C4bjbbrvVoem7N2oDY6v3HYhTvPUKQAWmPxIwIDAQAB",
+  "permissions": ["activeTab", "scripting", "nativeMessaging", "storage"],
+  "background": { "service_worker": "sw.js" },
+  "action": { "default_title": "Pick an element for Claude" },
+  "commands": {
+    "start-pick": {
+      "suggested_key": { "default": "Alt+Shift+C", "mac": "Alt+Shift+C" },
+      "description": "Pick an element for Claude"
+    }
+  },
+  "web_accessible_resources": [{ "resources": ["prompt.html"], "matches": ["<all_urls>"] }]
+}

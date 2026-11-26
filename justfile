@@ -1,0 +1,68 @@
+# Project tasks. Run `just` to list them. Recipes run in bash; arguments after a recipe name pass through.
+
+set shell := ["bash", "-cu"]
+set positional-arguments
+
+# List the recipes
+default:
+    @just --list --unsorted
+
+# --- develop ---
+
+# Once: install the packages and the Playwright Chromium the DOM and e2e tests use
+setup:
+    npm ci && npx playwright install chromium
+
+# Format the code
+fmt:
+    npx biome format --write .
+
+# Lint the code
+lint:
+    npx biome lint .
+
+# Unit tests (logic)
+test:
+    node --test 'tests/unit/**/*.test.mjs'
+
+# DOM tests (Playwright Chromium pages)
+test-dom:
+    node --test 'tests/dom/**/*.test.mjs'
+
+# End-to-end tests (Chromium with the extension loaded)
+e2e:
+    node --test 'tests/e2e/**/*.test.mjs'
+
+# Everything a commit needs: format and lint check, then all three test suites
+check:
+    npx biome ci . && just test && just test-dom && just e2e
+
+# Write the native messaging host and print the setup steps (owner only; builders never run this)
+install:
+    node bridge/install.mjs
+
+# Remove the native messaging host (owner only)
+uninstall:
+    node bridge/uninstall.mjs
+
+# Check the real rex adapter in a throwaway Rex session (owner or main session only)
+smoke-rex:
+    node tests/smoke/rex.mjs
+
+# Remove test output (the land step calls this with --all after a lock file change)
+clean *args:
+    rm -rf test-results
+
+# --- build and review flow ---
+
+# Review feat/<f> in the main folder: merge into release/<f>, run .config/review-steps (--reuse, --dry-run, --status)
+review *args:
+    scripts/review.sh "$@"
+
+# Land a reviewed release/<f> into main, tidy branches and worktrees, clean (--dry-run)
+land *args:
+    scripts/land.sh "$@"
+
+# Branch feat/<f> from main in the shared builder folder .worktrees/build (--own, --base, --after, --resume, --no-seed, --dry-run)
+worktree *args:
+    scripts/worktree.sh "$@"

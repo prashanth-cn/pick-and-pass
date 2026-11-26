@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+const manifest = JSON.parse(readFileSync(new URL('../../extension/manifest.json', import.meta.url), 'utf8'));
+
+test('L5: permissions are exactly activeTab, scripting, nativeMessaging, storage', () => {
+  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'nativeMessaging', 'scripting', 'storage']);
+});
+
+test('L5: no host_permissions and no content_scripts', () => {
+  assert.equal('host_permissions' in manifest, false);
+  assert.equal('content_scripts' in manifest, false);
+  assert.equal('optional_host_permissions' in manifest, false);
+});
+
+test('L5: web_accessible_resources is only prompt.html for all URLs', () => {
+  assert.deepEqual(manifest.web_accessible_resources, [{ resources: ['prompt.html'], matches: ['<all_urls>'] }]);
+});

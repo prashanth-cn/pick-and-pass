@@ -1,0 +1,7 @@
+deps: npm ci
+lint: npx biome ci .
+unit: node --test 'tests/unit/**/*.test.mjs'
+dom: node --test 'tests/dom/**/*.test.mjs'
+e2e: node --test 'tests/e2e/**/*.test.mjs'
+@clean-on: package-lock.json
+@text-paths: extension bridge

@@ -1,0 +1,9 @@
+{
+  "name": "pick-to-claude",
+  "version": "0.1.0",
+  "private": true,
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "playwright": "1.65.1"
+  }
+}
