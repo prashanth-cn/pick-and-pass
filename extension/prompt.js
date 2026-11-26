@@ -271,6 +271,7 @@ async function send() {
       pickId: pick.pickId,
       prompt: text,
       submit: isNew || submitBox.checked,
+      attachments: attached.map(({ name, bytes }) => ({ name, bytes })),
       target: {
         kind: target.kind,
         blockId: target.blockId,

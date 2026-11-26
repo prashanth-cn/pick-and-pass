@@ -6,6 +6,9 @@ const submitBox = $('submit');
 const sceneBox = $('scene');
 const daysInput = $('days');
 const daysNote = $('days-note');
+const historyBox = $('history');
+const historyDays = $('history-days');
+const historyNote = $('history-note');
 const bridge = $('bridge');
 
 async function checkBridge() {
@@ -42,13 +45,35 @@ daysInput.addEventListener('change', async () => {
   checkBridge(); // the next native request carries the new value
 });
 
+historyBox.addEventListener('change', () => chrome.storage.local.set({ historyOn: historyBox.checked }));
+
+historyDays.addEventListener('change', async () => {
+  const n = Number(historyDays.value);
+  if (!Number.isInteger(n) || n < 1 || n > 365) {
+    historyNote.className = 'error';
+    historyNote.textContent = 'Enter a whole number from 1 to 365.';
+    return;
+  }
+  historyNote.className = '';
+  historyNote.textContent = '';
+  await chrome.storage.local.set({ historyDays: n });
+});
+
 $('change-shortcut').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
 
 async function init() {
-  const saved = await chrome.storage.local.get({ submit: true, retentionDays: 7, sceneAdapters: true });
+  const saved = await chrome.storage.local.get({
+    submit: true,
+    retentionDays: 7,
+    sceneAdapters: true,
+    historyOn: true,
+    historyDays: 30,
+  });
   submitBox.checked = saved.submit;
   sceneBox.checked = saved.sceneAdapters;
   daysInput.value = saved.retentionDays;
+  historyBox.checked = saved.historyOn;
+  historyDays.value = saved.historyDays;
   showShortcut();
   checkBridge();
 }

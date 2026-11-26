@@ -1,0 +1,153 @@
+// History of what was sent, kept in this extension's own IndexedDB (never readable by page scripts; no log, no file).
+// Pure helpers first (unit-tested), then the IndexedDB wrapper (browser only; the e2e tests cover it).
+(() => {
+  const BIG_IMAGE = 2_000_000;
+  const HOUR = 3_600_000;
+  const DAY = 86_400_000;
+  const LIMITS = { max: 500, maxBytes: 200e6 };
+
+  // delivered: the mod acked; sent: Rex paste or new session; unconfirmed: the mod did not ack in time (it may still arrive).
+  function sendStatus(kind, reply, error) {
+    if (error !== undefined && error !== null) {
+      return String(error).startsWith('That Claude Code session did not confirm') ? 'unconfirmed' : 'failed';
+    }
+    if (reply?.queued) return 'queued';
+    return kind === 'mod' ? 'delivered' : 'sent';
+  }
+
+  // The staged pick as history keeps it: an image over 2 MB is replaced by a note.
+  function storedPick(payload) {
+    const image = payload?.image;
+    if (image?.base64 && image.base64.length > BIG_IMAGE) {
+      return { ...payload, image: { url: image.url, error: 'not kept in history (larger than 2 MB)' } };
+    }
+    return payload;
+  }
+
+  // Which records to delete. sends: [{id, t, pickId}], picks: [{pickId, t, bytes}].
+  // Order: sends older than `days`, the oldest sends beyond `max`, then the oldest sends until the picks that are left
+  // fit in `maxBytes`. A pick goes when no send keeps it and it is older than 1 h (a pick still open in a prompt stays).
+  function pruneSelect(sends, picks, { now, days, max = LIMITS.max, maxBytes = LIMITS.maxBytes }) {
+    const byAge = [...sends].sort((a, b) => a.t - b.t || a.id - b.id);
+    const cutoff = now - days * DAY;
+    const sendIds = byAge.filter((s) => s.t < cutoff).map((s) => s.id);
+    const kept = byAge.filter((s) => s.t >= cutoff);
+    while (kept.length > max) sendIds.push(kept.shift().id);
+
+    const refs = new Map();
+    for (const s of kept) refs.set(s.pickId, (refs.get(s.pickId) ?? 0) + 1);
+    const pickOf = new Map(picks.map((p) => [p.pickId, p]));
+    const orphan = (p) => !refs.get(p.pickId) && p.t < now - HOUR;
+    let total = picks.reduce((n, p) => n + (orphan(p) ? 0 : p.bytes), 0);
+    while (total > maxBytes && kept.length) {
+      const s = kept.shift();
+      sendIds.push(s.id);
+      refs.set(s.pickId, refs.get(s.pickId) - 1);
+      const p = pickOf.get(s.pickId);
+      if (p && orphan(p)) total -= p.bytes; // its last send is gone, so the pick goes too
+    }
+    return { sendIds, pickIds: picks.filter(orphan).map((p) => p.pickId) };
+  }
+
+  // --- IndexedDB (extension origin only) ---
+  const done = (req) =>
+    new Promise((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  const finished = (tx) =>
+    new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+
+  function openDb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open('p2c-history', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        // The [t, bytes] index lets prune read every pick's age and size without loading the screenshots.
+        db.createObjectStore('picks', { keyPath: 'pickId' }).createIndex('meta', ['t', 'bytes']);
+        db.createObjectStore('sends', { keyPath: 'id', autoIncrement: true }).createIndex('t', 't');
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  const put = async (db, store, value) => {
+    const tx = db.transaction(store, 'readwrite');
+    const key = await done(tx.objectStore(store).put(value));
+    await finished(tx);
+    return key;
+  };
+  const get = (db, store, key) => done(db.transaction(store).objectStore(store).get(key));
+  const del = async (db, store, keys) => {
+    const tx = db.transaction(store, 'readwrite');
+    for (const k of keys) tx.objectStore(store).delete(k);
+    await finished(tx);
+  };
+
+  const savePick = (db, record) => put(db, 'picks', record);
+  const getPick = (db, pickId) => get(db, 'picks', pickId);
+  const deletePick = (db, pickId) => del(db, 'picks', [pickId]);
+  const addSend = (db, send) => put(db, 'sends', send);
+  const getSend = (db, id) => get(db, 'sends', id);
+  const deleteSend = (db, id) => del(db, 'sends', [id]);
+  const listSends = async (db) => (await done(db.transaction('sends').objectStore('sends').getAll())).reverse();
+  const clearAll = async (db) => {
+    const tx = db.transaction(['picks', 'sends'], 'readwrite');
+    tx.objectStore('picks').clear();
+    tx.objectStore('sends').clear();
+    await finished(tx);
+  };
+
+  // True when no send in history refers to the pick.
+  async function pickUnused(db, pickId) {
+    return !(await listSends(db)).some((s) => s.pickId === pickId);
+  }
+
+  async function pickMeta(db) {
+    const metas = [];
+    const cursor = db.transaction('picks').objectStore('picks').index('meta').openKeyCursor();
+    await new Promise((resolve, reject) => {
+      cursor.onsuccess = () => {
+        const c = cursor.result;
+        if (!c) return resolve();
+        metas.push({ pickId: c.primaryKey, t: c.key[0], bytes: c.key[1] });
+        c.continue();
+      };
+      cursor.onerror = () => reject(cursor.error);
+    });
+    return metas;
+  }
+
+  // Applies pruneSelect to what is stored. opts: {days, now?, max?, maxBytes?}.
+  async function prune(db, opts) {
+    const sends = (await listSends(db)).map(({ id, t, pickId }) => ({ id, t, pickId }));
+    const { sendIds, pickIds } = pruneSelect(sends, await pickMeta(db), { now: Date.now(), ...opts });
+    if (sendIds.length) await del(db, 'sends', sendIds);
+    if (pickIds.length) await del(db, 'picks', pickIds);
+    return { sendIds, pickIds };
+  }
+
+  const api = {
+    sendStatus,
+    storedPick,
+    pruneSelect,
+    openDb,
+    savePick,
+    getPick,
+    deletePick,
+    addSend,
+    getSend,
+    listSends,
+    deleteSend,
+    clearAll,
+    pickUnused,
+    prune,
+  };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else globalThis.P2C = Object.assign(globalThis.P2C || {}, api);
+})();

@@ -70,7 +70,7 @@ Not supported yet.
 - The extension asks for four permissions and no site access.
 - Logs hold no prompt text or page content.
 - Files stay in one private folder and are deleted after 7 days.
-- History stays in your browser.
+- History stays in this browser profile (IndexedDB): prompts, targets, thumbnails and the picked page data, for 30 days by default. Turn it off or clear it in the options and the history page.
 
 To report a problem, see [SECURITY.md](SECURITY.md).
 
