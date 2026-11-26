@@ -24,6 +24,19 @@
     return payload;
   }
 
+  // What a stored pick weighs (characters of its large fields plus the thumbnail), counted after storedPick.
+  function pickBytes(stored, thumb) {
+    const p = stored ?? {};
+    return (
+      (p.shotPng?.length ?? 0) +
+      (p.html?.length ?? 0) +
+      (p.text?.length ?? 0) +
+      JSON.stringify(p.styles ?? {}).length +
+      (p.image?.base64?.length ?? 0) +
+      (thumb?.length ?? 0)
+    );
+  }
+
   // Which records to delete. sends: [{id, t, pickId}], picks: [{pickId, t, bytes}].
   // Order: sends older than `days`, the oldest sends beyond `max`, then the oldest sends until the picks that are left
   // fit in `maxBytes`. A pick goes when no send keeps it and it is older than 1 h (a pick still open in a prompt stays).
@@ -135,6 +148,7 @@
   const api = {
     sendStatus,
     storedPick,
+    pickBytes,
     pruneSelect,
     openDb,
     savePick,

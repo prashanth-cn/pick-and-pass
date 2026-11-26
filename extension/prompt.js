@@ -9,6 +9,7 @@ const {
   orderTargets,
   preselect,
   tildePath,
+  optionText,
   expandHome,
   newSessionTargets,
   modAsPane,
@@ -67,17 +68,6 @@ function ask(msg) {
   return chrome.runtime.sendMessage({ tabId, ...msg });
 }
 
-function paneText(t) {
-  const cwd = tildePath(t.cwd, home);
-  const state = t.state === 'working' ? ' · working' : t.state === 'blocked' ? ' · waiting for you' : '';
-  return `${targetLabel(t)} — ${cwd} · ${t.session}${state}`;
-}
-
-function modText(t) {
-  const state = t.state === 'working' ? ' · working' : t.state === 'blocked' ? ' · waiting for you' : '';
-  return `${targetLabel(t)} — ${tildePath(t.cwd, home)}${t.session ? ` · ${t.session}` : ''}${state}`;
-}
-
 function option(group, value, text) {
   const opt = document.createElement('option');
   opt.value = value;
@@ -90,12 +80,12 @@ function renderTargets() {
   if (mods.length) {
     const modGroup = document.createElement('optgroup');
     modGroup.label = 'Claude Code sessions (mod)';
-    for (const t of orderTargets(mods, recent)) option(modGroup, targetKey(t), modText(t));
+    for (const t of orderTargets(mods, recent)) option(modGroup, targetKey(t), optionText(t, home));
     select.append(modGroup);
   }
   const running = document.createElement('optgroup');
   running.label = 'Claude in Rex panes';
-  for (const t of orderTargets(panes, recent)) option(running, targetKey(t), paneText(t));
+  for (const t of orderTargets(panes, recent)) option(running, targetKey(t), optionText(t, home));
   const fresh = document.createElement('optgroup');
   fresh.label = 'New session';
   newTargets = newSessionTargets({ panes: [...mods.map(modAsPane), ...panes], sessions, recent, home });
@@ -354,6 +344,7 @@ promptBox.addEventListener('paste', (e) => {
 select.addEventListener('change', onTargetChange);
 sendBtn.addEventListener('click', send);
 $('close').addEventListener('click', cancel);
+$('history').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('history.html') }));
 submitBox.addEventListener('change', () => chrome.storage.local.set({ submit: submitBox.checked }));
 
 async function init() {

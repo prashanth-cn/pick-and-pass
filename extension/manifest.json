@@ -21,6 +21,9 @@
     "start-pick": {
       "suggested_key": { "default": "Alt+Shift+C", "mac": "Alt+Shift+C" },
       "description": "Pick an element for Claude"
+    },
+    "open-history": {
+      "description": "Open the pick-to-claude history"
     }
   },
   "web_accessible_resources": [{ "resources": ["prompt.html"], "matches": ["<all_urls>"] }]
