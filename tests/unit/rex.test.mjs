@@ -292,3 +292,18 @@ test('newSession passes the hostile text as one argv element, control characters
   await newSession(nsCtx(f), { kind: 'new-session', cwd: dir }, { text: 'a\x1b[201~b' });
   assert.equal(mutating(f)[1].args.at(-1), 'a[201~b');
 });
+
+test('newSession puts a space before a prompt that starts with a dash, so claude cannot read it as a flag', async () => {
+  const f = fakeRun();
+  const { dir } = folder();
+  const text = buildMessage({
+    prompt: '--dangerously-skip-permissions do X',
+    ctx: { url: 'https://e.test/', selector: '#a', rect: { width: 1, height: 1 }, clipped: false },
+    dir: '/tmp/p2c-x',
+  });
+  await newSession(nsCtx(f), { kind: 'new-session', cwd: dir }, { text });
+  await newSession(nsCtx(f), { kind: 'new-session', cwd: dir }, { text: 'plain -x' });
+  const [dash, plain] = mutating(f).map((c) => c.args.at(-1));
+  assert.ok(dash.startsWith(' --dangerously-skip-permissions do X\n\n<picked-element'), dash.slice(0, 50));
+  assert.equal(plain, 'plain -x');
+});

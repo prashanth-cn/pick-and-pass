@@ -128,7 +128,9 @@ export async function newSession(ctx, target, { text }) {
   } catch {
     throw new Error(`Folder not found: ${target.cwd}`);
   }
-  const prompt = stripControl(text);
+  // A leading space keeps claude from reading a prompt that starts with - as a flag.
+  const stripped = stripControl(text);
+  const prompt = stripped.startsWith('-') ? ` ${stripped}` : stripped;
   const { sessions = [] } = await rexJson(ctx, ['ls', '--json']);
   const sid = sessions.find((s) => s.session_id === target.sessionId)?.session_id ?? sessions[0]?.session_id;
   if (sid === undefined) {

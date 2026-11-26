@@ -1,31 +1,17 @@
 // Service worker: starts the picker, captures and crops the screenshot, talks to the native bridge.
-importScripts('lib/crop.js', 'lib/bytes.js', 'lib/capture.js', 'lib/targets.js');
+importScripts('lib/crop.js', 'lib/bytes.js', 'lib/capture.js', 'lib/targets.js', 'lib/imagewait.js');
 
 const HOST = 'com.pick_to_claude.bridge';
 const NATIVE_TIMEOUT_MS = 15000;
 // The picker's fetch gives up after 3 s; this leaves room for encoding and the message hop.
-const IMAGE_WAIT_MS = 3500;
-const { cropRect, fitWithin, toBase64, guardImage, nativeError } = globalThis.P2C;
+const IMAGE_WAIT_MS = 4500;
+const { cropRect, fitWithin, toBase64, guardImage, nativeError, createImageWaits } = globalThis.P2C;
 
 // tabId -> Promise<{pickId, thumb, size}>; the same record is kept in chrome.storage.session in case this worker restarts.
 const staging = new Map();
 
-// tabId -> {token, resolve}: the staging that waits for the picker's image message of that pick.
-const imageWaits = new Map();
-
-// A promise of the image for pick `token`: the picker's message, an error after IMAGE_WAIT_MS, or undefined when the pick is dropped.
-function expectImage(tabId, token, url) {
-  imageWaits.get(tabId)?.resolve(undefined);
-  return new Promise((resolve) => {
-    const finish = (image) => {
-      clearTimeout(timer);
-      if (imageWaits.get(tabId)?.token === token) imageWaits.delete(tabId);
-      resolve(image);
-    };
-    const timer = setTimeout(() => finish({ url, error: 'the image did not arrive in time' }), IMAGE_WAIT_MS);
-    imageWaits.set(tabId, { token, resolve: finish });
-  });
-}
+// The staging of a pick waits here for the picker's image message (lib/imagewait.js).
+const imageWaits = createImageWaits(IMAGE_WAIT_MS);
 
 async function startPicker(tabId) {
   await chrome.scripting.executeScript({
@@ -114,12 +100,12 @@ async function stagePick(tabId, info, shotUrl, imagePromise) {
 
 async function onPicked(msg, sender) {
   const tabId = sender.tab.id;
-  const imagePromise = msg.imageUrl ? expectImage(tabId, msg.token, msg.imageUrl) : undefined;
+  const imagePromise = msg.imageUrl ? imageWaits.expect(tabId, msg.token, msg.imageUrl) : undefined;
   let shotUrl;
   try {
     shotUrl = await chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: 'png' });
   } catch (err) {
-    imageWaits.get(tabId)?.resolve(undefined);
+    imageWaits.drop(tabId);
     return { type: 'error', error: err.message };
   }
   const staged = stagePick(tabId, msg, shotUrl, imagePromise);
@@ -138,14 +124,14 @@ async function currentPick(tabId) {
 
 // Drops the pick record; tells the page to remove its prompt iframe unless the picker itself asked (it is gone already).
 async function forget(tabId, { notify = true } = {}) {
-  imageWaits.get(tabId)?.resolve(undefined);
+  imageWaits.drop(tabId);
   staging.delete(tabId);
   await chrome.storage.session.remove(`pending:${tabId}`);
   if (notify) await chrome.tabs.sendMessage(tabId, { type: 'close' }).catch(() => {});
 }
 
 async function onCancel(tabId, notify) {
-  imageWaits.get(tabId)?.resolve(undefined); // a cancel must not wait for a slow image
+  imageWaits.drop(tabId); // a cancel must not wait for a slow image
   try {
     const { pickId } = await currentPick(tabId);
     await native({ op: 'discard', pickId });
@@ -156,8 +142,7 @@ async function onCancel(tabId, notify) {
 const handlers = {
   picked: onPicked,
   image: async (msg, sender) => {
-    const wait = imageWaits.get(sender.tab?.id);
-    if (wait?.token === msg.token) wait.resolve(msg.image);
+    imageWaits.deliver(sender.tab?.id, msg.token, msg.image);
     return { ok: true };
   },
   getPick: async (msg) => ({ ok: true, pick: await currentPick(msg.tabId) }),

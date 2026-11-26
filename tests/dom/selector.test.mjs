@@ -82,3 +82,79 @@ test('resolveSelector returns null for no match or a bad selector', async () => 
   assert.equal(await run(() => P2C.resolveSelector('#nope')), null);
   assert.equal(await run(() => P2C.resolveSelector('div[')), null);
 });
+
+const SHADOW_HTML = `<!doctype html><html><body>
+  <div id="widget"></div>
+  <div class="host plain"></div>
+  <div class="host plain"></div>
+</body></html>`;
+
+// An open shadow root in #widget holding two buttons and a nested host with its own open root; the two .host divs
+// get roots with identical content, so a path inside a root alone does not tell them apart.
+const buildShadow = () => {
+  const widget = document.querySelector('#widget').attachShadow({ mode: 'open' });
+  widget.innerHTML = '<button class="inner">a</button><button class="inner">b</button><div id="nest"></div>';
+  widget.querySelector('#nest').attachShadow({ mode: 'open' }).innerHTML = '<p><b>deep</b></p><p><i>deeper</i></p>';
+  for (const h of document.querySelectorAll('.host')) h.attachShadow({ mode: 'open' }).innerHTML = '<span>x</span>';
+};
+
+const runShadow = (fn, ...args) =>
+  withPage(SHADOW_HTML, async (page) => {
+    await page.addScriptTag({ content: SELECTOR_JS });
+    await page.evaluate(buildShadow);
+    return page.evaluate(fn, ...args);
+  });
+
+test('an element in an open shadow root gets host >>> path and resolves back', async () => {
+  const r = await runShadow(() => {
+    const inner = document.querySelector('#widget').shadowRoot.querySelectorAll('button')[1];
+    const sel = P2C.cssSelector(inner);
+    return { sel, ok: P2C.resolveSelector(sel) === inner };
+  });
+  assert.match(r.sel, /^#widget >>> button\.inner:nth-of-type\(2\)$/);
+  assert.ok(r.ok);
+});
+
+test('nested shadow roots chain one >>> per root', async () => {
+  const r = await runShadow(() => {
+    const deep = document.querySelector('#widget').shadowRoot.querySelector('#nest').shadowRoot.querySelector('i');
+    const sel = P2C.cssSelector(deep);
+    return { sel, ok: P2C.resolveSelector(sel) === deep };
+  });
+  assert.equal(r.sel.split(' >>> ').length, 3, r.sel);
+  assert.ok(r.sel.startsWith('#widget >>> #nest >>> '), r.sel);
+  assert.ok(r.ok);
+});
+
+test('round trip: every element in every open shadow root resolves back to itself', async () => {
+  const bad = await runShadow(() => {
+    const out = [];
+    const walk = (root) => {
+      for (const el of root.querySelectorAll('*')) {
+        const sel = P2C.cssSelector(el);
+        if (P2C.resolveSelector(sel) !== el) out.push(`${el.localName}: ${sel}`);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      }
+    };
+    walk(document);
+    return out;
+  });
+  assert.deepEqual(bad, []);
+});
+
+test('hosts with identical shadow content get different selectors', async () => {
+  const sels = await runShadow(() =>
+    [...document.querySelectorAll('.host')].map((h) => P2C.cssSelector(h.shadowRoot.firstChild)),
+  );
+  assert.equal(new Set(sels).size, 2, sels.join(' | '));
+});
+
+test('resolveSelector returns null when a host has no open shadow root or the part is bad', async () => {
+  const r = await runShadow(() => [
+    P2C.resolveSelector('#nope >>> button'),
+    P2C.resolveSelector('.plain:first-child >>> span >>> b'),
+    P2C.resolveSelector('#widget >>> button >>> b'),
+    P2C.resolveSelector('#widget >>> div['),
+  ]);
+  assert.deepEqual(r, [null, null, null, null]);
+});
