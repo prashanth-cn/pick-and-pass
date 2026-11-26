@@ -7,6 +7,8 @@
 #   scripts/worktree.sh <feature> --base B   start from B instead of main
 #   scripts/worktree.sh <feature> --after F  the folder may leave feat/F (clean, unmerged commits) for
 #                                            review: use it when F is handed to `just review F`
+#                                            (the new branch still starts from main; add
+#                                            --base feat/F when <feature> builds on F)
 #   scripts/worktree.sh <feature> --resume   switch the folder to the existing feat/<feature> (after a
 #                                            review sent it back); add --after F for the branch it leaves
 #   scripts/worktree.sh <feature> --no-seed  leave target/ empty (cold build)
@@ -250,7 +252,8 @@ if ! $own && [ -e "$dir" ]; then
     left=""
     if ! git merge-base --is-ancestor "$current" "$base"; then
         if [ -n "$after" ] && [ "$here" = "feat/$after" ]; then
-            left="left feat/$after at $(git -C "$dir" rev-parse --short HEAD) for review"
+            left="left feat/$after at $(git -C "$dir" rev-parse --short HEAD) for review; $branch starts from $base"
+            if [ "$base" != "feat/$after" ]; then left="$left, not from feat/$after (pass --base feat/$after if $feature builds on $after)"; fi
         else
             die "$dir is on ${here:-a detached HEAD}, which has commits not in $base; merge or finish it first (or pass --after <feature> to leave it for review)"
         fi
