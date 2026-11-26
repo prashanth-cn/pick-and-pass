@@ -699,6 +699,147 @@ test('sw-prune: a worker start prunes history older than historyDays', async () 
   await h.sw.evaluate(() => chrome.storage.local.set({ historyDays: 30 }));
 });
 
+const NOT_ALLOWED = 'This message is not allowed from here';
+
+test("guard-b: a prompt.html framed by another tab cannot read or cancel this tab's pick", async () => {
+  await page.reload();
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  const tabId = await tabIdOf(server.url);
+  const pb = await h.context.newPage();
+  await pb.goto(`${otherServer.url}/page.html`);
+  await pb.evaluate(
+    (src) =>
+      new Promise((resolve) => {
+        const f = document.createElement('iframe');
+        f.id = 'evil';
+        f.src = src;
+        f.addEventListener('load', resolve);
+        document.body.append(f);
+      }),
+    `chrome-extension://${h.extensionId}/prompt.html?tab=${tabId}`,
+  );
+  const evil = await waitFor(() => pb.frames().find((f) => f.url().includes('/prompt.html')), {
+    what: 'the framed prompt',
+  });
+  const viaEvil = (msg) => evil.evaluate((m) => chrome.runtime.sendMessage(m), msg);
+  assert.deepEqual(await viaEvil({ type: 'getPick', tabId }), { ok: false, error: NOT_ALLOWED });
+  assert.deepEqual(await viaEvil({ type: 'cancel', tabId, pickId: fresh[0] }), { ok: false, error: NOT_ALLOWED });
+  await waitFor(
+    () => evil.evaluate((want) => document.querySelector('#status')?.textContent === want, `Failed: ${NOT_ALLOWED}`),
+    { what: 'the framed prompt status' },
+  );
+  await sleep(300);
+  assert.ok(pickDirs().includes(fresh[0]), 'the pick folder was removed');
+  await pb.close();
+  await page.bringToFront();
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+});
+
+test("guard-c: the picker's content-script world cannot send prompt messages", async () => {
+  await page.reload();
+  const known = pickDirs();
+  await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  const tabId = await tabIdOf(server.url);
+  const viaScript = (msg) =>
+    h.sw.evaluate(
+      async ({ tabId, msg }) => {
+        const [r] = await chrome.scripting.executeScript({
+          target: { tabId },
+          world: 'ISOLATED',
+          func: (m) => chrome.runtime.sendMessage(m),
+          args: [msg],
+        });
+        return r.result;
+      },
+      { tabId, msg },
+    );
+  const base = {
+    tabId,
+    pickId: fresh[0],
+    prompt: 'x',
+    target: { kind: 'desktop' },
+    submit: false,
+    name: 'a.txt',
+    base64: '',
+    file: '1-a.txt',
+    dx: 1,
+    dy: 1,
+  };
+  for (const type of ['getPick', 'send', 'attach', 'detach', 'nudge', 'close', 'ping']) {
+    assert.deepEqual(await viaScript({ ...base, type }), { ok: false, error: NOT_ALLOWED }, type);
+  }
+  await viaScript({ type: 'cancel', tabId, pickId: fresh[0], token: 'not-the-token' });
+  await sleep(500);
+  assert.ok(pickDirs().includes(fresh[0]), 'the pick folder was removed');
+  assert.ok(promptFrame(page), 'the prompt was closed');
+  await promptFrame(page).locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+});
+
+test('trust-a: a click or Enter dispatched by the page does not pick', async () => {
+  const p = await freshPage(otherServer.url);
+  await startPicker(otherServer.url);
+  const at = await hoverCard(p);
+  const caps = () => h.sw.evaluate(() => globalThis.__p2cCaptures);
+  const c0 = await caps();
+  const known = pickDirs();
+  await p.evaluate(({ x, y }) => {
+    document
+      .querySelector('#card')
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, clientX: x, clientY: y }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  }, at);
+  await sleep(1000);
+  assert.equal(promptFrame(p), undefined);
+  assert.deepEqual(
+    pickDirs().filter((n) => !known.includes(n)),
+    [],
+  );
+  assert.equal(await caps(), c0);
+  await p.keyboard.press('Escape');
+  await waitFor(() => p.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+});
+
+test('trust-b: a pick or probe from a tab that is not in front is refused', async () => {
+  const pb = await h.context.newPage();
+  await pb.goto(`${otherServer.url}/page.html`);
+  await page.bringToFront();
+  const caps = () => h.sw.evaluate(() => globalThis.__p2cCaptures);
+  const c0 = await caps();
+  const viaScript = (msg) =>
+    h.sw.evaluate(
+      async ({ pattern, msg }) => {
+        const [tab] = await chrome.tabs.query({ url: pattern });
+        const [r] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          world: 'ISOLATED',
+          func: (m) => chrome.runtime.sendMessage(m),
+          args: [msg],
+        });
+        return r.result;
+      },
+      { pattern: `${otherServer.url}/*`, msg },
+    );
+  const fields = { token: 't', rect: { x: 0, y: 0, width: 10, height: 10 }, viewport: { width: 100, height: 100 } };
+  const NOT_ACTIVE = 'Bring this tab to the front, then pick again.';
+  assert.deepEqual(await viaScript({ type: 'probe', ...fields, point: { x: 1, y: 1 } }), {
+    ok: false,
+    error: NOT_ACTIVE,
+  });
+  assert.deepEqual(
+    await viaScript({ type: 'picked', ...fields, url: `${otherServer.url}/page.html`, selector: 'body', tag: 'body' }),
+    { type: 'error', error: NOT_ACTIVE },
+  );
+  assert.equal(await caps(), c0);
+  await pb.close();
+});
+
 test('e: the prompt iframe loads on a page with CSP frame-src none', async () => {
   const csp = await h.context.newPage();
   await csp.goto(`${cspServer.url}/page.html`);

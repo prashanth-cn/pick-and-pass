@@ -183,8 +183,27 @@ async function openPickIds() {
 // (The history page and the prompt iframe are extension pages, but both can sit in a tab, so check the url, not sender.tab.)
 const fromPage = (sender, ...pages) =>
   sender?.id === chrome.runtime.id && pages.some((p) => sender.url?.startsWith(chrome.runtime.getURL(p)));
+const NOT_ALLOWED = 'This message is not allowed from here';
+const NOT_ACTIVE = 'Bring this tab to the front, then pick again.';
+// The picker: this extension's content script in the top frame of a tab (never an extension page).
+const fromPicker = (sender) =>
+  sender?.id === chrome.runtime.id &&
+  sender.frameId === 0 &&
+  Number.isInteger(sender.tab?.id) &&
+  !String(sender.url ?? '').startsWith(chrome.runtime.getURL(''));
+// The prompt of this tab: a page can frame prompt.html with any ?tab=, but the frame's own tab is what counts.
+const fromPrompt = (msg, sender) =>
+  fromPage(sender, 'prompt.html') && Number.isInteger(msg?.tabId) && msg.tabId === sender.tab?.id;
+const pickerOnly = (fn) => async (msg, sender) => {
+  if (!fromPicker(sender)) throw new Error(NOT_ALLOWED);
+  return fn(msg, sender);
+};
+const promptOnly = (fn) => async (msg, sender) => {
+  if (!fromPrompt(msg, sender)) throw new Error(NOT_ALLOWED);
+  return fn(msg, sender);
+};
 const only = (pages, fn) => async (msg, sender) => {
-  if (!fromPage(sender, ...pages)) throw new Error('This message is not allowed from here');
+  if (!fromPage(sender, ...pages)) throw new Error(NOT_ALLOWED);
   return fn(msg, sender);
 };
 
@@ -320,6 +339,7 @@ async function captureTab(windowId) {
 
 // The box (viewport css px) of the object at msg.point inside msg.rect, or null; keeps the screenshot for the pick.
 async function onProbe(msg, sender) {
+  if (!sender.tab.active) throw new Error(NOT_ACTIVE);
   const tabId = sender.tab.id;
   const shotUrl = await captureTab(sender.tab.windowId);
   const bitmap = await createImageBitmap(await (await fetch(shotUrl)).blob());
@@ -347,6 +367,7 @@ async function onProbe(msg, sender) {
 }
 
 async function onPicked(msg, sender) {
+  if (!sender.tab.active) return { type: 'error', error: NOT_ACTIVE };
   const tabId = sender.tab.id;
   const imagePromise = msg.imageUrl ? imageWaits.expect(tabId, msg.token, msg.imageUrl) : undefined;
   let shotUrl;
@@ -461,16 +482,16 @@ async function checkAllTabs() {
 }
 
 const handlers = {
-  picked: onPicked,
-  probe: onProbe,
-  image: async (msg, sender) => {
-    imageWaits.deliver(sender.tab?.id, msg.token, msg.image);
+  picked: pickerOnly(onPicked),
+  probe: pickerOnly(onProbe),
+  image: pickerOnly(async (msg, sender) => {
+    imageWaits.deliver(sender.tab.id, msg.token, msg.image);
     return { ok: true };
-  },
-  getPick: async (msg) => ({ ok: true, pick: await currentPick(msg.tabId) }),
-  ping: async () => ({ ok: true, ...(await native({ op: 'ping' })) }),
+  }),
+  getPick: promptOnly(async (msg) => ({ ok: true, pick: await currentPick(msg.tabId) })),
+  ping: only(['options.html'], async () => ({ ok: true, ...(await native({ op: 'ping' })) })),
   targets: only(['prompt.html', 'history.html'], async () => ({ ok: true, ...(await native({ op: 'targets' })) })),
-  send: async (msg) => {
+  send: promptOnly(async (msg) => {
     await markSent(msg.tabId, msg.pickId);
     let reply;
     let failure;
@@ -489,9 +510,9 @@ const handlers = {
     if (failure) throw failure;
     const { ok, detail, queued } = reply;
     return { ok, detail, queued };
-  },
+  }),
   // The file bytes go to the bridge only; the reply is {file, type, bytes} for the chip.
-  attach: async (msg) => {
+  attach: promptOnly(async (msg) => {
     const { ok, file, type, bytes } = await native({
       op: 'attach',
       pickId: msg.pickId,
@@ -499,7 +520,7 @@ const handlers = {
       base64: msg.base64,
     });
     return { ok, file, type, bytes };
-  },
+  }),
   // The history page deleted the last entry of a pick: drop the bridge's copy too (best effort, the caller ignores a failure).
   discard: only(['history.html'], async (msg) => {
     // A prompt still has this pick open: Delete all must not take its files away.
@@ -536,20 +557,20 @@ const handlers = {
     const { ok, detail, queued } = reply;
     return { ok, detail, queued };
   }),
-  detach: async (msg) => {
+  detach: promptOnly(async (msg) => {
     const { ok } = await native({ op: 'detach', pickId: msg.pickId, file: msg.file });
     return { ok };
-  },
-  nudge: async (msg) => {
+  }),
+  nudge: promptOnly(async (msg) => {
     await chrome.tabs.sendMessage(msg.tabId, { type: 'nudge', dx: msg.dx, dy: msg.dy });
     return { ok: true };
-  },
-  dropProbe: async (msg, sender) => {
-    probes.delete(sender.tab?.id);
+  }),
+  dropProbe: pickerOnly(async (msg, sender) => {
+    probes.delete(sender.tab.id);
     return { ok: true };
-  },
-  close: async (msg, sender) => {
-    const tabId = msg.tabId ?? sender.tab?.id;
+  }),
+  close: promptOnly(async (msg) => {
+    const tabId = msg.tabId;
     const seen = staging.get(tabId);
     // A close names its pick; one for an older pick leaves the current one open.
     if (msg.pickId !== undefined) {
@@ -558,9 +579,11 @@ const handlers = {
     }
     await forget(tabId, { only: seen });
     return { ok: true };
-  },
+  }),
   cancel: async (msg, sender) => {
-    await onCancel(msg.tabId ?? sender.tab?.id, msg.tabId !== undefined, msg);
+    if (fromPrompt(msg, sender)) await onCancel(msg.tabId, true, { pickId: msg.pickId });
+    else if (fromPicker(sender)) await onCancel(sender.tab.id, false, { token: msg.token });
+    else throw new Error(NOT_ALLOWED);
     return { ok: true };
   },
 };
