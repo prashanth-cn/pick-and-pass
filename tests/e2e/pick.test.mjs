@@ -196,6 +196,160 @@ test('d: Esc while hovering leaves no pick; Esc in the prompt deletes the pick',
   await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
 });
 
+// The picker's Esc sends a cancel for a tab with no pick. If it is still running when the next pick starts, it must
+// not forget that pick: its folder would be untracked and Esc in the prompt could not discard it.
+test('d2: a slow cancel from the hover Esc does not orphan the next pick', async () => {
+  await page.reload();
+  await h.sw.evaluate(() => {
+    const store = chrome.storage.session;
+    const orig = store.get.bind(store);
+    store.get = async (...args) => {
+      if (typeof args[0] !== 'string' || !args[0].startsWith('pending:')) return orig(...args);
+      store.get = orig; // slows only the cancel's lookup of the saved pick; it finds none, then answers late
+      const found = await orig(...args);
+      await new Promise((r) => setTimeout(r, 2500));
+      return found;
+    };
+  });
+  await startPicker(server.url);
+  await hoverCard(page);
+  await page.keyboard.press('Escape');
+  await waitFor(() => page.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await new Promise((r) => setTimeout(r, 3000)); // the slow cancel has finished by now
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+  await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
+});
+
+// The same stale cancel, but its lookup is slow enough to find the next pick's saved record: it must not discard it.
+test('d3: a slow cancel from the hover Esc does not discard the next pick', async () => {
+  await page.reload();
+  await h.sw.evaluate(() => {
+    const store = chrome.storage.session;
+    const orig = store.get.bind(store);
+    store.get = async (...args) => {
+      if (typeof args[0] !== 'string' || !args[0].startsWith('pending:')) return orig(...args);
+      store.get = orig; // slows only the cancel's lookup of the saved pick; it answers after the next pick is saved
+      await new Promise((r) => setTimeout(r, 2500));
+      return orig(...args);
+    };
+  });
+  await startPicker(server.url);
+  await hoverCard(page);
+  await page.keyboard.press('Escape');
+  await waitFor(() => page.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await new Promise((r) => setTimeout(r, 3500)); // the slow cancel has finished by now
+  assert.ok(pickDirs().includes(fresh[0]), 'the stale cancel discarded the new pick');
+  assert.ok(promptFrame(page), 'the stale cancel closed the prompt');
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+  await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
+});
+
+// Stops the extension's service worker (as Chrome does when it is idle) and wakes it with `wake`. The worker handle
+// stays the same, so a marker set before the stop proves the next worker started from nothing.
+async function restartSw(wake) {
+  await h.sw.evaluate(() => {
+    globalThis.__before = true;
+  });
+  const cdp = await h.context.newCDPSession(page);
+  const versions = [];
+  cdp.on('ServiceWorker.workerVersionUpdated', (e) => versions.push(...e.versions));
+  await cdp.send('ServiceWorker.enable');
+  await waitFor(() => versions.some((v) => v.scriptURL.includes(h.extensionId)), { what: 'service worker version' });
+  for (const v of versions.filter((v) => v.scriptURL.includes(h.extensionId))) {
+    await cdp.send('ServiceWorker.stopWorker', { versionId: v.versionId });
+  }
+  await waitFor(() => versions.some((v) => v.runningStatus === 'stopped'), { what: 'service worker stop' });
+  await cdp.detach();
+  await wake();
+  assert.equal(await h.sw.evaluate(() => globalThis.__before), undefined, 'the service worker did not restart');
+}
+
+// Chrome stops an idle service worker, which empties the in-memory pick state: a cancel must still find the pick in
+// chrome.storage.session.
+test('d4: Esc in the prompt after a service worker restart deletes the pick', async () => {
+  await page.reload();
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await restartSw(() => frame.evaluate(() => chrome.runtime.sendMessage({ tabId, type: 'getPick' })));
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+});
+
+test('d5: the picker cancel after a service worker restart deletes the pick', async () => {
+  await page.reload();
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await restartSw(() => frame.evaluate(() => chrome.runtime.sendMessage({ tabId, type: 'getPick' })));
+  await startPicker(server.url); // the picker that made the pick cancels itself, naming its pick
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+  await page.keyboard.press('Escape');
+  await waitFor(() => page.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+});
+
+test('d6: a stale prompt cancel leaves the newer pick and its image wait alone', async () => {
+  await page.reload();
+  await h.sw.evaluate(() => {
+    globalThis.__drops = 0;
+    const drop = imageWaits.drop.bind(imageWaits);
+    imageWaits.drop = (...args) => {
+      globalThis.__drops++;
+      return drop(...args);
+    };
+  });
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await frame.evaluate(() => chrome.runtime.sendMessage({ tabId, type: 'cancel', pickId: 'an-older-pick' }));
+  assert.equal(await h.sw.evaluate(() => globalThis.__drops), 0, 'a stale cancel dropped the image wait');
+  assert.ok(pickDirs().includes(fresh[0]), 'a stale cancel discarded the pick');
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+});
+
+// A cancel that is slow after it matched its pick (here: the bridge's discard) must not forget the pick that landed
+// meanwhile: the picker's own cancel (token) and the prompt's (pickId) both run.
+test('d7: a slow cancel that matched does not forget the next pick', async () => {
+  await page.reload();
+  await h.sw.evaluate(() => {
+    const send = chrome.runtime.sendNativeMessage.bind(chrome.runtime);
+    let slowed = false;
+    chrome.runtime.sendNativeMessage = (host, msg, cb) => {
+      if (msg.op !== 'discard' || slowed) return send(host, msg, cb);
+      slowed = true; // only the first discard, the prompt's cancel, is slow
+      chrome.runtime.sendNativeMessage = send;
+      setTimeout(() => send(host, msg, cb), 2500);
+    };
+  });
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const first = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(first.length, 1);
+  await frame.locator('#prompt').press('Escape');
+  const second = await pickCard(page, server.url); // the old picker cancels itself, then the next pick lands
+  const fresh = pickDirs().filter((n) => !known.includes(n) && !first.includes(n));
+  assert.equal(fresh.length, 1);
+  await new Promise((r) => setTimeout(r, 3500)); // the slow cancel has finished by now
+  assert.ok(pickDirs().includes(fresh[0]), 'the slow cancel discarded the new pick');
+  assert.ok(promptFrame(page), 'the slow cancel closed the new prompt');
+  await second.frame.locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+});
+
 test('e: the prompt iframe loads on a page with CSP frame-src none', async () => {
   const csp = await h.context.newPage();
   await csp.goto(`${cspServer.url}/page.html`);

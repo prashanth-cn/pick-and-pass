@@ -291,7 +291,7 @@ async function send() {
   }
 }
 
-const cancel = () => ask({ type: 'cancel' });
+const cancel = () => ask({ type: 'cancel', pickId: pick?.pickId ?? null });
 
 promptBox.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
