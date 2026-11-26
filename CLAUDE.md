@@ -9,6 +9,7 @@ Chrome MV3 extension: pick an element on a page, type a prompt, send the prompt 
 - `mod/`: Claude Code mod (plugin), `.claude-plugin/{plugin,marketplace}.json`, `hooks/hooks.json`, `hooks/register.mjs` (plain JS, only `$`, no Node; tests run it under `tests/fixtures/fake-mod.mjs`).
 - `bridge/`: Node `.mjs`, zero runtime dependencies. `host.mjs` is the native messaging host (one request per process); `protocol, validate, store, message, run, config, log, extension-id, claude-bin`; `targets/{rex,mod,index}.mjs`; `install.mjs`, `uninstall.mjs`. `install.mjs` copies `host.mjs` and its imports to `~/Library/Application Support/pick-to-claude/bridge/` (macOS keeps Chrome out of ~/Documents) and points Chrome's host manifest there; `uninstall.mjs` removes it.
 - `tests/unit` (logic), `tests/dom` (Playwright pages), `tests/e2e` (Chromium with the extension and a fake `rex`), `tests/fixtures`, `tests/smoke` (owner only).
+- `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `LICENSE`: the public docs; `tests/unit/docs.test.mjs` checks them against the sources.
 - `scripts/` and `.config/review-steps`: the build and review flow. `tasks/`: plan, todo, lessons, retro, builder checklist.
 
 ## Commands

@@ -6,6 +6,9 @@ import { extensionId } from './extension-id.mjs';
 
 export const NAME = 'com.pick_to_claude.bridge';
 
+// The oldest Claude Code the mod and its install command work with.
+export const MIN_CLAUDE = '2.1.292';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 export const APP_DIR = join(homedir(), 'Library', 'Application Support', 'pick-to-claude');

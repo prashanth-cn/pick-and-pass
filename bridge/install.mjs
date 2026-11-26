@@ -2,7 +2,7 @@ import { chmodSync, copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync,
 import { homedir } from 'node:os';
 import { basename, dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APP_DIR, NAME } from './config.mjs';
+import { APP_DIR, MIN_CLAUDE, NAME } from './config.mjs';
 import { extensionId } from './extension-id.mjs';
 import { run } from './run.mjs';
 
@@ -163,11 +163,33 @@ export async function uninstallMod({ claude, runCmd = run }) {
   return ok;
 }
 
+// True when the x.y.z in v is at least the x.y.z in min; false when v does not parse.
+export function versionAtLeast(v, min) {
+  const parse = (s) =>
+    String(s)
+      .match(/^(\d+)\.(\d+)\.(\d+)$/)
+      ?.slice(1)
+      .map(Number);
+  const a = parse(v);
+  const b = parse(min);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return true;
+}
+
 // Absolute path of a program as the login shell sees it, or null.
 async function which(name) {
   const r = await run('/bin/zsh', ['-lc', `command -v ${name}`]);
   const path = r.stdout.trim().split('\n').pop();
   return r.code === 0 && path.startsWith('/') ? path : null;
+}
+
+// The install warning for the output of `claude --version`, or null when it is new enough.
+export function claudeVersionWarning(stdout) {
+  const v = String(stdout ?? '').match(/(\d+\.\d+\.\d+)/)?.[1];
+  if (!v) return `Warning: could not read the Claude Code version; the Claude Code mod needs ${MIN_CLAUDE} or newer.`;
+  if (versionAtLeast(v, MIN_CLAUDE)) return null;
+  return `Warning: Claude Code ${v} is older than ${MIN_CLAUDE}; the Claude Code mod needs ${MIN_CLAUDE} or newer.`;
 }
 
 async function main() {
@@ -182,6 +204,10 @@ async function main() {
   );
   if (!rex) console.log('Warning: rex not found. The Rex targets will report "rex not found".');
   if (!claude) console.log('Warning: claude not found. New sessions and the Claude Code mod will not work.');
+  if (claude) {
+    const warning = claudeVersionWarning((await run(claude, ['--version'])).stdout);
+    if (warning) console.log(warning);
+  }
   const home = join(homedir(), 'Library', 'Caches', 'pick-to-claude');
   const config = {
     extensionId: id,
