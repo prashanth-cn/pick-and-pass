@@ -33,6 +33,8 @@ macOS. You need a clone of this repository.
 4. Check the shortcut at `chrome://extensions/shortcuts`.
 5. Add the rule `Read(~/Library/Caches/pick-to-claude/**)` to `~/.claude/settings.json`, so Claude can read the picks.
 
+To get only the Claude Code mod from the GitHub marketplace, run `claude plugin marketplace add prashanth-cn/pick-to-claude`, then `claude plugin install pick-to-claude@pick-to-claude`.
+
 After you change bridge code, run `just install` again.
 
 The installer registers the bridge with Google Chrome, and with Chromium, Microsoft Edge, Brave, Vivaldi and Arc when their profile folder exists. To choose the browsers yourself, run `node bridge/install.mjs --browser chrome,edge`.
