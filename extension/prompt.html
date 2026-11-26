@@ -13,13 +13,18 @@
       <button id="close" type="button" aria-label="Cancel">✕</button>
     </header>
     <textarea id="prompt" rows="3" placeholder="What should Claude do with this element?"></textarea>
+    <div id="chips" hidden></div>
     <select id="target" aria-label="Send to" disabled></select>
     <input id="folder" type="text" hidden placeholder="Folder, e.g. ~/projekts/my-app" aria-label="Folder for the new session" spellcheck="false" />
     <div class="row">
       <label><input id="submit" type="checkbox" checked /> Press Enter after pasting</label>
+      <button id="attach" type="button" title="Attach images, PDF or text files (up to 5, 10 MB each)">Attach</button>
       <button id="send" type="button" disabled>Send</button>
     </div>
+    <input id="files" type="file" multiple hidden accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md,.csv,.json,.log" />
     <div id="status" role="status"></div>
+    <div id="drop" hidden>Drop files to attach</div>
+    <script src="lib/bytes.js"></script>
     <script src="lib/targets.js"></script>
     <script src="prompt.js"></script>
   </body>

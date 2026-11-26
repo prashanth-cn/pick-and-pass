@@ -117,3 +117,59 @@ label[hidden],
 input[hidden] {
   display: none;
 }
+#chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  flex: none;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  max-width: 220px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1px 2px 1px 8px;
+  font-size: 12px;
+}
+.chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chip button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  padding: 0 5px;
+  border-radius: 50%;
+}
+.chip button:hover,
+.chip button:focus-visible {
+  color: var(--error);
+}
+#attach {
+  margin-left: auto;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+}
+#drop {
+  position: fixed;
+  inset: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 88%, var(--accent));
+  font-weight: 600;
+  pointer-events: none;
+}
+#drop[hidden],
+#chips[hidden] {
+  display: none;
+}

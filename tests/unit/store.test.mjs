@@ -189,6 +189,14 @@ test('att-a: modes 0700/0600 and the slot names', () => {
   assert.equal(addAttachment(h, pickId, 'c.txt', Buffer.from('x')).file, '1-c.txt');
 });
 
+test('att-h: attach to a discarded pick is refused and never recreates the folder', () => {
+  const h = home();
+  const { pickId, dir } = stage(h, pick(), NOW);
+  discard(h, pickId);
+  assert.throws(() => addAttachment(h, pickId, 'a.png', PNG), { message: 'This pick no longer exists.' });
+  assert.equal(existsSync(dir), false);
+});
+
 test('att-b: a type outside the list is refused with the exact text', () => {
   const h = home();
   const { pickId } = stage(h, pick(), NOW);
