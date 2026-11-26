@@ -82,6 +82,7 @@ export function stage(home, pick, now) {
     capturedAt: now.toISOString(),
     files,
   };
+  if (pick.frame) context.frame = pick.frame;
   if (pick.styles) context.styles = pick.styles;
   if (pick.text !== undefined) context.text = pick.text;
   if (image) context.image = image;

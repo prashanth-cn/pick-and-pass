@@ -100,6 +100,13 @@ test('pick rules', () => {
   rejects({ op: 'stage', pick: pick({ clipped: 'no' }) }, /clipped/);
   rejects({ op: 'stage', pick: pick({ region: 1 }) }, /region/);
   rejects({ op: 'stage', pick: pick({ html: 'x'.repeat(60001) }) }, /html/);
+  rejects(
+    {
+      op: 'stage',
+      pick: pick({ frame: { selectors: ['#a', '#b', '#c', '#d'], url: 'https://example.com/f' } }),
+    },
+    /pick\.frame is invalid/,
+  ); // frame-f: 4 selectors
   rejects({ op: 'stage', pick: pick({ text: 'x'.repeat(4001) }) }, /text/);
   rejects(
     { op: 'stage', pick: pick({ styles: Object.fromEntries(Array.from({ length: 41 }, (_, i) => [`k${i}`, 'v'])) }) },

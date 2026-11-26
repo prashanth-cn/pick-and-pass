@@ -53,6 +53,18 @@ function validateImage(image) {
   if (decodedLength(b64) > 10 * 1024 * 1024) throw new Error('image is larger than 10 MB');
 }
 
+function validateFrame(f) {
+  const ok =
+    isObject(f) &&
+    Array.isArray(f.selectors) &&
+    f.selectors.length >= 1 &&
+    f.selectors.length <= 3 &&
+    f.selectors.every((s) => typeof s === 'string' && s.length <= 2000) &&
+    typeof f.url === 'string' &&
+    f.url.length <= 4096;
+  if (!ok) throw new Error('pick.frame is invalid');
+}
+
 function validatePick(p) {
   if (!isObject(p)) throw new Error('pick must be an object');
   const url = str(p, 'url', 4096, { min: 1 });
@@ -73,6 +85,7 @@ function validatePick(p) {
   if (!isNum(p.scale) || p.scale <= 0) throw new Error('pick.scale must be a number above 0');
   if (typeof p.clipped !== 'boolean') throw new Error('pick.clipped must be true or false');
   if (typeof p.region !== 'boolean') throw new Error('pick.region must be true or false');
+  if (p.frame !== undefined) validateFrame(p.frame);
   const png = str(p, 'shotPng', 40_000_000, { min: 1 });
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(png)) throw new Error('pick.shotPng is not base64');
   if (!Buffer.from(png.slice(0, 12), 'base64').subarray(0, 8).equals(PNG)) throw new Error('pick.shotPng is not a PNG');

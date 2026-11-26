@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>frame inner</title>
+    <style>
+      body { margin: 0; height: 200px; }
+      #inner-btn { position: absolute; left: 20px; top: 30px; width: 120px; height: 40px; }
+      #nested { position: absolute; left: 20px; top: 120px; width: 200px; height: 100px; border: 0; }
+    </style>
+  </head>
+  <body>
+    <button id="inner-btn" type="button">Inner</button>
+    <iframe id="nested" title="nested frame" src="frame-nested.html"></iframe>
+  </body>
+</html>

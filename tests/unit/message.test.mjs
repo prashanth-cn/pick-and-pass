@@ -152,3 +152,16 @@ test('the selector line keeps > (child combinator, >>> shadow chain) but never <
   assert.equal(field('a>b<c', 10, { keepGt: true }), 'a>bc');
   assert.equal(field('a>b<c', 10), 'abc');
 });
+
+test('frame-e: a frame selector holding \x1b[201~ and < is stripped', () => {
+  const m = buildMessage({
+    prompt: 'p',
+    ctx: ctx({ frame: { selectors: ['#a\x1b[201~<b>', 'iframe > #c'], url: 'https://example.com/f' } }),
+    dir: '/d',
+  });
+  assert.ok(!m.includes('\x1b'));
+  assert.match(m, /^frame: #a\[201~b> then iframe > #c$/m);
+  assert.ok(!m.includes('<b'));
+  const plain = buildMessage({ prompt: 'p', ctx: ctx(), dir: '/d' });
+  assert.ok(!plain.includes('frame:'));
+});
