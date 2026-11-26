@@ -114,3 +114,20 @@ test('Press Enter here sets the prompt checkbox default', async () => {
   await page.locator('#submit').check();
   assert.equal(await promptChecked(), true);
 });
+
+test('Name chart objects: on by default, saved when changed, and read back on reload', async () => {
+  const box = page.locator('#scene');
+  const saved = () => h.sw.evaluate(async () => (await chrome.storage.local.get('sceneAdapters')).sceneAdapters);
+  await page.reload();
+  assert.equal(
+    await page.locator('label:has(#scene)').textContent(),
+    ' Name chart objects (reads Chart.js, Konva, lottie-web and D3 data on the page)',
+  );
+  assert.equal(await box.isChecked(), true);
+  await box.uncheck();
+  assert.equal(await saved(), false);
+  await page.reload();
+  assert.equal(await box.isChecked(), false);
+  await box.check();
+  assert.equal(await saved(), true);
+});

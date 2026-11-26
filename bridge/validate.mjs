@@ -81,6 +81,29 @@ function validateCanvas(c) {
   if (!ok) throw new Error('pick.canvas is invalid');
 }
 
+const SCENE = {
+  chartjs: { str: ['chartType', 'dataset', 'label', 'value'], num: [], need: ['chartType'] },
+  konva: { str: ['node'], num: [], need: ['node'] },
+  lottie: { str: ['name'], num: ['frame', 'totalFrames'], need: ['frame', 'totalFrames'] },
+  d3: { str: ['datum'], num: [], need: ['datum'] },
+};
+// biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point
+const CONTROL = /[\x00-\x1F\x7F-\x9F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
+
+// The rules of extension/lib/scene.js cleanScene, applied strictly: its output passes, anything else is refused.
+function validateScene(s) {
+  const spec = isObject(s) && typeof s.lib === 'string' && Object.hasOwn(SCENE, s.lib) ? SCENE[s.lib] : null;
+  const ok =
+    spec &&
+    Object.keys(s).every((k) => k === 'lib' || spec.str.includes(k) || spec.num.includes(k)) &&
+    spec.need.every((k) => k in s) &&
+    spec.str.every(
+      (k) => !(k in s) || (typeof s[k] === 'string' && s[k].length >= 1 && s[k].length <= 200 && !CONTROL.test(s[k])),
+    ) &&
+    spec.num.every((k) => !(k in s) || (Number.isInteger(s[k]) && Math.abs(s[k]) <= 1e9));
+  if (!ok) throw new Error('pick.scene is invalid');
+}
+
 function validatePick(p) {
   if (!isObject(p)) throw new Error('pick must be an object');
   const url = str(p, 'url', 4096, { min: 1 });
@@ -105,6 +128,7 @@ function validatePick(p) {
   if (p.regionSource !== undefined && !['drag', 'smart'].includes(p.regionSource))
     throw new Error('pick.regionSource is invalid');
   if (p.canvas !== undefined) validateCanvas(p.canvas);
+  if (p.scene !== undefined) validateScene(p.scene);
   const png = str(p, 'shotPng', 40_000_000, { min: 1 });
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(png)) throw new Error('pick.shotPng is not base64');
   if (!Buffer.from(png.slice(0, 12), 'base64').subarray(0, 8).equals(PNG)) throw new Error('pick.shotPng is not a PNG');
