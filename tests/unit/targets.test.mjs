@@ -10,6 +10,7 @@ const {
   modAsPane,
   modQueuedText,
   newSessionTargets,
+  optionText,
   orderTargets,
   pingText,
   preselect,
@@ -237,4 +238,12 @@ test('opt-d: sessionOptions keeps only listed, non-empty values', () => {
   }
   assert.equal(MODELS.length, 8);
   assert.equal(EFFORTS.length, 5);
+});
+
+test('optionText: label, folder, session and state, as the prompt list shows them', () => {
+  const pane = { kind: 'rex-pane', title: 'Plan tool', cwd: '/Users/x/p', session: 'main' };
+  assert.equal(optionText(pane, '/Users/x'), 'Plan tool — ~/p · main');
+  assert.equal(optionText({ ...pane, state: 'working' }, '/Users/x'), 'Plan tool — ~/p · main · working');
+  assert.equal(optionText({ ...pane, state: 'blocked' }, ''), 'Plan tool — /Users/x/p · main · waiting for you');
+  assert.equal(optionText({ kind: 'mod', cwd: '/Users/x/q' }, '/Users/x'), 'q — ~/q');
 });

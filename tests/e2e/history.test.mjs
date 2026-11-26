@@ -202,3 +202,274 @@ test('hist-j: the options page shows the history controls and checks the days', 
   await setSettings({ historyOn: true, historyDays: 30 });
   await p.close();
 });
+
+test('hist-k: a pick whose image is dropped is weighed without it', async () => {
+  const rec = await h.sw.evaluate(async () => {
+    const P = globalThis.P2C;
+    const db = await P.openDb();
+    await P.clearAll(db);
+    const pick = {
+      url: 'http://x/',
+      shotPng: 'abc',
+      html: '',
+      text: '',
+      styles: {},
+      image: { url: 'u', base64: 'a'.repeat(2_100_000) },
+    };
+    await keepPick({ pickId: 'big', thumb: 'thumb' }, pick);
+    const stored = await P.getPick(db, 'big');
+    await P.clearAll(db);
+    db.close();
+    return { bytes: stored.bytes, image: stored.pick.image };
+  });
+  assert.equal(rec.image.error, 'not kept in history (larger than 2 MB)');
+  assert.ok(rec.bytes < 1000, `bytes ${rec.bytes}`);
+});
+
+// --- the history page ---
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const MIN = 60_000;
+
+// Replaces the history with `entries`: {t, prompt, status, target, origin?, error?, detail?, attachments?, noPick?}.
+const seed = (entries) =>
+  h.sw.evaluate(
+    async ({ entries, png }) => {
+      const P = globalThis.P2C;
+      const db = await P.openDb();
+      await P.clearAll(db);
+      let n = 0;
+      for (const e of entries) {
+        const pickId = `seed-${n++}`;
+        if (!e.noPick) {
+          await P.savePick(db, {
+            pickId,
+            t: e.t,
+            bytes: 10,
+            thumb: `data:image/jpeg;base64,${png}`,
+            pick: { url: e.origin, shotPng: png },
+          });
+        }
+        await P.addSend(db, {
+          t: e.t,
+          pickId,
+          bridgePickId: pickId,
+          origin: e.origin,
+          prompt: e.prompt,
+          target: e.target,
+          submit: true,
+          status: e.status,
+          ...(e.error && { error: e.error }),
+          ...(e.detail && { detail: e.detail }),
+          attachments: e.attachments ?? [],
+        });
+      }
+      db.close();
+    },
+    { entries, png: PNG },
+  );
+
+let hp;
+const openHistory = async () => {
+  hp ??= await h.context.newPage();
+  await hp.goto(`chrome-extension://${h.extensionId}/history.html`);
+  await hp.waitForFunction(() => document.querySelector('#content').getAttribute('aria-busy') === 'false');
+  return hp;
+};
+const rowTexts = (sel) => hp.$$eval(sel, (els) => els.map((e) => e.textContent));
+const pane = (label, extra = {}) => ({ kind: 'rex-pane', label, blockId: `b-${label}`, ...extra });
+
+test('page-a: rows newest first with the exact status labels', async () => {
+  const now = Date.now();
+  await seed([
+    { t: now - 5 * MIN, prompt: 'one', status: 'sent', target: pane('A'), origin: 'http://a.test' },
+    {
+      t: now - 4 * MIN,
+      prompt: 'two',
+      status: 'delivered',
+      target: { kind: 'mod', label: 'B', modId: 'm1', cwd: '/Users/x/b' },
+    },
+    {
+      t: now - 3 * MIN,
+      prompt: 'three',
+      status: 'queued',
+      target: { kind: 'mod', label: 'B', modId: 'm1', cwd: '/Users/x/b' },
+    },
+    { t: now - 2 * MIN, prompt: 'four', status: 'unconfirmed', target: pane('C'), error: 'did not confirm' },
+    {
+      t: now - MIN,
+      prompt: 'five',
+      status: 'failed',
+      target: pane('D'),
+      error: 'Claude is waiting',
+      attachments: [
+        { name: 'a.png', bytes: 3 },
+        { name: 'b.png', bytes: 3 },
+      ],
+    },
+  ]);
+  await openHistory();
+  assert.equal(await hp.title(), 'Pick to Claude history');
+  assert.equal(await hp.locator('h1').textContent(), 'Pick to Claude history');
+  assert.deepEqual(await rowTexts('.row .prompt'), ['five', 'four', 'three', 'two', 'one']);
+  assert.deepEqual(await rowTexts('.row .status-badge'), ['Failed', 'Unconfirmed', 'Queued', 'Delivered', 'Sent']);
+  assert.equal(await hp.locator('.row .badge.failed').getAttribute('title'), 'Claude is waiting');
+  assert.equal(
+    await hp.locator('.row', { hasText: 'five' }).locator('.note:not(.error)').textContent(),
+    '2 attachments (not kept)',
+  );
+  assert.equal(await hp.locator('#count').textContent(), '5 entries');
+  await hp.waitForFunction(() => document.querySelectorAll('.thumb img').length === 5);
+});
+
+test('page-b: search "blue" and the kind and status filters narrow the rows', async () => {
+  const now = Date.now();
+  await seed([
+    { t: now - 3 * MIN, prompt: 'make this blue', status: 'sent', target: pane('A'), origin: 'http://a.test' },
+    {
+      t: now - 2 * MIN,
+      prompt: 'fix the nav',
+      status: 'failed',
+      target: { kind: 'mod', label: 'M', modId: 'm', cwd: '/x' },
+      error: 'e',
+    },
+    {
+      t: now - MIN,
+      prompt: 'other',
+      status: 'sent',
+      target: { kind: 'new-session', label: 'proj', cwd: '/x/proj' },
+      origin: 'http://blue.test',
+    },
+  ]);
+  await openHistory();
+  await hp.locator('#q').fill('blue');
+  assert.deepEqual(await rowTexts('.row .prompt'), ['other', 'make this blue']);
+  await hp.locator('#kind').selectOption('rex-pane');
+  assert.deepEqual(await rowTexts('.row .prompt'), ['make this blue']);
+  assert.equal(await hp.locator('#count').textContent(), 'Showing 1 of 3');
+  await hp.locator('#q').fill('');
+  await hp.locator('#kind').selectOption('');
+  await hp.locator('#status').selectOption('failed');
+  assert.deepEqual(await rowTexts('.row .prompt'), ['fix the nav']);
+  await hp.locator('#q').fill('zzz');
+  assert.equal(await hp.locator('.empty strong').textContent(), 'No matches');
+  await hp.getByRole('button', { name: 'Clear filters' }).click();
+  assert.equal(await hp.locator('.row').count(), 3);
+});
+
+test('page-c: two mod sessions group under two headers', async () => {
+  const now = Date.now();
+  const mod = (label, modId, cwd) => ({ kind: 'mod', label, modId, cwd });
+  await seed([
+    { t: now - 3 * MIN, prompt: 'a1', status: 'delivered', target: mod('Alpha', 'm-a', '/Users/x/proj/a') },
+    { t: now - 2 * MIN, prompt: 'b1', status: 'delivered', target: mod('Beta', 'm-b', '/Users/x/proj/b') },
+    { t: now - MIN, prompt: 'a2', status: 'delivered', target: mod('Alpha', 'm-a', '/Users/x/proj/a') },
+  ]);
+  await openHistory();
+  await hp.locator('#group').check();
+  assert.deepEqual(await rowTexts('h2'), ['Alpha — ~/proj/a', 'Beta — ~/proj/b']);
+  assert.deepEqual(await rowTexts('section:first-of-type .prompt'), ['a2', 'a1']);
+});
+
+test('page-d: Open screenshot shows the image', async () => {
+  await seed([
+    { t: Date.now(), prompt: 'with shot', status: 'sent', target: pane('A') },
+    { t: Date.now() - MIN, prompt: 'no pick', status: 'sent', target: pane('A'), noPick: true },
+  ]);
+  await openHistory();
+  await hp.locator('.row', { hasText: 'with shot' }).getByRole('button', { name: 'Open screenshot' }).click();
+  await hp.waitForFunction(
+    () => document.querySelector('#shot').open && document.querySelector('#shot-img').naturalWidth > 0,
+  );
+  assert.match(await hp.locator('#shot-img').getAttribute('src'), /^blob:/);
+  await hp.keyboard.press('Escape');
+  assert.equal(await hp.locator('#shot').evaluate((d) => d.open), false);
+  assert.equal(await hp.locator('#shot-img').getAttribute('src'), null);
+  await hp.locator('.row', { hasText: 'no pick' }).getByRole('button', { name: 'Open screenshot' }).click();
+  await hp.waitForFunction(() => document.querySelector('#status-line').textContent === 'Screenshot no longer kept.');
+});
+
+test('page-e: Copy prompt calls writeText with the prompt (stubbed)', async () => {
+  await seed([{ t: Date.now(), prompt: 'copy me\nsecond line', status: 'sent', target: pane('A') }]);
+  await openHistory();
+  await hp.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (t) => (window.__copied = t) },
+    }),
+  );
+  await hp.getByRole('button', { name: 'Copy prompt' }).click();
+  await hp.waitForFunction(() => window.__copied !== undefined);
+  assert.equal(await hp.evaluate(() => window.__copied), 'copy me\nsecond line');
+  assert.equal(await hp.locator('#status-line').textContent(), 'Copied.');
+});
+
+test('page-f: Delete removes the row and the record', async () => {
+  const now = Date.now();
+  await seed([
+    { t: now - MIN, prompt: 'keep', status: 'sent', target: pane('A') },
+    { t: now, prompt: 'drop', status: 'sent', target: pane('A') },
+  ]);
+  await openHistory();
+  await hp.locator('.row', { hasText: 'drop' }).getByRole('button', { name: 'Delete' }).click();
+  await hp.waitForFunction(() => document.querySelectorAll('.row').length === 1);
+  assert.deepEqual(await rowTexts('.row .prompt'), ['keep']);
+  const d = await dump();
+  assert.deepEqual(
+    d.sends.map((s) => s.prompt),
+    ['keep'],
+  );
+  assert.deepEqual(
+    d.picks.map((p) => p.pickId),
+    ['seed-0'],
+  );
+  assert.equal(await hp.locator('#status-line').textContent(), 'Deleted.');
+});
+
+test('page-g: Delete all, confirm, then the empty state text', async () => {
+  await seed([
+    { t: Date.now(), prompt: 'x', status: 'sent', target: pane('A') },
+    { t: Date.now() - MIN, prompt: 'y', status: 'sent', target: pane('A') },
+  ]);
+  await openHistory();
+  await hp.locator('#clear').click();
+  assert.equal(await hp.locator('#confirm-text').textContent(), 'Delete all 2 entries? This cannot be undone.');
+  await hp.locator('#confirm-cancel').click();
+  assert.equal(await hp.locator('.row').count(), 2);
+  await hp.locator('#clear').click();
+  await hp.locator('#confirm-ok').click();
+  const shortcut = await h.sw.evaluate(
+    async () => (await chrome.commands.getAll()).find((c) => c.name === 'start-pick')?.shortcut,
+  );
+  await hp.waitForFunction(() => document.querySelector('.empty'));
+  assert.equal(
+    await hp.locator('.empty div').textContent(),
+    `No sends yet. Pick an element with ${shortcut || 'the toolbar button'} and send it to Claude.`,
+  );
+  assert.deepEqual(await dump(), { sends: [], picks: [] });
+});
+
+test('page-h: a prompt holding <img src=x onerror=alert(1)> renders as text', async () => {
+  const evil = '<img src=x onerror="window.__x=1">';
+  await seed([
+    { t: Date.now(), prompt: evil, status: 'failed', error: evil, target: pane(evil), origin: 'http://a.test' },
+  ]);
+  await openHistory();
+  await hp.waitForTimeout(300);
+  assert.equal(await hp.locator('.row .prompt').textContent(), evil);
+  assert.equal(await hp.locator('.row .target').textContent(), evil);
+  assert.equal(await hp.locator('.row img[src="x"]').count(), 0);
+  assert.equal(await hp.evaluate(() => window.__x), undefined);
+});
+
+test('page-i: a new send shows up without a reload', async () => {
+  await seed([]);
+  await openHistory();
+  assert.equal(await hp.locator('.row').count(), 0);
+  await hp.bringToFront();
+  await page.bringToFront();
+  const frame = await pickCard();
+  await frame.locator('#prompt').fill('live row');
+  await frame.locator('#prompt').press('Enter');
+  await hp.waitForFunction(() => document.querySelector('.row .prompt')?.textContent === 'live row');
+  await gone();
+});

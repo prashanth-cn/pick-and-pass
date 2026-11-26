@@ -51,3 +51,13 @@ test('L1: nothing in bridge/ or mod/ opens a socket', () => {
     }
   }
 });
+
+const EXT = new URL('../../extension/', import.meta.url).pathname;
+
+test('L4: no innerHTML, outerHTML assignment, insertAdjacentHTML or document.write in extension/*.js', () => {
+  const found = files(EXT).filter((f) =>
+    /\.innerHTML\s*=|\.outerHTML\s*=|insertAdjacentHTML|document\.write/.test(readFileSync(f, 'utf8')),
+  );
+  assert.ok(files(EXT).some((f) => f.endsWith('/extension/history.js')));
+  assert.deepEqual(found, []);
+});

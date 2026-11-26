@@ -1,0 +1,347 @@
+// History page: the sends kept in this extension's IndexedDB. Every string that came from a page or a session
+// (prompt, selector, URL, target and attachment names, error text) is set with textContent or an attribute, never as HTML.
+const $ = (id) => document.getElementById(id);
+const { targetKey, tildePath, openDb, listSends, getPick, deleteSend, deletePick, clearAll, pickUnused } =
+  globalThis.P2C;
+
+const STATUS_LABELS = {
+  sent: 'Sent',
+  delivered: 'Delivered',
+  queued: 'Queued',
+  unconfirmed: 'Unconfirmed',
+  failed: 'Failed',
+};
+const KIND_LABELS = {
+  mod: 'Claude Code',
+  'rex-pane': 'Rex pane',
+  'new-session': 'New session',
+  desktop: 'Claude desktop',
+};
+
+const content = $('content');
+const statusLine = $('status-line');
+let db;
+let sends = [];
+let shortcut = 'the toolbar button';
+const expanded = new Set();
+let shotUrl;
+
+function el(tag, { text, cls, attrs } = {}, ...kids) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  for (const [k, v] of Object.entries(attrs ?? {})) node.setAttribute(k, v);
+  node.append(...kids.filter(Boolean));
+  return node;
+}
+
+function say(text, error = false) {
+  statusLine.textContent = text;
+  statusLine.className = error ? 'error' : 'muted';
+}
+
+// No home folder is stored with a send, so guess it from the path (/Users/me, /home/me).
+const tilde = (cwd) => tildePath(cwd, cwd?.match(/^\/(?:Users|home)\/[^/]+/)?.[0]);
+const labelOf = (s) =>
+  s.target?.label || (s.target?.cwd ? s.target.cwd.split('/').filter(Boolean).pop() : '') || 'Unknown target';
+const kindLabel = (s) => KIND_LABELS[s.target?.kind] ?? s.target?.kind ?? 'Unknown';
+
+function matches(s, { q, kind, status }) {
+  if (kind && s.target?.kind !== kind) return false;
+  if (status && s.status !== status) return false;
+  if (!q) return true;
+  const hay = [s.prompt, s.origin, s.target?.label, s.target?.cwd].filter(Boolean).join('\n').toLowerCase();
+  return hay.includes(q.toLowerCase());
+}
+
+const filters = () => ({ q: $('q').value.trim(), kind: $('kind').value, status: $('status').value });
+
+// Thumbnails are read one row at a time, when the row scrolls into view (a pick record also holds its screenshot).
+const thumbs = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    thumbs.unobserve(e.target);
+    loadThumb(e.target);
+  }
+});
+
+async function loadThumb(box) {
+  try {
+    const pick = await getPick(db, box.dataset.pick);
+    if (!pick?.thumb?.startsWith('data:image/jpeg;base64,')) return;
+    const img = el('img', { attrs: { alt: 'Screenshot of the picked element', src: pick.thumb } });
+    box.textContent = '';
+    box.append(img);
+  } catch {}
+}
+
+function thumbBox(s) {
+  const box = el('div', { cls: 'thumb', text: 'No preview' });
+  box.dataset.pick = s.pickId;
+  thumbs.observe(box);
+  return box;
+}
+
+function row(s) {
+  const prompt = el('button', {
+    cls: 'prompt',
+    text: s.prompt,
+    attrs: { type: 'button', 'aria-expanded': String(expanded.has(s.id)), title: 'Show the whole prompt' },
+  });
+  prompt.addEventListener('click', () => {
+    if (expanded.delete(s.id)) prompt.setAttribute('aria-expanded', 'false');
+    else {
+      expanded.add(s.id);
+      prompt.setAttribute('aria-expanded', 'true');
+    }
+  });
+  const note = s.error ?? s.detail;
+  const attachments = s.attachments?.length ?? 0;
+  const buttons = el('div', { cls: 'actions' });
+  const add = (label, fn, cls) => {
+    const b = el('button', { text: label, cls, attrs: { type: 'button' } });
+    b.addEventListener('click', fn);
+    buttons.append(b);
+  };
+  add('Open screenshot', () => openScreenshot(s));
+  add('Copy prompt', () => copyPrompt(s));
+  add('Delete', () => removeSend(s), 'danger');
+  return el(
+    'li',
+    { cls: 'row' },
+    thumbBox(s),
+    el(
+      'div',
+      { cls: 'body' },
+      el(
+        'div',
+        { cls: 'meta' },
+        el('span', { cls: 'target', text: labelOf(s) }),
+        el('span', { cls: 'badge', text: kindLabel(s) }),
+        el('span', {
+          cls: `badge status-badge ${s.status}`,
+          text: STATUS_LABELS[s.status] ?? String(s.status),
+          attrs: note ? { title: note } : {},
+        }),
+        s.origin && el('span', { cls: 'muted', text: s.origin }),
+        el('time', { cls: 'muted', text: new Date(s.t).toLocaleString() }),
+      ),
+      prompt,
+      note && el('div', { cls: s.error ? 'note error' : 'note', text: note }),
+      attachments > 0 &&
+        el('div', {
+          cls: 'note',
+          text: `${attachments} ${attachments === 1 ? 'attachment' : 'attachments'} (not kept)`,
+        }),
+      buttons,
+    ),
+  );
+}
+
+// {header, items}[] in the order the newest send of each group appears.
+function groupsOf(list) {
+  const groups = new Map();
+  for (const s of list) {
+    const t = s.target ?? {};
+    const key = t.kind === 'mod' ? `mod:${t.modId}` : targetKey(t);
+    if (!groups.has(key)) {
+      const cwd = t.cwd ? ` — ${tilde(t.cwd)}` : '';
+      groups.set(key, { header: `${labelOf(s)}${cwd}`, items: [] });
+    }
+    groups.get(key).items.push(s);
+  }
+  return [...groups.values()];
+}
+
+function listOf(items) {
+  return el('ul', { cls: 'list' }, ...items.map(row));
+}
+
+function emptyBlock(title, text, button) {
+  const box = el('div', { cls: 'empty' }, el('strong', { text: title }), el('div', { cls: 'muted', text }));
+  if (button) {
+    const b = el('button', { text: button.label, attrs: { type: 'button' } });
+    b.addEventListener('click', button.run);
+    box.append(b);
+  }
+  return box;
+}
+
+function render() {
+  thumbs.disconnect();
+  content.textContent = '';
+  content.setAttribute('aria-busy', 'false');
+  const shown = sends.filter((s) => matches(s, filters()));
+  $('count').textContent =
+    sends.length === 0
+      ? ''
+      : shown.length === sends.length
+        ? `${sends.length} ${sends.length === 1 ? 'entry' : 'entries'}`
+        : `Showing ${shown.length} of ${sends.length}`;
+  $('clear').disabled = sends.length === 0;
+  if (sends.length === 0) {
+    content.append(
+      emptyBlock('Nothing here yet', `No sends yet. Pick an element with ${shortcut} and send it to Claude.`),
+    );
+    return;
+  }
+  if (shown.length === 0) {
+    content.append(
+      emptyBlock('No matches', 'No entries match the search and filters.', {
+        label: 'Clear filters',
+        run: () => {
+          $('q').value = '';
+          $('kind').value = '';
+          $('status').value = '';
+          render();
+          $('q').focus();
+        },
+      }),
+    );
+    return;
+  }
+  if (!$('group').checked) {
+    content.append(listOf(shown));
+    return;
+  }
+  for (const g of groupsOf(shown)) content.append(el('section', {}, el('h2', { text: g.header }), listOf(g.items)));
+}
+
+function showError(err) {
+  thumbs.disconnect();
+  content.textContent = '';
+  content.setAttribute('aria-busy', 'false');
+  content.append(
+    emptyBlock('Could not read the history', `${err?.message ?? err}. Reload this page to try again.`, {
+      label: 'Retry',
+      run: load,
+    }),
+  );
+}
+
+function showLoading() {
+  content.setAttribute('aria-busy', 'true');
+  content.textContent = '';
+  for (let i = 0; i < 3; i++) content.append(el('div', { cls: 'skeleton' }));
+}
+
+async function load({ quiet = false } = {}) {
+  if (!quiet) showLoading();
+  try {
+    db ??= await openDb();
+    sends = await listSends(db);
+    render();
+  } catch (err) {
+    db = undefined;
+    showError(err);
+  }
+}
+
+// base64 of the screenshot -> an object URL (revoked when the dialog closes).
+function pngUrl(base64) {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+}
+
+async function openScreenshot(s) {
+  const dialog = $('shot');
+  const img = $('shot-img');
+  try {
+    const pick = await getPick(db, s.pickId);
+    if (!pick?.pick?.shotPng) return say('Screenshot no longer kept.', true);
+    if (shotUrl) URL.revokeObjectURL(shotUrl);
+    shotUrl = pngUrl(pick.pick.shotPng);
+    img.src = shotUrl;
+    dialog.showModal();
+  } catch (err) {
+    say(`Could not open the screenshot: ${err.message}`, true);
+  }
+}
+
+$('shot').addEventListener('close', () => {
+  $('shot-img').removeAttribute('src');
+  if (shotUrl) URL.revokeObjectURL(shotUrl);
+  shotUrl = undefined;
+});
+$('shot-close').addEventListener('click', () => $('shot').close());
+$('shot').addEventListener('click', (e) => {
+  if (e.target === $('shot')) $('shot').close(); // a click on the backdrop
+});
+
+async function copyPrompt(s) {
+  try {
+    await navigator.clipboard.writeText(s.prompt);
+    say('Copied.');
+  } catch {
+    say('Could not copy. Select the prompt text and copy it by hand.', true);
+  }
+}
+
+async function removeSend(s) {
+  try {
+    await deleteSend(db, s.id);
+    if (await pickUnused(db, s.pickId)) {
+      await deletePick(db, s.pickId);
+      chrome.runtime.sendMessage({ type: 'discard', pickId: s.bridgePickId ?? s.pickId }).catch(() => {});
+    }
+    sends = sends.filter((x) => x.id !== s.id);
+    render();
+    say('Deleted.');
+  } catch (err) {
+    say(`Could not delete: ${err.message}`, true);
+  }
+}
+
+$('clear').addEventListener('click', () => {
+  $('confirm-text').textContent = `Delete all ${sends.length} entries? This cannot be undone.`;
+  $('confirm').showModal();
+});
+$('confirm-cancel').addEventListener('click', () => $('confirm').close());
+$('confirm-ok').addEventListener('click', async () => {
+  $('confirm').close();
+  try {
+    await clearAll(db);
+    sends = [];
+    render();
+    say('Deleted all entries.');
+  } catch (err) {
+    say(`Could not delete: ${err.message}`, true);
+  }
+});
+
+for (const id of ['q', 'kind', 'status', 'group']) $(id).addEventListener(id === 'q' ? 'input' : 'change', render);
+$('open-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
+document.addEventListener('keydown', (e) => {
+  if (e.key === '/' && !e.metaKey && !e.ctrlKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) {
+    e.preventDefault();
+    $('q').focus();
+  }
+});
+
+let reload;
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.type !== 'history-changed') return;
+  clearTimeout(reload);
+  reload = setTimeout(() => load({ quiet: true }), 100);
+});
+
+async function init() {
+  showLoading();
+  chrome.commands
+    .getAll()
+    .then((all) => {
+      shortcut = all.find((c) => c.name === 'start-pick')?.shortcut || shortcut;
+      if (sends.length === 0 && db) render();
+    })
+    .catch(() => {});
+  chrome.storage.local.get({ historyOn: true }).then(({ historyOn }) => {
+    $('off').hidden = historyOn;
+  });
+  chrome.storage.onChanged.addListener((changes) => {
+    if (changes.historyOn) $('off').hidden = changes.historyOn.newValue !== false;
+  });
+  await load();
+}
+init();

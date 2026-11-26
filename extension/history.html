@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pick to Claude history</title>
+    <link rel="icon" href="icons/icon-32.png" />
+    <link rel="stylesheet" href="history.css" />
+  </head>
+  <body>
+    <header class="top">
+      <img src="icons/icon-32.png" alt="" width="24" height="24" />
+      <h1>Pick to Claude history</h1>
+      <span id="count" class="muted"></span>
+    </header>
+    <search id="toolbar" aria-label="Filter the history">
+      <input id="q" type="search" placeholder="Search prompts, sites and targets" aria-label="Search prompts, sites and targets" autocomplete="off" />
+      <select id="kind" aria-label="Target">
+        <option value="">All targets</option>
+        <option value="mod">Claude Code sessions</option>
+        <option value="rex-pane">Rex panes</option>
+        <option value="new-session">New sessions</option>
+        <option value="desktop">Claude desktop</option>
+      </select>
+      <select id="status" aria-label="Status">
+        <option value="">Any status</option>
+        <option value="sent">Sent</option>
+        <option value="delivered">Delivered</option>
+        <option value="queued">Queued</option>
+        <option value="unconfirmed">Unconfirmed</option>
+        <option value="failed">Failed</option>
+      </select>
+      <label class="check"><input id="group" type="checkbox" /> Group by session</label>
+      <button id="clear" type="button" class="danger">Delete all</button>
+    </search>
+    <div id="off" class="notice" hidden>
+      History is off, so new sends are not kept. Turn it on in the
+      <button id="open-options" type="button" class="link">options</button>.
+    </div>
+    <p id="status-line" role="status" class="muted"></p>
+    <main id="content" aria-busy="true"></main>
+    <dialog id="shot" aria-label="Screenshot">
+      <img id="shot-img" alt="Screenshot of the picked element" />
+      <button id="shot-close" type="button">Close</button>
+    </dialog>
+    <dialog id="confirm" aria-labelledby="confirm-text">
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button id="confirm-cancel" type="button" autofocus>Cancel</button>
+        <button id="confirm-ok" type="button" class="danger-fill">Delete all</button>
+      </div>
+    </dialog>
+    <script src="lib/targets.js"></script>
+    <script src="lib/history.js"></script>
+    <script src="history.js"></script>
+  </body>
+</html>
