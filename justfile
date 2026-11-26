@@ -57,6 +57,10 @@ smoke-rex:
 smoke-mod *args:
     node tests/smoke/mod.mjs "$@"
 
+# Copy a test message to the clipboard and bring Claude desktop to front (owner only)
+smoke-desktop:
+    node tests/smoke/desktop.mjs
+
 # Remove test output (the land step calls this with --all after a lock file change)
 clean *args:
     rm -rf test-results

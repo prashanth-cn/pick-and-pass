@@ -140,6 +140,7 @@ const RUNTIME = [
   'protocol.mjs',
   'run.mjs',
   'store.mjs',
+  'targets/desktop.mjs',
   'targets/index.mjs',
   'targets/mod.mjs',
   'targets/rex.mjs',

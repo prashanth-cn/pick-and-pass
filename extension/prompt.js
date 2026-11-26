@@ -42,6 +42,8 @@ let mods = [];
 let panes = [];
 let rexError = '';
 let sessions = [];
+let desktop = false; // the bridge found Claude desktop
+const DESKTOP = { kind: 'desktop' };
 let newTargets = [];
 let home = '';
 let recent = {};
@@ -100,8 +102,16 @@ function renderTargets() {
   for (const t of newTargets) option(fresh, targetKey(t), `New session in ${tildePath(t.cwd, home)}`);
   option(fresh, OTHER, 'New session in another folder…');
   select.append(running, fresh);
+  if (desktop) {
+    const app = document.createElement('optgroup');
+    app.label = 'Claude desktop';
+    option(app, targetKey(DESKTOP), 'Claude desktop (copy, then paste with Cmd+V)');
+    select.append(app);
+  }
   // The newest used entry, else the first running pane, else the first new-session entry.
-  const first = preselect([...mods, ...panes], newTargets, recent);
+  // The desktop entry only counts when it was used before.
+  const used = desktop && recent[targetKey(DESKTOP)] !== undefined ? [DESKTOP] : [];
+  const first = preselect([...mods, ...panes, ...used], newTargets, recent);
   select.value = first ? targetKey(first) : OTHER;
   select.disabled = false;
   onTargetChange();
@@ -112,7 +122,7 @@ function renderTargets() {
 // A new session ignores "Press Enter after pasting" (the prompt is Claude's first message), so the box is hidden.
 function onTargetChange() {
   const isNew = select.value.startsWith('new:') || select.value === OTHER;
-  submitBox.parentElement.hidden = isNew;
+  submitBox.parentElement.hidden = isNew || select.value === targetKey(DESKTOP);
   optsBox.hidden = !isNew;
   sendBtn.textContent = isNew ? 'Start session' : 'Send';
   folderBox.hidden = select.value !== OTHER;
@@ -128,6 +138,7 @@ function chosenTarget() {
     const cwd = expandHome(path, home);
     return { ...(newTargets[0]?.sessionId && { sessionId: newTargets[0].sessionId }), kind: 'new-session', cwd };
   }
+  if (select.value === targetKey(DESKTOP)) return DESKTOP;
   return (
     newTargets.find((t) => targetKey(t) === select.value) ??
     mods.find((t) => targetKey(t) === select.value) ??
@@ -364,6 +375,7 @@ async function init() {
     panes = r.panes;
     rexError = r.rexError ?? '';
     sessions = r.sessions ?? [];
+    desktop = r.desktop === true;
     home = r.home ?? '';
     renderTargets();
   });
