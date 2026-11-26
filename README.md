@@ -30,7 +30,7 @@ Every install needs a clone of this repository. The extension is loaded unpacked
 The installer registers the bridge with the browsers it finds.
 
 Supported browsers: Google Chrome, Chromium, Microsoft Edge, Brave, Vivaldi, Arc.
-Arc works on macOS only. Vivaldi works on macOS and Linux. Windows supports Chrome, Chromium, Edge and Brave.
+Arc is untested: its profile folder is unverified, and it works on macOS only. Vivaldi works on macOS and Linux. Windows supports Chrome, Chromium, Edge and Brave.
 To choose the browsers yourself, run `node bridge/install.mjs --browser chrome,edge`.
 
 ### macOS
@@ -51,7 +51,7 @@ After you change bridge code, run `just install` again.
 
 Linux is in beta. The owner has not run it on a real machine. The Claude Code mod target is the supported one.
 
-1. Run `node bridge/install.mjs`. It copies the bridge to `~/.local/share/pick-to-claude` and registers the host in `~/.config/<browser>/NativeMessagingHosts`. The bridge follows `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_CONFIG_HOME` when they are absolute paths.
+1. Run `node bridge/install.mjs`. It copies the bridge to `~/.local/share/pick-to-claude` and registers the host in `~/.config/<browser>/NativeMessagingHosts`, where `<browser>` is `google-chrome`, `chromium`, `microsoft-edge`, `BraveSoftware/Brave-Browser` or `vivaldi`. The bridge follows `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_CONFIG_HOME` when they are absolute paths.
 2. Open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick the `extension` folder.
 3. Add the rule `Read(~/.cache/pick-to-claude/**)` to `~/.claude/settings.json`. Use the path that the install output prints if you set `XDG_CACHE_HOME`.
 
@@ -87,8 +87,8 @@ The effort list is: `low`, `medium`, `high`, `xhigh`, `max`.
 | Target | macOS | Linux | Windows |
 |---|---|---|---|
 | Claude Code session (mod) | yes | yes (beta) | yes (experimental) |
-| Rex pane | yes | untested; the bridge tries it when `rex` is on your PATH | no |
-| New Rex session | yes | untested; the bridge tries it when `rex` is on your PATH | no |
+| Rex pane | yes | untested; the bridge tries it, and if `rex` is missing you get `rex not found` | no |
+| New Rex session | yes | untested; the bridge tries it, and if `rex` is missing you get `rex not found` | no |
 | Claude desktop | yes | no | no |
 
 ## Privacy and security
@@ -101,7 +101,7 @@ The effort list is: `low`, `medium`, `high`, `xhigh`, `max`.
 - The extension asks for four permissions and no site access.
 - Logs hold no prompt text or page content.
 - When you press Send, your prompt, the screenshot and the picked page data go to the target you chose. That program then handles them under its own terms.
-- Files stay in one private folder (folders 0700, files 0600). The bridge deletes a pick after 7 days by default. You can set 1 to 30 days in the options.
+- Files stay in one private folder (folders 0700, files 0600; not applied on Windows). The bridge deletes a pick after 7 days by default. You can set 1 to 30 days in the options.
 - A pick holds at most 5 attached files and 20 MB of attachments in total.
 - History stays in this browser profile (IndexedDB): prompts, targets, the page address, thumbnails, screenshots and the picked page data. It keeps 30 days by default (1 to 365), at most 500 sends and 200 MB. Turn it off or clear it in the options and the history page.
 
@@ -120,7 +120,7 @@ On every OS, remove the extension at `chrome://extensions` at the end.
 ## Troubleshooting
 
 - **Bridge not installed.** Run `just install` (or `node bridge/install.mjs`), then reload the extension.
-- **`unknown caller` after a store install.** The bridge accepts only the pinned extension ID and the IDs in `STORE_IDS` in `bridge/extension-id.mjs`. Add the store ID there, then run `just install` (or `node bridge/install.mjs`) again.
+- **`unknown caller` or "Access to the specified native messaging host is forbidden." after a store install.** When a store ID is missing from `allowed_origins`, Chrome refuses to start the host and the extension shows Chrome's own text, "Access to the specified native messaging host is forbidden." When the host starts but the ID is not accepted, the bridge says `unknown caller`. The bridge accepts only the pinned extension ID and the IDs in `STORE_IDS` in `bridge/extension-id.mjs`. Add the store ID there, then run `just install` (or `node bridge/install.mjs`) again.
 - **`.cmd` claude on Windows.** The bridge never uses a shell, so it cannot run a `.cmd` or `.bat` script. Install the native `claude.exe`, then run `node bridge/install.mjs` again.
 - **Claude cannot read the pick.** Add the Read rule for your OS to `~/.claude/settings.json`: `Read(~/Library/Caches/pick-to-claude/**)` on macOS, `Read(~/.cache/pick-to-claude/**)` on Linux, the rule the installer prints on Windows.
 - **`rex not found`.** Install Rex so that it is on your PATH, then run `just install` (or `node bridge/install.mjs`) again.
