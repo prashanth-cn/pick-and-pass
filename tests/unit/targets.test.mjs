@@ -74,6 +74,6 @@ test('pingText names what the bridge found', () => {
   assert.equal(pingText({ version: '0.1.0', rex: true, claude: true }), 'Bridge OK (v0.1.0), rex found, claude found');
   assert.equal(
     pingText({ version: '0.1.0', rex: false, claude: false }),
-    'Bridge OK (v0.1.0), rex not found, claude not found',
+    'Bridge OK (v0.1.0), rex not found (install rex, then run "just install" again), claude not found (install claude, then run "just install" again)',
   );
 });

@@ -46,7 +46,9 @@
 
   // Status line of the options page from a `ping` reply.
   function pingText(r) {
-    return `Bridge OK (v${r.version}), rex ${r.rex ? 'found' : 'not found'}, claude ${r.claude ? 'found' : 'not found'}`;
+    const part = (name, found) =>
+      found ? `${name} found` : `${name} not found (install ${name}, then run "just install" again)`;
+    return `Bridge OK (v${r.version}), ${part('rex', r.rex)}, ${part('claude', r.claude)}`;
   }
 
   const api = { basename, targetKey, targetLabel, cutLabel, orderTargets, nativeError, pingText };
