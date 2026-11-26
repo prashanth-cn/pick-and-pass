@@ -185,3 +185,30 @@ test('att-f: attach and detach are validated', () => {
   for (const file of ['6-a.png', '0-a.png', '1-', '../x', '1-a/b', `1-${'a'.repeat(81)}`, 5, undefined])
     assert.throws(() => validateRequest({ ...d, file }), /file is invalid/, String(file));
 });
+
+const canvas = (over = {}) => ({
+  width: 800,
+  height: 400,
+  cssWidth: 400,
+  cssHeight: 200,
+  dpr: 2,
+  box: { x: 1, y: 2, width: 3, height: 4 },
+  ...over,
+});
+
+test('regionSource and canvas rules', () => {
+  assert.ok(validateRequest({ op: 'stage', pick: pick({ region: true, regionSource: 'smart', canvas: canvas() }) }));
+  assert.ok(validateRequest({ op: 'stage', pick: pick({ region: true, regionSource: 'drag' }) }));
+  rejects({ op: 'stage', pick: pick({ regionSource: 'auto' }) }, /pick\.regionSource is invalid/);
+  for (const bad of [
+    canvas({ width: 0 }),
+    canvas({ width: 65537 }),
+    canvas({ height: 1.5 }),
+    canvas({ cssWidth: 0 }),
+    canvas({ dpr: Number.NaN }),
+    canvas({ box: { x: 1, y: 2, width: 3 } }),
+    canvas({ box: { x: 1, y: 2, width: 3, height: Number.POSITIVE_INFINITY } }),
+    'canvas',
+  ])
+    rejects({ op: 'stage', pick: pick({ canvas: bad }) }, /pick\.canvas is invalid/);
+});

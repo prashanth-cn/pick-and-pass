@@ -18,6 +18,8 @@
   const PROMPT = { width: 400, height: 290, grip: 22, gap: 8 };
   const MIN_REGION = 8;
   const HINT = '  · drag to pick a region';
+  const CANVAS_HINT = '  · click an object, or drag a region';
+  const NOTE_MS = 2500;
   const MAX_WALK = 100000; // elements visited per look for shadow-root frames; a bigger page is cut off here
   const {
     cssSelector,
@@ -31,6 +33,7 @@
     clampPos,
     anchorOf,
     fromAnchor,
+    canvasBox,
   } = globalThis.P2C;
   const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -72,7 +75,11 @@
   let hoverEl = null; // the element the pointer was last over; a move onto another element resets the keyboard walk
   const stack = []; // the elements ArrowUp walked away from, newest last
   let drag = null; // {x, y}: where a drag (with or without Shift) picks a region from
-  let region = null; // {x, y, width, height} (css px): the dragged rectangle
+  let region = null; // {x, y, width, height} (css px): the dragged rectangle, or the smart box
+  let smart = null; // {token}: region is a smart box (the outlined object) that the probe's screenshot belongs to
+  let probing = false; // a probe is out: the overlay stays hidden so the screenshot is clean
+  let note = ''; // a message shown in the label for NOTE_MS
+  let noteTimer = 0;
   let frame = 0;
   let stopFollowing = () => {};
   let removed = false; // remove() ran: pick() may still be awaiting, and must then add nothing
@@ -290,24 +297,40 @@
     for (const w of wins) w.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
     stopFollowing = () => {
-      for (const w of wins) w.removeEventListener('scroll', place, true);
+      for (const w of wins) {
+        try {
+          w.removeEventListener('scroll', place, true);
+        } catch {} // as in stopListening: one frame gone cross-origin must not stop the rest of the cleanup
+      }
       window.removeEventListener('resize', place);
     };
   }
 
   function draw() {
     frame = 0;
-    if (!picking) return;
+    if (!picking || probing) return;
     syncCovers();
     if (!region && !current) return;
     const r = region
       ? { left: region.x, top: region.y, width: region.width, height: region.height, bottom: region.y + region.height }
       : rectOf(current);
-    setGlow('static');
+    setGlow(smart ? 'live' : 'static');
     placeOutline(r);
     const big = r.width * r.height >= (innerWidth * innerHeight) / 2;
-    const hint = !region && (['canvas', 'svg', 'video'].includes(current.localName) || big) ? HINT : '';
-    label.textContent = region ? `region  ${Math.round(r.width)}x${Math.round(r.height)}` : describe(current) + hint;
+    const hint = region
+      ? ''
+      : ['canvas', 'video'].includes(current.localName)
+        ? CANVAS_HINT
+        : current.localName === 'svg' || big
+          ? HINT
+          : '';
+    const size = `${Math.round(r.width)}x${Math.round(r.height)}`;
+    label.textContent = region
+      ? smart
+        ? `object  ${size}  · Enter to pick, Esc to go back`
+        : `region  ${size}`
+      : describe(current) + hint;
+    if (note) label.textContent = note;
     host.dataset.p2cLabel = label.textContent;
     label.style.display = 'block';
     label.style.left = `${Math.max(0, r.left)}px`;
@@ -330,10 +353,14 @@
   function stopListening() {
     picking = false;
     for (const t of EVENTS) window.removeEventListener(t, onEvent, true);
-    window.removeEventListener('scroll', redraw, true);
-    window.removeEventListener('resize', redraw);
+    window.removeEventListener('scroll', onMove, true);
+    window.removeEventListener('resize', onMove);
     window.removeEventListener('blur', endDrag);
-    for (const w of frameWins) w.removeEventListener('scroll', redraw, true);
+    for (const w of frameWins) {
+      try {
+        w.removeEventListener('scroll', redraw, true);
+      } catch {} // a frame that went cross-origin since: its window is no longer readable, its listeners went with it
+    }
     frameWins.clear();
     observer.disconnect();
     for (const c of covers.values()) c.div.remove();
@@ -347,6 +374,7 @@
     stopFollowing();
     stopDialog();
     if (frame) cancelAnimationFrame(frame);
+    clearTimeout(noteTimer);
     chrome.runtime.onMessage.removeListener(onMessage);
     host.remove();
     if (window.__p2c === api) delete window.__p2c;
@@ -379,8 +407,9 @@
     return { url, ...(await fetchImage(src.url)) };
   }
 
-  // Picks el, or, for a region, the dragged rectangle with el the element under its centre.
-  async function pick(el, dragged = null) {
+  // Picks el, or, for a region, the dragged or smart rectangle with el the element under its centre. probeToken names
+  // the probe whose screenshot the pick reuses.
+  async function pick(el, dragged = null, { source = 'drag', probeToken } = {}) {
     stopListening();
     outline.style.display = 'none';
     label.style.display = 'none';
@@ -412,6 +441,21 @@
       text: el.innerText?.slice(0, 2000) ?? svgText(el),
       region: Boolean(dragged),
     };
+    if (dragged) info.regionSource = source;
+    if (probeToken) info.probeToken = probeToken;
+    if (dragged && el.localName === 'canvas') {
+      const cs = getComputedStyle(el);
+      const side = (n) => (parseFloat(cs[`border${n}Width`]) || 0) + (parseFloat(cs[`padding${n}`]) || 0);
+      const box = canvasBox({
+        elRect: rectOf(el),
+        border: { l: side('Left'), t: side('Top'), r: side('Right'), b: side('Bottom') },
+        backing: { width: el.width, height: el.height },
+        region: dragged,
+        dpr: devicePixelRatio,
+      });
+      // A canvas with no content area or no backing store has no canvas coordinates (they would be Infinity or NaN).
+      if (box.cssWidth > 0 && box.cssHeight > 0 && box.width > 0 && box.height > 0) info.canvas = box;
+    }
     if (el.ownerDocument !== document) {
       info.frame = { selectors: frameChain(el).map(cssSelector), url: el.ownerDocument.location.href };
     }
@@ -529,7 +573,80 @@
     iframe.focus();
   }
 
-  const pickRegion = () => pick(elementAt(region.x + region.width / 2, region.y + region.height / 2), region);
+  // Region picks (dragged or smart) never enter frames: the element under the centre is found in the top document, so
+  // a region over an iframe names the iframe.
+  const pickRegion = () =>
+    pick(elementAt(region.x + region.width / 2, region.y + region.height / 2), region, {
+      source: smart ? 'smart' : 'drag',
+      probeToken: smart?.token,
+    });
+
+  const inRegion = (e) =>
+    region &&
+    e.clientX >= region.x &&
+    e.clientX <= region.x + region.width &&
+    e.clientY >= region.y &&
+    e.clientY <= region.y + region.height;
+
+  function endSmart() {
+    smart = null;
+    region = null;
+    chrome.runtime.sendMessage({ type: 'dropProbe' }).catch(() => {}); // the service worker forgets the probe's screenshot
+  }
+
+  // A scroll or resize moves the content under a smart box: back to hovering, so the box, selector and screenshot agree.
+  function onMove() {
+    if (smart) endSmart();
+    redraw();
+  }
+
+  function showNote(text) {
+    note = text;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => {
+      note = '';
+      redraw();
+    }, NOTE_MS);
+    redraw();
+  }
+
+  // A click on a canvas or video: the screenshot is taken with the overlay hidden, and the service worker finds the
+  // object under the pointer in it.
+  async function probeAt(el, e) {
+    const token = crypto.randomUUID();
+    const r = rectOf(el);
+    const info = {
+      type: 'probe',
+      token,
+      rect: { x: r.left, y: r.top, width: r.width, height: r.height },
+      point: { x: e.clientX, y: e.clientY },
+      viewport: { width: innerWidth, height: innerHeight },
+    };
+    probing = true;
+    outline.style.display = 'none';
+    label.style.display = 'none';
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    let reply;
+    try {
+      reply = await chrome.runtime.sendMessage(info);
+    } catch (err) {
+      reply = { ok: false, error: err.message };
+    }
+    probing = false;
+    if (!picking) return;
+    if (reply?.ok && reply.box) {
+      region = reply.box;
+      smart = { token };
+      note = '';
+      redraw();
+    } else {
+      showNote(
+        reply?.ok
+          ? 'no object found here  · drag a region, or press Enter for the whole canvas'
+          : `Failed: ${reply?.error ?? 'the probe did not finish'}`,
+      );
+    }
+  }
 
   function onEvent(e) {
     if (!picking) return;
@@ -537,12 +654,19 @@
     e.stopImmediatePropagation();
     if (e.type === 'pointerdown') {
       if (e.button === 0) {
+        if (smart && inRegion(e)) return; // a click inside the smart box keeps it
+        if (smart) {
+          endSmart(); // a click outside is a new click
+          hoverEl = current = targetOf(e);
+          stack.length = 0;
+        }
         drag = { x: e.clientX, y: e.clientY };
         region = null;
       }
     } else if (e.type === 'pointercancel') {
       endDrag();
     } else if (e.type === 'pointermove') {
+      if (smart) return; // the smart box stays until Esc or a click outside it
       if (drag && e.buttons === 0) endDrag();
       if (drag) {
         region = regionOf(drag, e);
@@ -568,14 +692,21 @@
       if (region.width < MIN_REGION || region.height < MIN_REGION) region = null;
       redraw();
     } else if (e.type === 'click') {
+      if (probing) return;
       if (region) pickRegion();
       else {
         current = current ?? targetOf(e);
-        if (current) pick(current);
+        if (current && ['canvas', 'video'].includes(current.localName)) probeAt(current, e);
+        else if (current) pick(current);
       }
     } else if (e.type === 'keydown') {
-      if (e.key === 'Escape') cancel();
-      else if (e.key === 'Enter') {
+      if (e.key === 'Escape') {
+        if (smart) {
+          endSmart();
+          redraw();
+        } else cancel();
+      } else if (e.key === 'Enter') {
+        if (probing) return;
         if (region) pickRegion();
         else if (current) pick(current);
       } else if (e.key === 'ArrowUp' && current && !region) {
@@ -601,8 +732,8 @@
   const api = { cancel };
   window.__p2c = api;
   for (const t of EVENTS) window.addEventListener(t, onEvent, true);
-  window.addEventListener('scroll', redraw, true);
-  window.addEventListener('resize', redraw);
+  window.addEventListener('scroll', onMove, true);
+  window.addEventListener('resize', onMove);
   window.addEventListener('blur', endDrag);
   syncCovers(); // at once: an iframe's own document gets the first pointer events until its cover exists
   redraw();
