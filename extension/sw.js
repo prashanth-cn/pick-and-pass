@@ -19,6 +19,7 @@ const { cropRect, fitWithin, toBase64, guardImage, nativeError, createImageWaits
   globalThis.P2C;
 const { sendStatus, storedPick, pickBytes, openDb, savePick, getPick, deletePick, addSend, prune, pickUnused } =
   globalThis.P2C;
+const { getSend, restagePick, sessionOptions, cutLabel, targetLabel, basename } = globalThis.P2C;
 
 // tabId -> {token, shotUrl}: the screenshot a probe took, which the pick of that smart box reuses.
 const probes = new Map();
@@ -147,6 +148,37 @@ async function keepPick(record, pick) {
   } catch {}
 }
 
+// The picks that a prompt has open (chrome.storage.session pending:<tab>): prune keeps them however old they are.
+async function openPickIds() {
+  const all = await chrome.storage.session.get(null);
+  return Object.entries(all)
+    .filter(([k, v]) => k.startsWith('pending:') && typeof v?.pickId === 'string')
+    .map(([, v]) => v.pickId);
+}
+
+// Only these extension pages may send a message type that acts on the history or the bridge's copies.
+// (The history page and the prompt iframe are extension pages, but both can sit in a tab, so check the url, not sender.tab.)
+const fromPage = (sender, ...pages) =>
+  sender?.id === chrome.runtime.id && pages.some((p) => sender.url?.startsWith(chrome.runtime.getURL(p)));
+const only = (pages, fn) => async (msg, sender) => {
+  if (!fromPage(sender, ...pages)) throw new Error('This message is not allowed from here');
+  return fn(msg, sender);
+};
+
+// The target of a resend as the prompt would build it; the bridge validates it again.
+function resendTarget(t) {
+  const isNew = t?.kind === 'new-session';
+  return {
+    kind: t?.kind,
+    blockId: t?.blockId,
+    modId: t?.modId,
+    sessionId: t?.sessionId,
+    cwd: t?.cwd,
+    label: cutLabel(String(t?.label ?? (isNew ? basename(t?.cwd) : targetLabel(t ?? {})) ?? '')),
+    ...(isNew && sessionOptions(t.model, t.effort)),
+  };
+}
+
 const cut = (v, n) => (typeof v === 'string' ? v.slice(0, n) : undefined);
 const TARGET_KEYS = ['kind', 'label', 'modId', 'blockId', 'sessionId', 'cwd', 'model', 'effort', 'via'];
 
@@ -167,7 +199,8 @@ async function recordSend(msg, reply, error) {
     await addSend(db, {
       t: Date.now(),
       pickId: msg.pickId,
-      bridgePickId: msg.pickId,
+      bridgePickId: msg.bridgePickId ?? msg.pickId,
+      ...(msg.resentFrom !== undefined && { resentFrom: msg.resentFrom }),
       origin,
       prompt: msg.prompt,
       target,
@@ -179,7 +212,7 @@ async function recordSend(msg, reply, error) {
         .slice(0, 5)
         .map((a) => ({ name: cut(a?.name, 200), bytes: Number(a?.bytes) || 0 })),
     });
-    await prune(db, { days: historyDays });
+    await prune(db, { days: historyDays, pinned: await openPickIds() });
     chrome.runtime.sendMessage({ type: 'history-changed' }).catch(() => {});
   } catch {}
 }
@@ -324,7 +357,7 @@ const handlers = {
   },
   getPick: async (msg) => ({ ok: true, pick: await currentPick(msg.tabId) }),
   ping: async () => ({ ok: true, ...(await native({ op: 'ping' })) }),
-  targets: async () => ({ ok: true, ...(await native({ op: 'targets' })) }),
+  targets: only(['prompt.html', 'history.html'], async () => ({ ok: true, ...(await native({ op: 'targets' })) })),
   send: async (msg) => {
     let reply;
     let failure;
@@ -355,10 +388,39 @@ const handlers = {
     return { ok, file, type, bytes };
   },
   // The history page deleted the last entry of a pick: drop the bridge's copy too (best effort, the caller ignores a failure).
-  discard: async (msg) => {
+  discard: only(['history.html'], async (msg) => {
     await native({ op: 'discard', pickId: msg.pickId });
     return { ok: true };
-  },
+  }),
+  // Sends the stored prompt and pick again, to the chosen target: stages the pick anew (the stored pick is untrusted).
+  resend: only(['history.html'], async (msg) => {
+    const db = await history();
+    const s = await getSend(db, msg.id);
+    if (!s) throw new Error('This entry no longer exists.');
+    const stored = await getPick(db, s.pickId);
+    if (!stored?.pick) {
+      const { historyDays } = await historySettings();
+      throw new Error(`This entry's page data is no longer kept. History keeps it for ${historyDays} days.`);
+    }
+    const target = resendTarget(msg.target);
+    const submit = target.kind === 'new-session' || msg.submit === true;
+    const staged = await native({ op: 'stage', pick: restagePick(stored.pick, { cleanScene, guardImage }) });
+    let reply;
+    let failure;
+    try {
+      reply = await native({ op: 'send', pickId: staged.pickId, prompt: s.prompt, target, submit });
+    } catch (err) {
+      failure = err;
+    }
+    await recordSend(
+      { pickId: s.pickId, bridgePickId: staged.pickId, resentFrom: s.id, prompt: s.prompt, target, submit },
+      reply,
+      failure,
+    );
+    if (failure) throw failure;
+    const { ok, detail, queued } = reply;
+    return { ok, detail, queued };
+  }),
   detach: async (msg) => {
     const { ok } = await native({ op: 'detach', pickId: msg.pickId, file: msg.file });
     return { ok };

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -472,4 +472,231 @@ test('page-i: a new send shows up without a reload', async () => {
   await frame.locator('#prompt').press('Enter');
   await hp.waitForFunction(() => document.querySelector('.row .prompt')?.textContent === 'live row');
   await gone();
+});
+
+// --- resend, and who may ask the service worker for it ---
+// Records every native message the service worker sends (op and pickId only).
+const recordNative = () =>
+  h.sw.evaluate(() => {
+    globalThis.__native = [];
+    if (globalThis.__nativeWrapped) return;
+    globalThis.__nativeWrapped = true;
+    const orig = chrome.runtime.sendNativeMessage.bind(chrome.runtime);
+    chrome.runtime.sendNativeMessage = (host, m, cb) => {
+      globalThis.__native.push({ op: m.op, pickId: m.pickId });
+      return orig(host, m, cb);
+    };
+  });
+const nativeCalls = () => h.sw.evaluate(() => globalThis.__native);
+const writes = () =>
+  fake
+    .calls()
+    .filter((c) => c.argv.includes('write'))
+    .map((c) => ({ block: c.argv[c.argv.indexOf('-b') + 1], data: JSON.parse(c.stdin).data }));
+
+async function realSend(prompt) {
+  await setSettings({ historyOn: true, historyDays: 30 });
+  await h.sw.evaluate(async () => {
+    const P = globalThis.P2C;
+    const db = await P.openDb();
+    await P.clearAll(db);
+    db.close();
+  });
+  const frame = await pickCard();
+  await frame.locator('#prompt').fill(prompt);
+  await frame.locator('#prompt').press('Enter');
+  await frame.waitForFunction(() => document.querySelector('#status').textContent === 'Sent to Plan tool');
+  await gone();
+  await waitFor(async () => (await dump()).sends.length === 1, { what: 'the send' });
+}
+
+test('resend-a: a real send to A, then Resend to C writes again with the same prompt and a different existing shot', async () => {
+  await realSend('make this red');
+  await openHistory();
+  const before = writes().length;
+  await hp.locator('.row').getByRole('button', { name: 'Resend' }).click();
+  const sel = hp.locator('.resend .resend-target');
+  await sel.waitFor();
+  const first = await sel.locator('option').first().textContent();
+  assert.match(first, /^Plan tool — /); // the row's own target is first
+  await sel.selectOption(`rex:${ids().C}`);
+  assert.equal(await hp.locator('.resend').getByText('Press Enter after pasting').isVisible(), true);
+  await hp.locator('.resend').getByRole('button', { name: 'Send' }).click();
+  await hp.waitForFunction(
+    () => document.querySelector('.resend [role=status]')?.textContent.length > 'Sending…'.length,
+  );
+  const [a, c] = writes().slice(before - 1);
+  assert.equal(c.block, ids().C);
+  const shot = (w) => /^screenshot: (.+)$/m.exec(w.data)[1];
+  assert.equal(c.data.startsWith('\x1b[200~make this red\n\n<picked-element'), true);
+  assert.notEqual(shot(c), shot(a));
+  assert.ok(existsSync(shot(c)), shot(c));
+  await waitFor(async () => (await dump()).sends.length === 2, { what: 'the resent row' });
+  const d = await dump();
+  const [fresh, orig] = d.sends.sort((x, y) => y.t - x.t);
+  assert.equal(fresh.resentFrom, orig.id);
+  assert.equal(fresh.prompt, 'make this red');
+  assert.equal(fresh.target.blockId, ids().C);
+  assert.equal(fresh.pickId, orig.pickId);
+  assert.notEqual(fresh.bridgePickId, orig.bridgePickId);
+  assert.equal(d.picks.length, 1);
+});
+
+test('resend-b: resend with the pick record deleted gives the exact error', async () => {
+  await realSend('gone soon');
+  await h.sw.evaluate(async () => {
+    const P = globalThis.P2C;
+    const db = await P.openDb();
+    const [s] = await P.listSends(db);
+    await P.deletePick(db, s.pickId);
+    db.close();
+  });
+  await openHistory();
+  await hp.locator('.row').getByRole('button', { name: 'Resend' }).click();
+  await hp.locator('.resend .resend-target').waitFor();
+  await hp.locator('.resend').getByRole('button', { name: 'Send' }).click();
+  await hp.waitForFunction(() => document.querySelector('.resend [role=status]')?.className === 'error');
+  assert.equal(
+    await hp.locator('.resend [role=status]').textContent(),
+    "Failed: This entry's page data is no longer kept. History keeps it for 30 days.",
+  );
+});
+
+test('resend-c: the resent message has one picked-element block and no ESC inside it', async () => {
+  await realSend('x \x1b[201~ y');
+  await openHistory();
+  const before = writes().length;
+  await hp.locator('.row').getByRole('button', { name: 'Resend' }).click();
+  await hp.locator('.resend .resend-target').waitFor();
+  await hp.locator('.resend').getByRole('button', { name: 'Send' }).click();
+  await waitFor(() => writes().length === before + 1, { what: 'the resent write' });
+  await waitFor(async () => (await dump()).sends.length === 2, { what: 'the resent row' });
+  const { data } = writes().at(-1);
+  assert.equal(data.split('<picked-element').length, 2);
+  assert.equal(data.split('</picked-element>').length, 2);
+  assert.equal(data.slice(6, -6).includes('\x1b'), false); // only the bracketed-paste markers carry ESC
+});
+
+test('resend-d: the target list has the prompt model and effort choices for a new session', async () => {
+  await seed([
+    {
+      t: Date.now(),
+      prompt: 'p',
+      status: 'sent',
+      target: { kind: 'new-session', cwd: '/tmp/p2c-a', model: 'opus', effort: 'high', label: 'p2c-a' },
+      attachments: [{ name: 'a.png', bytes: 1 }],
+    },
+  ]);
+  await openHistory();
+  await hp.locator('.row').getByRole('button', { name: 'Resend' }).click();
+  await hp.locator('.resend .resend-target').waitFor();
+  assert.match(await hp.locator('.resend .resend-target option').first().textContent(), /^New session in /);
+  assert.equal(await hp.locator('.resend select[aria-label=Model]').inputValue(), 'opus');
+  assert.equal(await hp.locator('.resend select[aria-label=Effort]').inputValue(), 'high');
+  assert.equal(await hp.locator('.resend select[aria-label=Model] option').count(), 9);
+  assert.equal(await hp.locator('.resend').getByText('Attachments are not resent.').count(), 1);
+  assert.equal(await hp.locator('.resend').getByRole('button', { name: 'Start session' }).count(), 1);
+});
+
+test('resend-e: prune keeps the pick of an open prompt (pending:*) however old, and drops it once closed', async () => {
+  const r = await h.sw.evaluate(async () => {
+    const P = globalThis.P2C;
+    const db = await P.openDb();
+    await P.clearAll(db);
+    await P.savePick(db, { pickId: 'old-open', t: Date.now() - 5 * 3_600_000, bytes: 1, thumb: 't', pick: {} });
+    await chrome.storage.session.set({ 'pending:77': { pickId: 'old-open' } });
+    await recordSend({ pickId: 'x', prompt: 'p', target: { kind: 'desktop' } }, { ok: true });
+    const kept = !!(await P.getPick(db, 'old-open'));
+    await chrome.storage.session.remove('pending:77');
+    await recordSend({ pickId: 'x', prompt: 'p', target: { kind: 'desktop' } }, { ok: true });
+    const after = !!(await P.getPick(db, 'old-open'));
+    await P.clearAll(db);
+    db.close();
+    return { kept, after };
+  });
+  assert.deepEqual(r, { kept: true, after: false });
+});
+
+test('guard-a: a message from the picker content script, or from the prompt page, cannot discard or resend', async () => {
+  await recordNative();
+  const send = (type) =>
+    h.sw.evaluate(
+      async ({ pattern, type }) => {
+        const [tab] = await chrome.tabs.query({ url: pattern });
+        const [r] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          world: 'ISOLATED',
+          func: (type) => chrome.runtime.sendMessage({ type, pickId: '20260101-000000-abcdef', id: 1 }),
+          args: [type],
+        });
+        return r.result;
+      },
+      { pattern: `${server.url}/*`, type },
+    );
+  for (const type of ['discard', 'resend', 'targets']) {
+    const r = await send(type);
+    assert.equal(r.ok, false, type);
+    assert.equal(r.error, 'This message is not allowed from here', type);
+  }
+  const ops = (await nativeCalls()).map((c) => c.op);
+  assert.equal(ops.includes('discard'), false);
+  assert.equal(ops.includes('targets'), false);
+  // the prompt page may ask for targets but not discard
+  const pp = await h.context.newPage();
+  await pp.goto(`chrome-extension://${h.extensionId}/prompt.html`);
+  const viaPrompt = (type) =>
+    pp.evaluate((type) => chrome.runtime.sendMessage({ type, pickId: '20260101-000000-abcdef' }), type);
+  assert.equal((await viaPrompt('discard')).ok, false);
+  assert.equal((await viaPrompt('targets')).ok, true);
+  await pp.close();
+});
+
+test('page-j: Delete sends one discard with the bridge pick id, and none while another send shares the pick', async () => {
+  await seed([{ t: Date.now(), prompt: 'solo', status: 'sent', target: pane('A') }]);
+  await h.sw.evaluate(async () => {
+    const P = globalThis.P2C;
+    const db = await P.openDb();
+    const base = (await P.listSends(db))[0];
+    const { id, ...rest } = base;
+    await P.addSend(db, { ...rest, t: base.t - 1, prompt: 'twin', bridgePickId: 'bridge-twin' });
+    db.close();
+  });
+  await recordNative();
+  await openHistory();
+  await hp.locator('.row', { hasText: 'twin' }).getByRole('button', { name: 'Delete' }).click();
+  await hp.waitForFunction(() => document.querySelectorAll('.row').length === 1);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual(await nativeCalls(), []); // seed-0 is still used by 'solo'
+  await hp.locator('.row', { hasText: 'solo' }).getByRole('button', { name: 'Delete' }).click();
+  await hp.waitForFunction(() => document.querySelectorAll('.row').length === 0);
+  await waitFor(async () => (await nativeCalls()).length === 1, { what: 'one discard' });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual(await nativeCalls(), [{ op: 'discard', pickId: 'seed-0' }]);
+});
+
+test('page-k: Delete all sends a discard for each stored pick and each send copy, one at a time', async () => {
+  await seed([
+    { t: Date.now(), prompt: 'x', status: 'sent', target: pane('A') },
+    { t: Date.now() - MIN, prompt: 'y', status: 'sent', target: pane('A') },
+  ]);
+  await h.sw.evaluate(async () => {
+    const P = globalThis.P2C;
+    const db = await P.openDb();
+    const base = (await P.listSends(db))[0];
+    const { id, ...rest } = base;
+    await P.addSend(db, { ...rest, bridgePickId: 'bridge-resent' });
+    db.close();
+  });
+  await recordNative();
+  await openHistory();
+  await hp.locator('#clear').click();
+  await hp.locator('#confirm-ok').click();
+  await waitFor(async () => (await nativeCalls()).length >= 3, { what: 'three discards' });
+  await new Promise((r) => setTimeout(r, 300));
+  const calls = await nativeCalls();
+  assert.deepEqual(
+    calls.map((c) => c.op),
+    ['discard', 'discard', 'discard'],
+  );
+  assert.deepEqual(calls.map((c) => c.pickId).sort(), ['bridge-resent', 'seed-0', 'seed-1']);
 });
