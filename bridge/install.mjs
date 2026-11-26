@@ -79,11 +79,18 @@ export function installHost({
   const files = runtimeFiles(src);
   const dest = join(base, 'bridge');
   rmSync(dest, { recursive: true, force: true });
+  mkdirSync(dest, { recursive: true, mode: 0o700 });
   for (const f of files) {
     mkdirSync(dirname(join(dest, f)), { recursive: true });
     copyFileSync(join(src, f), join(dest, f));
   }
-  writeFileSync(join(dest, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
+  // config.json is private to this user (L7): mode 0600 at creation, then chmod because the creation mode is masked by umask.
+  const configFile = join(dest, 'config.json');
+  writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  if (!win) {
+    chmodSync(configFile, 0o600);
+    chmodSync(dest, 0o700);
+  }
   const hostSh = join(dest, hostFile);
   writeFileSync(hostSh, win ? hostCmd(node, dest) : hostScript(node, dest));
   if (!win) chmodSync(hostSh, 0o755);
@@ -158,6 +165,12 @@ export function removeLegacy(repo) {
   rmSync(join(repo, 'bridge', 'config.json'), { force: true });
   rmSync(join(repo, 'bridge', 'host.sh'), { force: true });
 }
+
+// The first install line: the pinned ID, plus how many store IDs the host also accepts.
+export const installedLine = (id, storeIds = []) =>
+  `Installed the native messaging host for extension ${id}${
+    storeIds.length ? ` and ${storeIds.length} store ID${storeIds.length === 1 ? '' : 's'}` : ''
+  }.`;
 
 export const installNote = (dir) =>
   `The bridge runs from a copy in ${dir}. After changing bridge code, run "just install" again.`;
@@ -328,7 +341,7 @@ async function main() {
   mkdirSync(join(home, 'picks'), { recursive: true, mode: 0o700 });
   mkdirSync(join(home, 'mod', 'sessions'), { recursive: true, mode: 0o700 });
   mkdirSync(join(home, 'mod', 'inbox'), { recursive: true, mode: 0o700 });
-  console.log(`Installed the native messaging host for extension ${id}.`);
+  console.log(installedLine(id, config.storeIds));
   console.log(registered);
   console.log(installNote(dest));
   if (protectedNode(node, homedir())) console.log(nodeWarning(node));

@@ -38,6 +38,7 @@ export function loadConfig(env = process.env, dir = HERE) {
   return {
     extensionId: pinned,
     // The pinned dev ID plus the store IDs (config.json's storeIds, else the built-in ones); each must match [a-p]{32}.
+    // An old config.json has no storeIds key: the built-in STORE_IDS apply; the host manifest is rewritten on the next install.
     extensionIds: allowedIds(pinned, file.storeIds ?? Object.values(STORE_IDS)),
     home: env.P2C_HOME || file.home || PATHS.cacheDir,
     retentionDays: file.retentionDays ?? 7,

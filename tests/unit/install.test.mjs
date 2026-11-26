@@ -22,6 +22,7 @@ import {
   hostManifest,
   hostScript,
   installHost,
+  installedLine,
   installMod,
   installNote,
   MOD_NAME,
@@ -463,4 +464,31 @@ test('ids-c: an ID not matching [a-p]{32} is dropped, duplicates and the pinned 
   assert.deepEqual(hostManifest({ hostSh: '/h/host.sh', id: ID, storeIds: 'nope' }).allowed_origins, [
     `chrome-extension://${ID}/`,
   ]);
+});
+
+test('ids-d: config.json is 0600 and its folder 0700, even under a lax umask', {
+  skip: process.platform === 'win32',
+}, () => {
+  const f = fixture();
+  const old = process.umask(0o000);
+  try {
+    const { dest } = installHost(f.args);
+    assert.equal(statSync(join(dest, 'config.json')).mode & 0o777, 0o600);
+    assert.equal(statSync(dest).mode & 0o777, 0o700);
+  } finally {
+    process.umask(old);
+  }
+});
+
+test('ids-e: the install line names store IDs only when there are some', () => {
+  assert.equal(installedLine(ID, []), `Installed the native messaging host for extension ${ID}.`);
+  assert.equal(installedLine(ID), `Installed the native messaging host for extension ${ID}.`);
+  assert.equal(
+    installedLine(ID, [STORE_ID]),
+    `Installed the native messaging host for extension ${ID} and 1 store ID.`,
+  );
+  assert.equal(
+    installedLine(ID, [STORE_ID, STORE_ID]),
+    `Installed the native messaging host for extension ${ID} and 2 store IDs.`,
+  );
 });
