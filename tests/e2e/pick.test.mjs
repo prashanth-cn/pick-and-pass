@@ -1172,7 +1172,10 @@ test('smart-a: a click on the blue rect outlines it (±2 css px) with an "object
     await clickAt(p, BLUE_AT, 'object');
     const r = await rectNums(p);
     assert.ok(near(r, [150, 150, 100, 75], 2), r.join());
-    assert.match(await labelOf(p), /^object {2}\d+x\d+ {2}· Enter to pick, Esc to go back$/);
+    assert.match(
+      await labelOf(p),
+      /^object {2}\d+x\d+ {2}· Enter to pick · drag a corner or use the arrow keys · Esc to go back$/,
+    );
     assert.equal(await glowOf(p), 'live');
     assert.equal(promptFrame(p), undefined);
     await p.keyboard.press('Escape');
