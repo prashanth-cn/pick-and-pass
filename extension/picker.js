@@ -64,7 +64,18 @@
   const label = document.createElement('div');
   label.style.cssText =
     'position:fixed;display:none;font:11px/1.4 ui-monospace,monospace;color:#fff;background:#d97757;padding:1px 5px;border-radius:3px;white-space:nowrap';
-  shadow.append(style, outline, label);
+  // Four corner handles for the smart box. They show the resize cursor; hits are found by geometry (the page-level
+  // listener sees events from a closed shadow root as coming from the host).
+  const HANDLE = 10;
+  const CORNERS = { nw: [0, 0], ne: [1, 0], sw: [0, 1], se: [1, 1] };
+  const handles = Object.fromEntries(
+    Object.keys(CORNERS).map((k) => {
+      const d = document.createElement('div');
+      d.style.cssText = `position:fixed;display:none;box-sizing:border-box;width:${HANDLE}px;height:${HANDLE}px;background:#fff;border:2px solid #d97757;border-radius:2px;pointer-events:auto;cursor:${k === 'nw' || k === 'se' ? 'nwse' : 'nesw'}-resize`;
+      return [k, d];
+    }),
+  );
+  shadow.append(style, outline, label, ...Object.values(handles));
   document.documentElement.append(host);
 
   const savedCursor = document.documentElement.style.cursor;
@@ -77,6 +88,8 @@
   let drag = null; // {x, y}: where a drag (with or without Shift) picks a region from
   let region = null; // {x, y, width, height} (css px): the dragged rectangle, or the smart box
   let smart = null; // {token}: region is a smart box (the outlined object) that the probe's screenshot belongs to
+  let adjust = null; // {mode: 'move' | 'nw' | 'ne' | 'sw' | 'se', x, y, from}: a drag on the smart box, from its rectangle
+  let adjusted = false; // the pointer moved during that drag, so the click that follows must not pick
   let probing = false; // a probe is out: the overlay stays hidden so the screenshot is clean
   let note = ''; // a message shown in the label for NOTE_MS
   let noteTimer = 0;
@@ -306,6 +319,17 @@
     };
   }
 
+  function placeHandles(r) {
+    for (const [k, [cx, cy]] of Object.entries(CORNERS)) {
+      const h = handles[k].style;
+      h.display = r ? 'block' : 'none';
+      if (r) {
+        h.left = `${r.left + cx * r.width - HANDLE / 2}px`;
+        h.top = `${r.top + cy * r.height - HANDLE / 2}px`;
+      }
+    }
+  }
+
   function draw() {
     frame = 0;
     if (!picking || probing) return;
@@ -316,6 +340,7 @@
       : rectOf(current);
     setGlow(smart ? 'live' : 'static');
     placeOutline(r);
+    placeHandles(smart ? r : null);
     const big = r.width * r.height >= (innerWidth * innerHeight) / 2;
     const hint = region
       ? ''
@@ -327,7 +352,7 @@
     const size = `${Math.round(r.width)}x${Math.round(r.height)}`;
     label.textContent = region
       ? smart
-        ? `object  ${size}  · Enter to pick, Esc to go back`
+        ? `object  ${size}  · Enter to pick · drag a corner or use the arrow keys · Esc to go back`
         : `region  ${size}`
       : describe(current) + hint;
     if (note) label.textContent = note;
@@ -413,6 +438,7 @@
     stopListening();
     outline.style.display = 'none';
     label.style.display = 'none';
+    placeHandles(null);
     const r = dragged
       ? {
           left: dragged.x,
@@ -588,9 +614,57 @@
     e.clientY >= region.y &&
     e.clientY <= region.y + region.height;
 
+  // The corner of the smart box under a point, if any.
+  function handleAt(x, y) {
+    for (const [k, [cx, cy]] of Object.entries(CORNERS)) {
+      if (
+        Math.abs(x - (region.x + cx * region.width)) <= HANDLE / 2 &&
+        Math.abs(y - (region.y + cy * region.height)) <= HANDLE / 2
+      )
+        return k;
+    }
+    return null;
+  }
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  // The box of `from` with its corner `mode` (or, for 'move', the whole box) shifted by dx,dy: at least MIN_REGION
+  // across and inside the viewport, so the probe's screenshot still covers it.
+  function adjustedBox(from, mode, dx, dy) {
+    if (mode === 'move') {
+      return {
+        ...from,
+        x: clamp(from.x + dx, 0, Math.max(0, innerWidth - from.width)),
+        y: clamp(from.y + dy, 0, Math.max(0, innerHeight - from.height)),
+      };
+    }
+    const axis = (start, size, moveHigh, d, max) => {
+      const fixed = moveHigh ? start : start + size;
+      const moving = moveHigh ? start + size + d : start + d;
+      const m = moveHigh
+        ? clamp(moving, fixed + MIN_REGION, Math.max(fixed + MIN_REGION, max))
+        : clamp(moving, 0, fixed - MIN_REGION);
+      return [Math.min(fixed, m), Math.abs(m - fixed)];
+    };
+    const [x, width] = axis(from.x, from.width, mode.endsWith('e'), dx, innerWidth);
+    const [y, height] = axis(from.y, from.height, mode.startsWith('s'), dy, innerHeight);
+    return { x, y, width, height };
+  }
+
+  // Arrow keys on the smart box: move by 1 px (Shift 10); with Alt the right or bottom edge moves instead.
+  function nudgeBox(e) {
+    const step = e.shiftKey ? 10 : 1;
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+    region = e.altKey ? adjustedBox(region, 'se', dx, dy) : adjustedBox(region, 'move', dx, dy);
+    redraw();
+  }
+
   function endSmart() {
     smart = null;
     region = null;
+    adjust = null;
+    placeHandles(null);
     chrome.runtime.sendMessage({ type: 'dropProbe' }).catch(() => {}); // the service worker forgets the probe's screenshot
   }
 
@@ -654,7 +728,14 @@
     e.stopImmediatePropagation();
     if (e.type === 'pointerdown') {
       if (e.button === 0) {
-        if (smart && inRegion(e)) return; // a click inside the smart box keeps it
+        adjusted = false;
+        if (smart) {
+          const mode = handleAt(e.clientX, e.clientY) ?? (inRegion(e) ? 'move' : null);
+          if (mode) {
+            adjust = { mode, x: e.clientX, y: e.clientY, from: { ...region } }; // a press on the smart box keeps it
+            return;
+          }
+        }
         if (smart) {
           endSmart(); // a click outside is a new click
           hoverEl = current = targetOf(e);
@@ -664,9 +745,19 @@
         region = null;
       }
     } else if (e.type === 'pointercancel') {
+      adjust = null;
       endDrag();
     } else if (e.type === 'pointermove') {
-      if (smart) return; // the smart box stays until Esc or a click outside it
+      if (smart) {
+        // The smart box stays until Esc or a click outside it; a drag on it moves or resizes it.
+        if (adjust && e.buttons === 0) adjust = null;
+        if (adjust) {
+          region = adjustedBox(adjust.from, adjust.mode, e.clientX - adjust.x, e.clientY - adjust.y);
+          adjusted = true;
+          redraw();
+        }
+        return;
+      }
       if (drag && e.buttons === 0) endDrag();
       if (drag) {
         region = regionOf(drag, e);
@@ -685,6 +776,7 @@
       }
       redraw();
     } else if (e.type === 'pointerup') {
+      adjust = null;
       if (!drag) return;
       region = regionOf(drag, e);
       drag = null;
@@ -693,7 +785,9 @@
       redraw();
     } else if (e.type === 'click') {
       if (probing) return;
-      if (region) pickRegion();
+      if (adjusted)
+        adjusted = false; // the end of a drag on the smart box is not a pick
+      else if (region) pickRegion();
       else {
         current = current ?? targetOf(e);
         if (current && ['canvas', 'video'].includes(current.localName)) probeAt(current, e);
@@ -709,6 +803,8 @@
         if (probing) return;
         if (region) pickRegion();
         else if (current) pick(current);
+      } else if (smart && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+        if (!probing) nudgeBox(e);
       } else if (e.key === 'ArrowUp' && current && !region) {
         const parent = parentOf(current);
         if (parent) {
