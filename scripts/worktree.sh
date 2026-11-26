@@ -44,7 +44,7 @@
 # script links a path dependency and that entry is missing, it warns (it never edits Cargo.toml).
 # Also, `cargo fmt --all` reaches into path dependencies and fails through the link: name the
 # packages instead (`cargo fmt --check -p a -p b`).
-# Needs: git, cargo, and jq or python3.
+# Needs: git (cargo, and jq or python3, only when Cargo.toml exists).
 set -euo pipefail
 
 feature=""

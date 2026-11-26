@@ -41,7 +41,7 @@
 # `land`. The folder is back on main when the script ends, pass or fail.
 # Output ends with `REVIEW PASS feature=<f>` or `REVIEW FAIL feature=<f>`; the exit code is 0 or 1.
 # Branches: main is the base, feat/<feature> the builder branch, release/<feature> the review branch.
-# Needs: git, cargo (and just, when a step command starts with `just`), and jq or python3.
+# Needs: git (cargo only when Cargo.toml exists; just, when a step command starts with `just`), and jq or python3.
 set -euo pipefail
 
 feature=""
