@@ -61,3 +61,23 @@ test('L4: no innerHTML, outerHTML assignment, insertAdjacentHTML or document.wri
   assert.ok(files(EXT).some((f) => f.endsWith('/extension/history.js')));
   assert.deepEqual(found, []);
 });
+
+test('deps-a: package.json has no "dependencies"; every bridge import is node: or relative', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+  assert.ok(!('dependencies' in pkg), 'package.json has "dependencies"');
+  const bad = [];
+  for (const f of files(BRIDGE)) {
+    const src = readFileSync(f, 'utf8');
+    // Statements only (a string such as the JXA text may say import('AppKit')):
+    // import … from '…', import '…', export … from '…', await import('…'), require('…').
+    const specs = [
+      ...src.matchAll(/^(?:import|export)\s[^;'"]*?\bfrom\s+['"]([^'"]+)['"]/gm),
+      ...src.matchAll(/^import\s+['"]([^'"]+)['"]/gm),
+      ...src.matchAll(/\b(?:await\s+import|require)\s*\(\s*['"]([^'"]+)['"]/g),
+    ].map((m) => m[1]);
+    assert.ok(specs.length > 0 || !/\bfrom\s+['"]/.test(src), `${f}: no imports parsed`);
+    for (const spec of specs)
+      if (!(spec.startsWith('node:') || spec.startsWith('./') || spec.startsWith('../'))) bad.push(`${f}: ${spec}`);
+  }
+  assert.deepEqual(bad, []);
+});

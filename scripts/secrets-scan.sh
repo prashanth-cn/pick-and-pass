@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Scan the tracked files and the whole history (git log -p --all) for secret-shaped strings.
+#
+#   scripts/secrets-scan.sh     run in a repo; prints the hits and exits 1, or prints
+#                               `secrets-scan: clean` and exits 0 (2 when git itself fails)
+set -u
+
+PATTERNS=(
+  -e '-----BEGIN [A-Z ]*PRIVATE KEY-----'
+  -e 'sk-ant-[A-Za-z0-9_-]{20,}'
+  -e 'gh[pousr]_[A-Za-z0-9]{30,}'
+  -e 'AKIA[0-9A-Z]{16}'
+  -e 'xox[baprs]-[A-Za-z0-9-]{10,}'
+  -e 'AIza[0-9A-Za-z_-]{35}'
+)
+
+git rev-parse --git-dir >/dev/null 2>&1 || { echo "secrets-scan: not a git repo" >&2; exit 2; }
+found=0
+
+tree=$(git grep -nIE "${PATTERNS[@]}" 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then
+  found=1
+  echo "secrets-scan: hits in tracked files"
+  printf '%s\n' "$tree"
+elif [ "$rc" -ne 1 ]; then
+  echo "secrets-scan: git grep failed" >&2
+  exit 2
+fi
+
+# A repo with no commits has no history to scan.
+if git rev-parse --verify -q HEAD >/dev/null; then
+  hist=$(git log -p --all 2>&1 | grep -nE "${PATTERNS[@]}"); rc=$?
+  if [ "$rc" -eq 0 ]; then
+    found=1
+    echo "secrets-scan: hits in history (git log -p --all, output line: text)"
+    printf '%s\n' "$hist"
+  elif [ "$rc" -ne 1 ]; then
+    echo "secrets-scan: history scan failed" >&2
+    exit 2
+  fi
+fi
+
+if [ "$found" -eq 1 ]; then exit 1; fi
+echo "secrets-scan: clean"
