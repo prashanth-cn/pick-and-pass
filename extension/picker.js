@@ -4,9 +4,20 @@
 (() => {
   if (window.__p2c) window.__p2c.cancel();
 
-  const EVENTS = ['pointermove', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'keydown', 'keyup'];
+  const EVENTS = [
+    'pointermove',
+    'pointerdown',
+    'pointerup',
+    'pointercancel',
+    'mousedown',
+    'mouseup',
+    'click',
+    'keydown',
+    'keyup',
+  ];
   const PROMPT = { width: 380, height: 230, gap: 8 };
   const MIN_REGION = 8;
+  const MAX_WALK = 100000; // elements visited per look for shadow-root frames; a bigger page is cut off here
   const { cssSelector, trimHtml, pickStyles, imageSource, fetchImage, toBase64 } = globalThis.P2C;
   const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -32,29 +43,64 @@
   let drag = null; // {x, y}: where a Shift+drag started
   let region = null; // {x, y, width, height} (css px): the dragged rectangle
   let frame = 0;
-  // iframe -> transparent cover inside the overlay. The pointer over an iframe sends its events to the frame's own
-  // document, so the cover catches them and lets the iframe be picked as one element.
+  // iframe -> {div, key}: a transparent cover inside the overlay and the rect it was last written with. The pointer
+  // over an iframe sends its events to the frame's own document, so the cover catches them and lets the iframe be
+  // picked as one element.
   const covers = new Map();
+  // Frames inside open shadow roots need a walk of the whole DOM, so the list is cached; a mutation anywhere in the
+  // document or in a root the walk found marks it stale, and draw() (at most once per frame) walks again.
+  let frames = [];
+  let stale = true;
+  const watched = new Set();
+  const observer = new MutationObserver(() => {
+    stale = true;
+  });
+  const FRAME_TAGS = new Set(['IFRAME', 'EMBED', 'OBJECT']);
+
+  function findFrames() {
+    const found = [];
+    let budget = MAX_WALK;
+    const walk = (root) => {
+      if (!watched.has(root)) {
+        watched.add(root);
+        observer.observe(root, { childList: true, subtree: true });
+      }
+      const tree = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      for (let n = tree.nextNode(); n && budget-- > 0; n = tree.nextNode()) {
+        if (FRAME_TAGS.has(n.tagName)) found.push(n);
+        if (n.shadowRoot) walk(n.shadowRoot);
+      }
+    };
+    walk(document);
+    return found;
+  }
 
   const firstElement = (e) => e.composedPath().find((n) => n instanceof Element) ?? null;
 
   function syncCovers() {
-    const frames = new Set(document.querySelectorAll('iframe, embed, object'));
-    for (const [f, div] of covers) {
-      if (!frames.has(f)) {
-        div.remove();
+    if (stale) {
+      stale = false;
+      frames = findFrames();
+    }
+    const live = new Set(frames.filter((f) => f.isConnected));
+    for (const [f, c] of covers) {
+      if (!live.has(f)) {
+        c.div.remove();
         covers.delete(f);
       }
     }
-    for (const f of frames) {
+    for (const f of live) {
       const r = f.getBoundingClientRect();
-      let div = covers.get(f);
-      if (!div) {
-        div = document.createElement('div');
-        shadow.prepend(div);
-        covers.set(f, div);
+      let c = covers.get(f);
+      if (!c) {
+        c = { div: document.createElement('div'), key: '' };
+        shadow.prepend(c.div);
+        covers.set(f, c);
       }
-      div.style.cssText = `position:fixed;pointer-events:auto;cursor:crosshair;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;display:${r.width && r.height ? 'block' : 'none'}`;
+      const key = `${r.left},${r.top},${r.width},${r.height}`;
+      if (key === c.key) continue;
+      c.key = key;
+      c.div.style.cssText = `position:fixed;pointer-events:auto;cursor:crosshair;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;display:${r.width && r.height ? 'block' : 'none'}`;
     }
   }
 
@@ -62,7 +108,11 @@
   function targetOf(e) {
     const el = firstElement(e);
     if (el !== host) return el;
-    return document.elementsFromPoint(e.clientX, e.clientY).find((n) => n !== host) ?? null;
+    for (const [f, c] of covers) {
+      const r = c.div.getBoundingClientRect(); // a frame in a shadow root is not reachable by hit testing the page
+      if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) return f;
+    }
+    return elementAt(e.clientX, e.clientY);
   }
 
   // The deepest element at a point, stepping into open shadow roots.
@@ -97,7 +147,9 @@
 
   function draw() {
     frame = 0;
-    if (!picking || !(region || current)) return;
+    if (!picking) return;
+    syncCovers();
+    if (!region && !current) return;
     const r = region
       ? { left: region.x, top: region.y, width: region.width, height: region.height, bottom: region.y + region.height }
       : current.getBoundingClientRect();
@@ -119,12 +171,23 @@
     if (!frame) frame = requestAnimationFrame(draw);
   };
 
+  // A drag the mouseup of which never arrived (released outside the window, or the browser took the pointer): back to
+  // hovering.
+  function endDrag() {
+    if (!drag) return;
+    drag = null;
+    region = null;
+    redraw();
+  }
+
   function stopListening() {
     picking = false;
     for (const t of EVENTS) window.removeEventListener(t, onEvent, true);
-    window.removeEventListener('scroll', syncCovers, true);
-    window.removeEventListener('resize', syncCovers);
-    for (const div of covers.values()) div.remove();
+    window.removeEventListener('scroll', redraw, true);
+    window.removeEventListener('resize', redraw);
+    window.removeEventListener('blur', endDrag);
+    observer.disconnect();
+    for (const c of covers.values()) c.div.remove();
     covers.clear();
     document.documentElement.style.cursor = savedCursor;
   }
@@ -238,14 +301,16 @@
         drag = { x: e.clientX, y: e.clientY };
         region = null;
       }
+    } else if (e.type === 'pointercancel') {
+      endDrag();
     } else if (e.type === 'pointermove') {
+      if (drag && e.buttons === 0) endDrag();
       if (drag) {
         region = regionOf(drag, e);
         redraw();
         return;
       }
       region = null;
-      syncCovers();
       const el = targetOf(e);
       if (el && el !== hoverEl) {
         // Hovering a new element ends a keyboard walk; moving inside the same element leaves it alone.
@@ -292,8 +357,10 @@
   const api = { cancel };
   window.__p2c = api;
   for (const t of EVENTS) window.addEventListener(t, onEvent, true);
-  window.addEventListener('scroll', syncCovers, true);
-  window.addEventListener('resize', syncCovers);
-  syncCovers();
+  window.addEventListener('scroll', redraw, true);
+  window.addEventListener('resize', redraw);
+  window.addEventListener('blur', endDrag);
+  syncCovers(); // at once: an iframe's own document gets the first pointer events until its cover exists
+  redraw();
   chrome.runtime.onMessage.addListener(onMessage);
 })();

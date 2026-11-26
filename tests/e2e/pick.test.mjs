@@ -474,6 +474,77 @@ test('n: a cross-origin iframe is outlined as one element', async () => {
   await p.close();
 });
 
+test('r: an iframe inside an open shadow root is outlined as one element', async () => {
+  const p = await freshPage();
+  await startPicker(server.url);
+  await p.mouse.move(600, 230); // inside #shadow-frame (500,180,200,100); its document would swallow the event
+  await waitRect(p, '500,180,200,100');
+  await p.mouse.move(510, 190);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(await overlayRect(p), '500,180,200,100');
+  await p.keyboard.press('Escape');
+  await waitFor(() => p.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+  await p.close();
+});
+
+// A pointer event dispatched on the element at (x, y): the page-side view of a drag whose mouseup is never seen
+// (a real mouse.up would also produce a click).
+const fire = (p, type, x, y, init = {}) =>
+  p.evaluate(
+    ({ type, x, y, init }) =>
+      document
+        .elementFromPoint(x, y)
+        .dispatchEvent(
+          new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, composed: true, button: 0, ...init }),
+        ),
+    { type, x, y, init },
+  );
+
+async function startLostDrag(p, at) {
+  await fire(p, 'pointerdown', at.x + 20, at.y + 20, { shiftKey: true, buttons: 1 });
+  await fire(p, 'pointermove', at.x + 120, at.y + 90, { shiftKey: true, buttons: 1 });
+  await waitRect(p, `${Math.round(at.x + 20)},${Math.round(at.y + 20)},100,70`);
+}
+
+test('s: a pointermove with no button down ends a Shift+drag; the next click picks the element', async () => {
+  const p = await freshPage();
+  await startPicker(server.url);
+  const at = await hoverCard(p);
+  await startLostDrag(p, at);
+  await fire(p, 'pointermove', at.x, at.y, { buttons: 0 });
+  await waitRect(p, await roundedRect(p, '#card'));
+  await p.mouse.click(at.x, at.y);
+  const frame = await waitFor(() => promptFrame(p), { what: 'prompt iframe' });
+  await frame.waitForFunction(
+    () => document.querySelectorAll('#target option').length > 0 && !document.querySelector('#send').disabled,
+  );
+  const before = writeCalls().length;
+  await frame.locator('#prompt').fill('after lost mouseup');
+  await frame.locator('#prompt').press('Enter');
+  await waitFor(() => writeCalls().length > before, { what: 'write call' });
+  const data = JSON.parse(writeCalls().at(-1).stdin).data;
+  assert.match(data, /^size: 300x150 css px$/m);
+  assert.ok(!data.includes('region:'));
+  await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
+  await p.close();
+});
+
+test('t: pointercancel and window blur end a Shift+drag too', async () => {
+  const p = await freshPage();
+  await startPicker(server.url);
+  const at = await hoverCard(p);
+  for (const end of ['pointercancel', 'blur']) {
+    await startLostDrag(p, at);
+    await p.evaluate((type) => window.dispatchEvent(new Event(type)), end);
+    // a button still reads as down: only the end event can have dropped the drag
+    await fire(p, 'pointermove', at.x, at.y, { buttons: 1 });
+    await waitRect(p, await roundedRect(p, '#card'));
+  }
+  await p.keyboard.press('Escape');
+  await waitFor(() => p.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+  await p.close();
+});
+
 test('o: Esc before the slow image arrives cancels at once and deletes the pick', async () => {
   const p = await freshPage(slowServer.url);
   await p.evaluate(() => {

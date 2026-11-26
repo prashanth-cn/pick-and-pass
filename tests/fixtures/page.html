@@ -20,7 +20,8 @@
         document.body.addEventListener(t, (e) => window.keys.push(e.key));
       }
       document.getElementById("widget").attachShadow({ mode: "open" }).innerHTML =
-        '<button class="inner" style="width:120px;height:40px">Inner</button>';
+        '<button class="inner" style="width:120px;height:40px">Inner</button>' +
+        '<iframe id="shadow-frame" src="about:blank" style="position:absolute;left:0;top:60px;width:200px;height:100px;border:0"></iframe>';
       document.getElementById("card").addEventListener("click", () => {
         window.clicked = true;
       });
