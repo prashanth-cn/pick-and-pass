@@ -1,0 +1,42 @@
+# Contributing
+
+## Setup
+
+You need macOS, Node.js 22.2 or newer, and [just](https://github.com/casey/just).
+
+1. Run `just setup` to install the packages and the Playwright Chromium.
+2. Run `just check` to confirm that everything passes.
+
+## Recipes
+
+- `just default`: List the recipes
+- `just setup`: Once: install the packages and the Playwright Chromium the DOM and e2e tests use
+- `just fmt`: Format the code
+- `just lint`: Lint the code
+- `just test`: Unit tests (logic)
+- `just test-dom`: DOM tests (Playwright Chromium pages)
+    e2e             # End-to-end tests (Chromium with the extension loaded)
+- `just check`: Everything a commit needs: format and lint check, then all three test suites
+- `just install`: Copy the bridge to ~/Library/Application Support/pick-to-claude, register the native messaging host, print the setup steps (owner only; builders never run this)
+- `just uninstall`: Remove the native messaging host, the bridge copy and the Claude Code mod (owner only)
+- `just smoke-rex`: Check the real rex adapter in a throwaway Rex session (owner or main session only)
+- `just smoke-mod`: Send a test line to a Claude Code session with the mod (owner or main session only)
+- `just clean`: Remove test output (the land step calls this with --all after a lock file change)
+- `just review`: Review feat/<f> in the main folder: merge into release/<f>, run .config/review-steps (--reuse, --dry-run, --status)
+- `just land`: Land a reviewed release/<f> into main, tidy branches and worktrees, clean (--dry-run)
+- `just worktree`: Branch feat/<f> from main in the shared builder folder .worktrees/build (--own, --base, --after, --resume, --no-seed, --dry-run)
+
+## Tests
+
+- `tests/unit`: logic, run with `just test`.
+- `tests/dom`: Playwright pages, run with `just test-dom`.
+- `tests/e2e`: Chromium with the extension loaded and a fake `rex`, run with `just e2e`.
+- `tests/fixtures`: pages and fakes the tests use.
+- `tests/smoke`: owner only. Do not run these in CI.
+
+## Rules
+
+The laws in [CLAUDE.md](CLAUDE.md) apply to every change. Tests enforce several of them.
+
+- One feature per branch. `just check` must pass.
+- Sign every commit (`git commit -S`).

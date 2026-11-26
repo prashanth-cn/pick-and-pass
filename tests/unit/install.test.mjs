@@ -32,6 +32,7 @@ import {
   uninstallHost,
   uninstallMod,
   uninstallSummary,
+  versionAtLeast,
 } from '../../bridge/install.mjs';
 import { encode, readOne } from '../../bridge/protocol.mjs';
 
@@ -284,4 +285,13 @@ test('stableNode picks the link that reaches the running binary', () => {
     stableNode(exec, [join(t, 'bin', 'diff'), join(t, 'bin', 'node2'), join(t, 'bin', 'node')]),
     join(t, 'bin', 'node2'),
   );
+});
+
+test('install-v: versionAtLeast compares x.y.z numerically and rejects what does not parse', () => {
+  assert.equal(versionAtLeast('2.1.292', '2.1.292'), true);
+  assert.equal(versionAtLeast('2.1.300', '2.1.292'), true);
+  assert.equal(versionAtLeast('3.0.0', '2.1.292'), true);
+  assert.equal(versionAtLeast('2.1.99', '2.1.292'), false);
+  assert.equal(versionAtLeast('abc', '2.1.292'), false);
+  assert.equal(versionAtLeast(undefined, '2.1.292'), false);
 });
