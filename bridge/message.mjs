@@ -21,7 +21,9 @@ export function buildMessage({ prompt, ctx, dir }) {
     `size: ${w}x${h} css px${ctx.clipped ? ', screenshot shows the visible part only' : ''}`,
     `screenshot: ${field(`${dir}/shot.png`, 600)}`,
   ];
+  if (ctx.files?.original) lines.push(`original image: ${field(`${dir}/${ctx.files.original}`, 600)}`);
   if (ctx.files?.html) lines.push(`html: ${field(`${dir}/element.html`, 600)}`);
+  if (ctx.styles || ctx.text) lines.push(`styles and text: ${field(`${dir}/context.json`, 600)}`);
   lines.push('</picked-element>');
   return `${stripControl(prompt).trim()}\n\n${lines.join('\n')}`;
 }

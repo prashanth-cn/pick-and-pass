@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -85,4 +85,72 @@ test('sweep removes old pick folders and keeps young and non-matching ones', () 
   assert.ok(!existsSync(old.dir));
   assert.ok(existsSync(young.dir));
   assert.ok(existsSync(other));
+});
+
+const IMG = Buffer.from([1, 2, 3, 4, 5]);
+const image = (mime) => ({ url: 'https://example.com/a.png', mime, base64: IMG.toString('base64') });
+
+test('an image is saved as original.<ext> by mime, and recorded without its bytes', () => {
+  const cases = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/gif': 'gif',
+    'image/webp': 'webp',
+    'image/svg+xml': 'svg',
+    'image/avif': 'avif',
+    'image/x-icon': 'bin',
+    'IMAGE/PNG': 'png',
+  };
+  for (const [mime, ext] of Object.entries(cases)) {
+    const h = home();
+    const { dir, pickId } = stage(h, pick({ image: image(mime) }), NOW);
+    assert.deepEqual(readFileSync(join(dir, `original.${ext}`)), IMG, mime);
+    assert.equal(mode(join(dir, `original.${ext}`)), 0o600);
+    const ctx = loadPick(h, pickId);
+    assert.equal(ctx.files.original, `original.${ext}`);
+    assert.deepEqual(ctx.image, { url: 'https://example.com/a.png', mime, bytes: 5 });
+  }
+});
+
+test('an inline svg gets the untrusted comment; a fetched svg stays verbatim', () => {
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  const inline = stage(
+    home(),
+    pick({ image: { url: 'inline svg', mime: 'image/svg+xml', base64: svg.toString('base64') } }),
+    NOW,
+  );
+  const text = readFileSync(join(inline.dir, 'original.svg'), 'utf8');
+  assert.ok(
+    text.startsWith('<!-- pick-to-claude: untrusted content captured from https://example.com at '),
+    text.slice(0, 80),
+  );
+  assert.ok(text.endsWith(`-->\n${svg}`));
+  assert.equal(JSON.parse(readFileSync(join(inline.dir, 'context.json'), 'utf8')).image.bytes, Buffer.byteLength(text));
+
+  const xml = Buffer.from('<?xml version="1.0"?><svg/>');
+  const fetched = stage(
+    home(),
+    pick({ image: { url: 'https://example.com/a.svg', mime: 'image/svg+xml', base64: xml.toString('base64') } }),
+    NOW,
+  );
+  assert.deepEqual(readFileSync(join(fetched.dir, 'original.svg')), xml);
+});
+
+test('an image error is recorded and no original file is written', () => {
+  const h = home();
+  const { dir, pickId } = stage(h, pick({ image: { url: 'https://other.example/a.png', error: 'blocked' } }), NOW);
+  const ctx = loadPick(h, pickId);
+  assert.deepEqual(ctx.image, { url: 'https://other.example/a.png', error: 'blocked' });
+  assert.equal(ctx.files.original, undefined);
+  assert.ok(!existsSync(join(dir, 'original.png')));
+  assert.ok(!readdirSync(dir).some((f) => f.startsWith('original')));
+});
+
+test('styles and text go into context.json; absent ones stay out', () => {
+  const h = home();
+  const withExtras = loadPick(h, stage(h, pick({ styles: { color: 'red' }, text: 'Hello' }), NOW).pickId);
+  assert.deepEqual(withExtras.styles, { color: 'red' });
+  assert.equal(withExtras.text, 'Hello');
+  const plain = loadPick(h, stage(h, pick(), NOW).pickId);
+  for (const k of ['styles', 'text', 'image']) assert.ok(!(k in plain), k);
 });

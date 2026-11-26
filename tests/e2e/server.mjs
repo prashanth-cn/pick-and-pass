@@ -11,13 +11,22 @@ const TYPES = {
 };
 
 // Serves tests/fixtures/* on 127.0.0.1 (random port). `headers` are added to every response.
-export async function startServer({ headers = {} } = {}) {
+// `slow` maps a request path to {file, delayMs}: that fixture, cacheable and sent after the delay (the page's own
+// load and the picker's fetch share one request, so an uncacheable answer would be waited for twice).
+export async function startServer({ headers = {}, slow = {} } = {}) {
   const server = createServer(async (req, res) => {
     try {
-      const path = normalize(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '') || 'page.html';
+      const url = new URL(req.url, 'http://x').pathname;
+      const delayed = slow[url];
+      if (delayed) await new Promise((resolve) => setTimeout(resolve, delayed.delayMs));
+      const path = delayed?.file ?? (normalize(url).replace(/^\/+/, '') || 'page.html');
       if (path.startsWith('..')) throw new Error('outside');
       const body = await readFile(join(ROOT, path));
-      res.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', ...headers });
+      res.writeHead(200, {
+        'content-type': TYPES[extname(path)] ?? 'application/octet-stream',
+        ...(delayed ? { 'cache-control': 'max-age=60' } : {}),
+        ...headers,
+      });
       res.end(body);
     } catch {
       res.writeHead(404).end('not found');

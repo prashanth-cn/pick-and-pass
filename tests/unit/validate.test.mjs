@@ -102,3 +102,33 @@ test('error texts never echo the offending value', () => {
     assert.ok(!err.message.includes('SECRET-VALUE'));
   }
 });
+
+const B64 = (n) => 'A'.repeat(n);
+const okImage = { url: 'https://e.com/a.png', mime: 'image/png', base64: 'AAAA' };
+
+test('image shapes: {url, mime, base64} or {url, error}', () => {
+  assert.ok(validateRequest({ op: 'stage', pick: pick({ image: okImage }) }));
+  assert.ok(validateRequest({ op: 'stage', pick: pick({ image: { url: 'u', error: 'blocked' } }) }));
+  rejects({ op: 'stage', pick: pick({ image: 'x' }) }, /image must be an object/);
+  rejects({ op: 'stage', pick: pick({ image: { mime: 'image/png', base64: 'AAAA' } }) }, /url/);
+  rejects({ op: 'stage', pick: pick({ image: { url: 'u', base64: 'AAAA' } }) }, /mime/);
+  rejects({ op: 'stage', pick: pick({ image: { url: 'u', mime: 'image/png' } }) }, /base64/);
+  rejects({ op: 'stage', pick: pick({ image: { ...okImage, mime: 'image/png\x1b[201~' } }) }, /mime/);
+  rejects({ op: 'stage', pick: pick({ image: { ...okImage, base64: '***' } }) }, /not base64/);
+  rejects({ op: 'stage', pick: pick({ image: { url: 'x'.repeat(4097), error: 'e' } }) }, /url/);
+  rejects({ op: 'stage', pick: pick({ image: { url: 'u', error: 'x'.repeat(301) } }) }, /error/);
+});
+
+test('image: 10 MB decoded cap, html, text and styles limits', () => {
+  const tenMb = (10 * 1024 * 1024 * 4) / 3;
+  assert.ok(
+    validateRequest({ op: 'stage', pick: pick({ image: { ...okImage, base64: B64(Math.floor(tenMb / 4) * 4) } }) }),
+  );
+  rejects({ op: 'stage', pick: pick({ image: { ...okImage, base64: B64(Math.ceil(tenMb / 4) * 4 + 4) } }) }, /10 MB/);
+  rejects({ op: 'stage', pick: pick({ image: { ...okImage, base64: B64(14_000_001) } }) }, /longer/);
+  assert.ok(validateRequest({ op: 'stage', pick: pick({ html: 'x'.repeat(60000), text: 'x'.repeat(4000) }) }));
+  const keys = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, 'v']));
+  assert.ok(validateRequest({ op: 'stage', pick: pick({ styles: keys(40) }) }));
+  rejects({ op: 'stage', pick: pick({ styles: keys(41) }) }, /styles/);
+  rejects({ op: 'stage', pick: pick({ styles: [] }) }, /styles/);
+});
