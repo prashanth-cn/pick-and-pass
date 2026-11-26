@@ -454,6 +454,8 @@
     const selector = cssSelector(el);
     const src = imageSource(el);
     const token = crypto.randomUUID();
+    // Removed while the pick was out: the service worker staged it, so cancel it by its token.
+    const abandon = () => chrome.runtime.sendMessage({ type: 'cancel', token }).catch(() => {});
     const info = {
       type: 'picked',
       token,
@@ -498,6 +500,7 @@
     // The image is fetched while the pick is staged; it follows as its own message so the prompt never waits for it.
     const imagePromise = src ? captureImage(src) : undefined;
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    if (removed) return;
     let reply;
     try {
       pickedToken = token;
@@ -506,13 +509,13 @@
       reply = { type: 'error', error: err.message };
     }
     if (reply?.type !== 'captured') return showError(`Failed: ${reply?.error ?? 'capture did not finish'}`);
+    if (removed) return abandon();
     imagePromise?.then((image) => chrome.runtime.sendMessage({ type: 'image', token, image }).catch(() => {}));
-    if (removed) return;
     placeOutline(r);
     setGlow('live');
     followSelection(el, dragged);
     const { dialogAnchor } = await chrome.storage.local.get('dialogAnchor');
-    if (removed) return;
+    if (removed) return abandon();
     showDialog(reply.tabId, r, dialogAnchor);
   }
 

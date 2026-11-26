@@ -49,6 +49,7 @@ let newTargets = [];
 let home = '';
 let recent = {};
 let sending = false;
+let sent = false; // the send went out: Esc and ✕ close the box and never discard the pick
 let uploads = 0; // attach and detach requests queued or running
 let queue = Promise.resolve();
 let attached = []; // {file, name, bytes}: the chips
@@ -273,6 +274,8 @@ async function send() {
       },
     });
     if (!reply?.ok) throw new Error(reply?.error ?? 'No answer from the extension');
+    sent = true;
+    $('close').setAttribute('aria-label', 'Close');
     setStatus(target.kind === 'mod' && reply.queued ? modQueuedText(cutLabel(targetLabel(target))) : reply.detail);
     recent[targetKey(target)] = Date.now();
     const keep = Object.entries(recent)
@@ -283,7 +286,7 @@ async function send() {
       submit: submitBox.checked,
       ...(isNew && { sessionModel: modelSel.value, sessionEffort: effortSel.value }),
     });
-    setTimeout(() => ask({ type: 'close' }), 1200);
+    setTimeout(() => ask({ type: 'close', pickId: pick.pickId }), 1200);
   } catch (err) {
     failure(err.message);
     sending = false;
@@ -291,7 +294,12 @@ async function send() {
   }
 }
 
-const cancel = () => ask({ type: 'cancel', pickId: pick?.pickId ?? null });
+// While a send is out, Esc and ✕ do nothing; after it went out they close the box (the pick stays for Claude).
+const cancel = () => {
+  if (sent) return ask({ type: 'close', pickId: pick.pickId });
+  if (sending) return;
+  return ask({ type: 'cancel', pickId: pick?.pickId ?? null });
+};
 
 promptBox.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
