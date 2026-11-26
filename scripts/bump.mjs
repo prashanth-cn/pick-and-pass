@@ -10,7 +10,7 @@ export const VERSION_FILES = [
   'package.json',
 ];
 
-const SEMVER = /^\d+\.\d+\.\d+$/;
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const KEY = /^(\s*"version"\s*:\s*")[^"]*(")/m;
 
 // Writes version into every file under root; throws before writing anything when it is not x.y.z or a file has no version line.

@@ -21,6 +21,7 @@ import {
   claudeVersionWarning,
   hostManifest,
   hostScript,
+  installedLine,
   installHost,
   installMod,
   installNote,
@@ -182,7 +183,7 @@ test('installHost copies the runtime files, writes config.json, host.sh and the 
   for (const file of RUNTIME) assert.deepEqual(readFileSync(join(dest, file)), readFileSync(join(SRC, file)));
   assert.deepEqual(JSON.parse(readFileSync(join(dest, 'config.json'), 'utf8')), f.config);
   assert.equal(readFileSync(hostSh, 'utf8'), hostScript(process.execPath, dest));
-  assert.equal(statSync(hostSh).mode & 0o777, 0o755);
+  assert.equal(statSync(hostSh).mode & 0o777, 0o700);
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
   assert.deepEqual(manifest, hostManifest({ hostSh: join(dest, 'host.sh'), id: ID }));
   assert.match(manifest.path, /Application Support/);
@@ -429,4 +430,65 @@ test('v21-b: install with an unknown --browser prints the message, no stack trac
   assert.match(r.stderr, /^Install failed: unknown browser "netscape"; known: chrome,/);
   assert.doesNotMatch(r.stderr, /\n\s+at /);
   assert.equal(r.stdout, '');
+});
+
+const STORE_ID = 'ponmlkjihgfedcbaponmlkjihgfedcba';
+
+test('ids-b: allowed_origins lists both IDs', () => {
+  const f = fixture();
+  const { manifestFile } = installHost({ ...f.args, config: { ...f.config, storeIds: [STORE_ID] } });
+  assert.deepEqual(JSON.parse(readFileSync(manifestFile, 'utf8')).allowed_origins, [
+    `chrome-extension://${ID}/`,
+    `chrome-extension://${STORE_ID}/`,
+  ]);
+});
+
+test('ids-c: an ID not matching [a-p]{32} is dropped, duplicates and the pinned ID again are removed', () => {
+  const storeIds = [
+    '',
+    'abc',
+    `${STORE_ID}\n`,
+    ` ${STORE_ID}`,
+    `${STORE_ID}a`,
+    'Q'.repeat(32),
+    'q'.repeat(32),
+    5,
+    STORE_ID,
+    STORE_ID,
+    ID,
+  ];
+  assert.deepEqual(hostManifest({ hostSh: '/h/host.sh', id: ID, storeIds }).allowed_origins, [
+    `chrome-extension://${ID}/`,
+    `chrome-extension://${STORE_ID}/`,
+  ]);
+  assert.deepEqual(hostManifest({ hostSh: '/h/host.sh', id: ID, storeIds: 'nope' }).allowed_origins, [
+    `chrome-extension://${ID}/`,
+  ]);
+});
+
+test('ids-d: config.json is 0600 and its folder 0700, even under a lax umask', {
+  skip: process.platform === 'win32',
+}, () => {
+  const f = fixture();
+  const old = process.umask(0o000);
+  try {
+    const { dest } = installHost(f.args);
+    assert.equal(statSync(join(dest, 'config.json')).mode & 0o777, 0o600);
+    assert.equal(statSync(dest).mode & 0o777, 0o700);
+  } finally {
+    process.umask(old);
+  }
+});
+
+test('ids-e: the install line names store IDs only when there are some', () => {
+  assert.equal(installedLine(ID, []), `Installed the native messaging host for extension ${ID}.`);
+  assert.equal(installedLine(ID), `Installed the native messaging host for extension ${ID}.`);
+  assert.equal(
+    installedLine(ID, [STORE_ID]),
+    `Installed the native messaging host for extension ${ID} and 1 store ID.`,
+  );
+  assert.equal(
+    installedLine(ID, [STORE_ID, STORE_ID]),
+    `Installed the native messaging host for extension ${ID} and 2 store IDs.`,
+  );
 });
