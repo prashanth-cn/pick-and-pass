@@ -8,6 +8,7 @@ const {
   nativeError,
   newSessionTargets,
   orderTargets,
+  pingText,
   preselect,
   targetKey,
   targetLabel,
@@ -76,6 +77,22 @@ test('cutLabel keeps a label of 200 characters or fewer and cuts a longer one to
   assert.equal(cutLabel('a'.repeat(200)).length, 200);
   assert.equal(cutLabel('a'.repeat(250)).length, 200);
   assert.equal(cutLabel(targetLabel(pane('b', 'idle', 'T'.repeat(250)))), 'T'.repeat(200));
+});
+
+test('pingText names what the bridge found', () => {
+  assert.equal(pingText({ version: '0.1.0', rex: true, claude: true }), 'Bridge OK (v0.1.0), rex found, claude found');
+  assert.equal(
+    pingText({ version: '0.1.0', rex: false, claude: false }),
+    'Bridge OK (v0.1.0), rex not found (install rex, then run "just install" again), claude not found (install claude, then run "just install" again)',
+  );
+  assert.equal(
+    pingText({ version: '0.1.0', rex: true, claude: false }),
+    'Bridge OK (v0.1.0), rex found, claude not found (install claude, then run "just install" again)',
+  );
+  assert.equal(
+    pingText({ version: '0.1.0', rex: false, claude: true }),
+    'Bridge OK (v0.1.0), rex not found (install rex, then run "just install" again), claude found',
+  );
 });
 
 test('tildePath and expandHome only touch whole path segments', () => {

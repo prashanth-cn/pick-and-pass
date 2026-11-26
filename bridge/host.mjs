@@ -48,6 +48,9 @@ export async function handle(req, ctx) {
   let reply;
   try {
     validateRequest(req);
+    try {
+      sweep(ctx.config.home, req.retentionDays ?? ctx.config.retentionDays, ctx.now());
+    } catch {}
     reply = await dispatch(req, ctx);
   } catch (err) {
     reply = { ok: false, error: err.message };
@@ -78,9 +81,6 @@ export async function main() {
     await writeOne(process.stdout, { ok: false, error: 'unknown caller' });
     return;
   }
-  try {
-    sweep(config.home, config.retentionDays, ctx.now());
-  } catch {}
   let reply;
   try {
     reply = await handle(await readOne(process.stdin), ctx);

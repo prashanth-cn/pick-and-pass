@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -165,6 +165,36 @@ test('a request cannot switch off the Claude check (requireClaude is ignored)', 
   );
   assert.deepEqual(reply, { ok: false, error: 'That pane is no longer running Claude Code (now: zsh)' });
   assert.ok(!calls.some((c) => c.args.includes('write')));
+});
+
+test('sweep uses the request retentionDays, else the config default', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const { ctx } = ctxWith(home);
+  ctx.config.retentionDays = 30;
+  const old = join(home, 'picks', '20260101-000000-abcdef');
+  const age = () => {
+    mkdirSync(old, { recursive: true });
+    const t = new Date(ctx.now().getTime() - 3 * 86_400_000);
+    utimesSync(old, t, t);
+  };
+  age();
+  assert.equal((await handle({ op: 'ping' }, ctx)).ok, true);
+  assert.ok(existsSync(old), 'config default of 30 days keeps a 3-day-old pick');
+  assert.equal((await handle({ op: 'ping', retentionDays: 1 }, ctx)).ok, true);
+  assert.ok(!existsSync(old), 'the request value of 1 day removes it');
+  age();
+  assert.equal((await handle({ op: 'ping', retentionDays: 7 }, ctx)).ok, true);
+  assert.ok(existsSync(old));
+  assert.deepEqual(await handle({ op: 'ping', retentionDays: 0 }, ctx), {
+    ok: false,
+    error: 'retentionDays must be a whole number from 1 to 30',
+  });
+});
+
+test('ping version matches the extension manifest', async () => {
+  const { ctx } = ctxWith(mkdtempSync(join(tmpdir(), 'p2c-host-')));
+  const manifest = JSON.parse(readFileSync(new URL('../../extension/manifest.json', import.meta.url), 'utf8'));
+  assert.equal((await handle({ op: 'ping' }, ctx)).version, manifest.version);
 });
 
 test('ping says claude is usable only for an absolute, executable path', async () => {

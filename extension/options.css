@@ -1,0 +1,38 @@
+:root {
+  color-scheme: light dark;
+  --fg: #1f1f1f;
+  --bg: #fff;
+  --muted: #6b6b6b;
+  --error: #b91c1c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #f0f0f0;
+    --bg: #262626;
+    --muted: #a0a0a0;
+    --error: #f87171;
+  }
+}
+body {
+  margin: 24px auto;
+  max-width: 480px;
+  padding: 0 16px;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    14px / 1.5 system-ui,
+    sans-serif;
+}
+section {
+  margin: 16px 0;
+}
+input[type="number"] {
+  width: 4em;
+}
+#bridge,
+#days-note {
+  color: var(--muted);
+}
+.error {
+  color: var(--error) !important;
+}

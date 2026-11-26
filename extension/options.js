@@ -1,0 +1,51 @@
+// Options page: Press Enter default, keep-picks days, shortcut, bridge status.
+const $ = (id) => document.getElementById(id);
+const { pingText } = globalThis.P2C;
+
+const submitBox = $('submit');
+const daysInput = $('days');
+const daysNote = $('days-note');
+const bridge = $('bridge');
+
+async function checkBridge() {
+  bridge.className = '';
+  bridge.textContent = 'Checking the bridge...';
+  const r = await chrome.runtime.sendMessage({ type: 'ping' });
+  if (r?.ok) {
+    bridge.textContent = pingText(r);
+  } else {
+    bridge.className = 'error';
+    bridge.textContent = r?.error ?? 'No answer from the extension';
+  }
+}
+
+async function showShortcut() {
+  const commands = await chrome.commands.getAll();
+  $('shortcut').textContent = commands.find((c) => c.name === 'start-pick')?.shortcut || 'not set';
+}
+
+submitBox.addEventListener('change', () => chrome.storage.local.set({ submit: submitBox.checked }));
+
+daysInput.addEventListener('change', async () => {
+  const n = Number(daysInput.value);
+  if (!Number.isInteger(n) || n < 1 || n > 30) {
+    daysNote.className = 'error';
+    daysNote.textContent = 'Enter a whole number from 1 to 30.';
+    return;
+  }
+  daysNote.className = '';
+  daysNote.textContent = '';
+  await chrome.storage.local.set({ retentionDays: n });
+  checkBridge(); // the next native request carries the new value
+});
+
+$('change-shortcut').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
+
+async function init() {
+  const saved = await chrome.storage.local.get({ submit: true, retentionDays: 7 });
+  submitBox.checked = saved.submit;
+  daysInput.value = saved.retentionDays;
+  showShortcut();
+  checkBridge();
+}
+init();
