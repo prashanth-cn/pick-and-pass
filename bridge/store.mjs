@@ -82,12 +82,79 @@ const decode = (v) =>
     .replace(/&#(\d+);?/g, (m, d) => String.fromCodePoint(Math.min(Number(d), 0x10ffff)));
 const PREFIX = '(?:[\\w.-]+:)?';
 const ELEMS = 'script|foreignObject|iframe|embed|object|handler|style';
-const PAIR = new RegExp(`<(${PREFIX}(?:${ELEMS}))\\b[\\s\\S]*?<\\/\\1\\s*>`, 'gi');
-const STRAY = new RegExp(`<\\/?${PREFIX}(?:${ELEMS})\\b[^>]*>`, 'gi');
+const OPEN = new RegExp(`<(\\/?)(${PREFIX}(?:${ELEMS}))\\b`, 'gi');
+const ANIM = new RegExp(`<${PREFIX}(?:animate|set|animateMotion)\\b`, 'gi');
+const MAX_SVG = 4 * 1024 * 1024;
+// ASCII-only lowercase, so indexes stay the same as in the original text.
+const lowerAscii = (t) => t.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
+// Removes every dangerous element in one linear pass: an open tag up to its matching close tag (an unclosed one
+// takes the rest of the text), and a stray close tag up to its '>'.
+function stripElements(text) {
+  const lower = lowerAscii(text);
+  const parts = [];
+  let last = 0;
+  for (const m of text.matchAll(OPEN)) {
+    if (m.index < last) continue;
+    const after = m.index + m[0].length;
+    let end = text.length;
+    if (m[1]) {
+      const gt = lower.indexOf('>', after);
+      if (gt !== -1) end = gt + 1;
+    } else {
+      const closer = `</${m[2].toLowerCase()}`;
+      for (let at = lower.indexOf(closer, after); at !== -1; at = lower.indexOf(closer, at + 1)) {
+        const tail = lower.slice(at + closer.length, at + closer.length + 64).match(/^\s*>/);
+        if (tail) {
+          end = at + closer.length + tail[0].length;
+          break;
+        }
+      }
+    }
+    parts.push(text.slice(last, m.index));
+    last = end;
+  }
+  parts.push(text.slice(last));
+  return parts.join('');
+}
 const LIVE = new RegExp(`<${PREFIX}(?:${ELEMS})\\b|[\\s/"']on[a-z0-9_:-]*\\s*=`, 'i');
 const ATTR = '("[^"]*"|\'[^\']*\'|[^\\s>]+)';
 const isScript = (v) => /(?:javascript|vbscript):/i.test(decode(v).replace(CTRL_WS, ''));
 const escapeAll = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// Drops each animate, set and animateMotion element whose attributeName is href-like and whose to/from/values holds
+// anything but empty or a safe URL (it could set a link to a data: or script URL). The end of the tag is found by a quote-aware scan, one pass; an
+// unterminated tag takes the rest of the text.
+function dropHrefAnimations(text) {
+  const parts = [];
+  let last = 0;
+  for (const m of text.matchAll(ANIM)) {
+    if (m.index < last) continue;
+    let end = text.length;
+    let quote = '';
+    for (let i = m.index + m[0].length; i < text.length; i++) {
+      const c = text[i];
+      if (quote) quote = c === quote ? '' : quote;
+      else if (c === '"' || c === "'") quote = c;
+      else if (c === '>') {
+        end = i + 1;
+        break;
+      }
+    }
+    const tag = text.slice(m.index, end);
+    const name = tag.match(/attributeName\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i);
+    const unsafe = [...tag.matchAll(new RegExp(`(?<=[\\s/"'])(to|from|values)\\s*=\\s*${ATTR}`, 'gi'))].some(
+      ({ 2: v }) =>
+        decode(unquote(v))
+          .split(';')
+          .some((x) => x.trim() && !(SAFE_URL.test(x.trim()) && !isScript(x))),
+    );
+    if (unsafe && name && /^(?:[\w.-]+:)?(?:href|src)$/i.test(decode(unquote(name[1])).replace(CTRL_WS, ''))) {
+      parts.push(text.slice(last, m.index));
+      last = end;
+    }
+  }
+  parts.push(text.slice(last));
+  return parts.join('');
+}
 // Best effort, by text (an svg opened in a browser runs its scripts): removes script, foreignObject, iframe, embed,
 // object, handler and style elements (with or without a namespace prefix) with their content (and stray tags of
 // them), on* attributes, and any href, src (prefixed or not) that is not '#…', http(s), a plain relative path
@@ -96,22 +163,23 @@ const escapeAll = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(
 // was hit, the whole text is returned escaped (inert).
 export function cleanSvg(text) {
   const input = String(text);
+  if (input.length > MAX_SVG) return escapeAll(input);
   let out = input;
   let settled = false;
   for (let i = 0; i < 1000; i++) {
     const before = out;
-    out = out.replace(PAIR, '');
+    out = stripElements(out);
     if (out === before) {
       out = out
-        .replace(STRAY, '')
-        .replace(/([\s/"'])on[a-z0-9_:-]*\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, (m, sep) => (/\s/.test(sep) ? '' : sep))
-        .replace(new RegExp(`([\\s/"'])(${PREFIX}(?:href|src))\\s*=\\s*${ATTR}`, 'gi'), (m, sep, name, v) => {
+        .replace(/(?:(?<=[/"'])|\s)on[a-z0-9_:-]*\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+        .replace(new RegExp(`((?<=[/"'])|\\s)(${PREFIX}(?:href|src))\\s*=\\s*${ATTR}`, 'gi'), (m, sep, name, v) => {
           const d = decode(unquote(v));
           return SAFE_URL.test(d) && !isScript(d) ? m : `${sep}${name}="#"`;
         })
-        .replace(new RegExp(`([\\s/"'])(to|from|values)\\s*=\\s*${ATTR}`, 'gi'), (m, sep, name, v) =>
+        .replace(new RegExp(`((?<=[/"'])|\\s)(to|from|values)\\s*=\\s*${ATTR}`, 'gi'), (m, sep, name, v) =>
           isScript(unquote(v)) || /&#/.test(unquote(v)) ? `${sep}${name}=""` : m,
         );
+      out = dropHrefAnimations(out);
     }
     if (out === before) {
       settled = true;

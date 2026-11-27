@@ -420,3 +420,36 @@ test('svg-d: cleanSvg reaches a fixpoint, handles prefixes, separators, entities
   assert.equal(cleanSvg('<use href="#a"/><use href="icons.svg#a"/>'), '<use href="#a"/><use href="icons.svg#a"/>');
   assert.equal(cleanSvg('<svg><style>@import url(javascript:x);</style><rect/></svg>'), '<svg><rect/></svg>');
 });
+
+test('svg-e: cleanSvg is linear on hostile input, handles glued attributes and href animations', () => {
+  const fast = (name, input) => {
+    const t0 = performance.now();
+    const out = cleanSvg(input);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 2000, `${name}: ${ms} ms`);
+    assert.ok(!/<script/i.test(out), name);
+    return out;
+  };
+  fast('script 0.8 MB', '<script>'.repeat(100000));
+  fast('script 5 MB', '<script>'.repeat(625000));
+  fast('script close 5 MB', '</script'.repeat(625000));
+  fast('<a 5 MB', '<a'.repeat(2500000));
+  fast('&# 5 MB', '&#'.repeat(2500000));
+  fast('href=" 5 MB', 'href="'.repeat(833333));
+  fast('<set 5 MB', '<set '.repeat(1000000));
+  const both = '<a href="x"xlink:href="data:text/html,<b>x</b>">';
+  assert.equal(cleanSvg(both), '<a href="x"xlink:href="#">');
+  assert.equal(cleanSvg('<a href="x"href="data:text/html;base64,AAAA">'), '<a href="x"href="#">');
+  assert.equal(cleanSvg('<a href="x"onclick="y">'), '<a href="x">');
+  for (const el of ['set', 'animate', 'animateMotion', 'svg:set']) {
+    for (const name of ['href', 'xlink:href', 'src']) {
+      const out = cleanSvg(`<g><${el} attributeName="${name}" to="data:text/html,1"/></g>`);
+      assert.equal(out, '<g></g>', `${el} ${name}`);
+    }
+  }
+  assert.equal(cleanSvg('<g><set to=">" attributeName="hr&#101;f" to="data:text/html,1"/></g>'), '<g></g>');
+  assert.equal(
+    cleanSvg('<set attributeName="href" to="#a"/><set attributeName="fill" to="data:text/html,1"/>'),
+    '<set attributeName="href" to="#a"/><set attributeName="fill" to="data:text/html,1"/>',
+  );
+});
