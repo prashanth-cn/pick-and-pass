@@ -28,6 +28,7 @@ globalThis.__p2cCaptures = 0;
 
 // tabId -> Promise<{pickId, thumb, size}>; the same record is kept in chrome.storage.session in case this worker restarts.
 const staging = new Map();
+const stagingNonces = new Map(); // tabId -> the secret of the prompt frame of the pick in staging (also in the record)
 const stagingTokens = new Map(); // tabId -> the picker's token of the pick in staging, so a picker cancel names it
 
 // The staging of a pick waits here for the picker's image message (lib/imagewait.js).
@@ -191,17 +192,29 @@ const fromPicker = (sender) =>
   sender.frameId === 0 &&
   Number.isInteger(sender.tab?.id) &&
   !String(sender.url ?? '').startsWith(chrome.runtime.getURL(''));
-// The prompt of this tab: a page can frame prompt.html with any ?tab=, but the frame's own tab is what counts.
-const fromPrompt = (msg, sender) =>
-  fromPage(sender, 'prompt.html') && Number.isInteger(msg?.tabId) && msg.tabId === sender.tab?.id;
+// The prompt of this tab: a page can frame prompt.html with any ?tab=, but the frame's own tab is what counts, and
+// only the real frame knows the pick's secret (the picker puts it in the iframe's fragment, which no request carries).
+const sameText = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && a === b;
+// `gone`: a message that only closes or cancels is also allowed when the tab has no pick record at all (nothing to
+// read or send then, and the prompt must still be able to close itself).
+async function fromPrompt(msg, sender, gone = false) {
+  if (!fromPage(sender, 'prompt.html') || !Number.isInteger(msg?.tabId) || msg.tabId !== sender.tab?.id) return false;
+  const key = `pending:${msg.tabId}`;
+  const nonce = stagingNonces.get(msg.tabId) ?? (await chrome.storage.session.get(key))[key]?.nonce;
+  const given = new URLSearchParams(new URL(sender.url).hash.slice(1)).get('n');
+  if (nonce === undefined) return gone;
+  return typeof nonce === 'string' && sameText(given, nonce);
+}
 const pickerOnly = (fn) => async (msg, sender) => {
   if (!fromPicker(sender)) throw new Error(NOT_ALLOWED);
   return fn(msg, sender);
 };
-const promptOnly = (fn) => async (msg, sender) => {
-  if (!fromPrompt(msg, sender)) throw new Error(NOT_ALLOWED);
-  return fn(msg, sender);
-};
+const promptOnly =
+  (fn, gone = false) =>
+  async (msg, sender) => {
+    if (!(await fromPrompt(msg, sender, gone))) throw new Error(NOT_ALLOWED);
+    return fn(msg, sender);
+  };
 const only = (pages, fn) => async (msg, sender) => {
   if (!fromPage(sender, ...pages)) throw new Error(NOT_ALLOWED);
   return fn(msg, sender);
@@ -312,6 +325,7 @@ async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
     pickId: staged.pickId,
     thumb: `data:image/jpeg;base64,${toBase64(await thumbBlob.arrayBuffer())}`,
     size: { width: Math.round(info.rect.width), height: Math.round(info.rect.height) },
+    nonce: info.nonce, // the secret of the prompt frame (survives a worker restart); never sent to a page or the prompt
     token: info.token, // the picker's name for this pick; a cancel from it carries the same
   };
   await keepPick(record, pick);
@@ -368,7 +382,10 @@ async function onProbe(msg, sender) {
 
 async function onPicked(msg, sender) {
   if (!sender.tab.active) return { type: 'error', error: NOT_ACTIVE };
+  if (typeof msg.nonce !== 'string' || !/^[0-9a-f]{32}$/.test(msg.nonce))
+    return { type: 'error', error: 'The pick has no valid prompt secret' };
   const tabId = sender.tab.id;
+  stagingNonces.set(tabId, msg.nonce); // before the capture: a page-framed prompt of this tab must find the secret already
   const imagePromise = msg.imageUrl ? imageWaits.expect(tabId, msg.token, msg.imageUrl) : undefined;
   let shotUrl;
   const probe = probes.get(tabId);
@@ -377,6 +394,7 @@ async function onPicked(msg, sender) {
     shotUrl = msg.probeToken && probe?.token === msg.probeToken ? probe.shotUrl : await captureTab(sender.tab.windowId);
   } catch (err) {
     imageWaits.drop(tabId);
+    stagingNonces.delete(tabId);
     return { type: 'error', error: err.message };
   }
   const staged = stagePick(tabId, msg, shotUrl, imagePromise, sender.frameId === 0 ? msg.sceneAt : undefined);
@@ -416,6 +434,7 @@ async function forget(tabId, opts = {}) {
   probes.delete(tabId);
   staging.delete(tabId);
   stagingTokens.delete(tabId);
+  stagingNonces.delete(tabId);
   await chrome.storage.session.remove(`pending:${tabId}`);
   if (notify) await chrome.tabs.sendMessage(tabId, { type: 'close' }).catch(() => {});
 }
@@ -488,7 +507,10 @@ const handlers = {
     imageWaits.deliver(sender.tab.id, msg.token, msg.image);
     return { ok: true };
   }),
-  getPick: promptOnly(async (msg) => ({ ok: true, pick: await currentPick(msg.tabId) })),
+  getPick: promptOnly(async (msg) => {
+    const { nonce, ...pick } = await currentPick(msg.tabId);
+    return { ok: true, pick };
+  }),
   ping: only(['options.html'], async () => ({ ok: true, ...(await native({ op: 'ping' })) })),
   targets: only(['prompt.html', 'history.html'], async () => ({ ok: true, ...(await native({ op: 'targets' })) })),
   send: promptOnly(async (msg) => {
@@ -579,9 +601,9 @@ const handlers = {
     }
     await forget(tabId, { only: seen });
     return { ok: true };
-  }),
+  }, true),
   cancel: async (msg, sender) => {
-    if (fromPrompt(msg, sender)) await onCancel(msg.tabId, true, { pickId: msg.pickId });
+    if (await fromPrompt(msg, sender, true)) await onCancel(msg.tabId, true, { pickId: msg.pickId });
     else if (fromPicker(sender)) await onCancel(sender.tab.id, false, { token: msg.token });
     else throw new Error(NOT_ALLOWED);
     return { ok: true };

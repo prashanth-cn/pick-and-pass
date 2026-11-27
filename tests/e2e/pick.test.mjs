@@ -739,6 +739,145 @@ test("guard-b: a prompt.html framed by another tab cannot read or cancel this ta
   await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
 });
 
+// The prompt frame holds a per-pick secret in its URL fragment. A page can add a second prompt.html?tab=<id> to the
+// same tab, but without the secret that copy cannot read, send or cancel the pick.
+const addPromptFrame = async (p, tabId, tag, hash) => {
+  await p.evaluate(
+    (src) =>
+      new Promise((resolve) => {
+        const f = document.createElement('iframe');
+        f.src = src;
+        f.addEventListener('load', resolve);
+        document.body.append(f);
+      }),
+    `chrome-extension://${h.extensionId}/prompt.html?tab=${tabId}&v=${tag}${hash}`,
+  );
+  return waitFor(() => p.frames().find((f) => f.url().includes(`&v=${tag}`)), {
+    what: `the page's prompt copy ${tag}`,
+  });
+};
+
+test('nonce-a: a prompt.html the page adds to the same tab is refused without the pick secret', async () => {
+  await page.reload();
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  const tabId = await tabIdOf(server.url);
+  const target = { kind: 'rex', blockId: ids().A };
+  const written = writeCalls().length;
+  for (const [tag, hash] of [
+    ['none', ''],
+    ['wrong', `#n=${'0'.repeat(32)}`],
+    ['short', '#n=0'],
+  ]) {
+    const copy = await addPromptFrame(page, tabId, tag, hash);
+    const via = (msg) => copy.evaluate((m) => chrome.runtime.sendMessage(m), msg);
+    assert.deepEqual(await via({ type: 'getPick', tabId }), { ok: false, error: NOT_ALLOWED }, tag);
+    assert.deepEqual(
+      await via({ type: 'send', tabId, pickId: fresh[0], prompt: 'stolen', target }),
+      { ok: false, error: NOT_ALLOWED },
+      tag,
+    );
+    assert.deepEqual(await via({ type: 'cancel', tabId, pickId: fresh[0] }), { ok: false, error: NOT_ALLOWED }, tag);
+    assert.deepEqual(await via({ type: 'close', tabId }), { ok: false, error: NOT_ALLOWED }, tag);
+  }
+  await sleep(300);
+  assert.ok(pickDirs().includes(fresh[0]), 'the pick folder was removed');
+  assert.equal(writeCalls().length, written, 'a copy sent');
+  await frame.locator('#prompt').fill('from the real prompt');
+  await frame.locator('#prompt').press('Enter');
+  await frame.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Sent to'));
+  assert.ok(writeCalls().some((c) => c.stdin.includes('from the real prompt')));
+});
+
+// During the capture the pick is not in staging yet: a page-framed copy must still be held to the pick secret.
+test('nonce-d: a page-framed prompt cannot close or cancel a pick while its screenshot is taken', async () => {
+  await page.reload();
+  await h.sw.evaluate(() => {
+    const orig = chrome.tabs.captureVisibleTab.bind(chrome.tabs);
+    globalThis.__p2cHeld = false;
+    chrome.tabs.captureVisibleTab = async (...args) => {
+      chrome.tabs.captureVisibleTab = orig;
+      globalThis.__p2cHeld = true;
+      await new Promise((r) => {
+        globalThis.__p2cRelease = r;
+      });
+      return orig(...args);
+    };
+  });
+  const known = pickDirs();
+  await startPicker(server.url);
+  const at = await hoverCard(page);
+  await page.mouse.click(at.x, at.y);
+  await waitFor(() => h.sw.evaluate(() => globalThis.__p2cHeld), { what: 'the held capture' });
+  const tabId = await tabIdOf(server.url);
+  const copy = await addPromptFrame(page, tabId, 'during', '');
+  const via = (msg) => copy.evaluate((m) => chrome.runtime.sendMessage(m), msg);
+  assert.deepEqual(await via({ type: 'close', tabId }), { ok: false, error: NOT_ALLOWED });
+  assert.deepEqual(await via({ type: 'cancel', tabId }), { ok: false, error: NOT_ALLOWED });
+  await h.sw.evaluate(() => globalThis.__p2cRelease());
+  const frame = await waitFor(
+    () => page.frames().find((f) => f.url().includes('/prompt.html') && !f.url().includes('&v=')),
+    {
+      what: 'the real prompt iframe',
+    },
+  );
+  await frame.waitForFunction(() => !document.querySelector('#send').disabled);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  assert.equal((await frame.evaluate(() => chrome.runtime.sendMessage({ tabId, type: 'getPick' }))).ok, true);
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+});
+
+test('nonce-b: after a worker restart the real prompt still sends', async () => {
+  await page.reload();
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  const tabId = await tabIdOf(server.url);
+  assert.match((await pendingOf(tabId)).nonce, /^[0-9a-f]{32}$/);
+  await restartSw(() => frame.evaluate(() => chrome.runtime.sendMessage({ tabId, type: 'getPick' })));
+  const reply = await frame.evaluate(() => chrome.runtime.sendMessage({ tabId, type: 'getPick' }));
+  assert.equal(reply.ok, true);
+  assert.equal('nonce' in reply.pick, false, 'the pick secret is in the prompt reply');
+  assert.ok(!JSON.stringify(reply).includes((await pendingOf(tabId)).nonce), 'the pick secret is in the prompt reply');
+  const before = writeCalls().length;
+  await frame.locator('#prompt').fill('after the restart');
+  await frame.locator('#prompt').press('Enter');
+  await frame.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Sent to'));
+  assert.ok(writeCalls().length > before);
+  assert.ok(writeCalls().some((c) => c.stdin.includes('after the restart')));
+});
+
+test('nonce-c: the page cannot see the pick secret', async () => {
+  await page.reload();
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  const tabId = await tabIdOf(server.url);
+  const nonce = (await pendingOf(tabId)).nonce;
+  assert.match(nonce, /^[0-9a-f]{32}$/);
+  const seen = await page.evaluate(() => {
+    const names = performance.getEntries().map((e) => e.name);
+    let reach = 'blocked';
+    try {
+      reach = String(window.frames[0].location.href);
+    } catch {}
+    return { names, iframes: document.querySelectorAll('iframe').length, reach, frames: window.frames.length };
+  });
+  for (const n of seen.names) assert.ok(!n.includes('#n=') && !n.includes(nonce), n);
+  assert.equal(seen.iframes, 0, 'the iframe is reachable from the page');
+  assert.ok(promptFrame(page), 'the prompt frame does not exist');
+  assert.equal(seen.frames, 0, 'the prompt frame is among the frames the page can index');
+  assert.equal(seen.reach, 'blocked', 'the frame location is readable');
+  await frame.locator('#prompt').press('Escape');
+  await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
+});
+
 test("guard-c: the picker's content-script world cannot send prompt messages", async () => {
   await page.reload();
   const known = pickDirs();
