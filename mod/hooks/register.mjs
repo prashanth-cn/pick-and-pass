@@ -49,6 +49,7 @@ export function parseMessage(id, raw) {
 }
 
 async function beat($, s, id, extra = {}) {
+  if (!extra.ended && s.ended.has(id)) return; // a tick still running must not revive an ended session
   const rexBlock = await $.env.get('REX_BLOCK');
   const body = {
     v: 1,
@@ -94,11 +95,15 @@ async function readInbox($, s, id) {
     const m = MSG.exec(entry.name);
     if (!m || entry.kind !== 'file' || entry.isLink || s.done.has(m[1]) || names.has(`${m[1]}.ack.json`)) continue;
     s.done.add(m[1]);
-    const msg = parseMessage(m[1], await $.fs.read(`${dir}/${entry.name}`).catch(() => ''));
     let ack;
-    if (!msg) ack = { ok: false, error: 'the message was malformed' };
-    else if ((await $.clock.now()) > msg.expiresAt) ack = { ok: false, error: 'the message expired' };
-    else ack = await deliver($, s, msg);
+    try {
+      const msg = parseMessage(m[1], await $.fs.read(`${dir}/${entry.name}`).catch(() => ''));
+      if (!msg) ack = { ok: false, error: 'the message was malformed' };
+      else if ((await $.clock.now()) > msg.expiresAt) ack = { ok: false, error: 'the message expired' };
+      else ack = await deliver($, s, msg);
+    } catch (err) {
+      ack = { ok: false, error: cut(`delivery failed: ${err?.message ?? 'unknown error'}`, 300) }; // a throw still answers
+    }
     await $.fs.write(`${dir}/${m[1]}.ack.json`, JSON.stringify({ v: 1, id: m[1], ...ack }));
   }
 }
@@ -128,6 +133,10 @@ async function onStart($, s, e, next) {
     const root = await modRoot($, await $.env.get('HOME'));
     if (root) {
       s.root = root;
+      // The same id may start again in this process (resume after clear): its heartbeat must resume.
+      const id = await $.session.id().catch(() => '');
+      s.ended.delete(id);
+      s.beatAt = 0;
       s.timer?.cancel();
       s.timer = $.clock.every(TICK_MS, () => tick($, s));
     }
@@ -140,13 +149,25 @@ async function onEnd($, s, e, next) {
     s.timer?.cancel();
     s.timer = undefined;
   }
-  if (s.root && UUID.test(e.sessionId)) await beat($, s, e.sessionId, { ended: true }).catch(() => {});
+  if (s.root && UUID.test(e.sessionId)) {
+    s.ended.add(e.sessionId);
+    await beat($, s, e.sessionId, { ended: true }).catch(() => {});
+  }
   return next(e);
 }
 
 export const register = (on) => {
   // timer: the tick loop; busy: a main-loop turn is running; done: ids of the messages this session answered
-  const s = { timer: undefined, root: '', busy: false, done: new Set(), id: '', beatAt: 0, running: false };
+  const s = {
+    timer: undefined,
+    root: '',
+    busy: false,
+    done: new Set(),
+    id: '',
+    beatAt: 0,
+    running: false,
+    ended: new Set(), // ids whose session.end wrote the ended heartbeat
+  };
 
   on('session.start', ($, e, next) => onStart($, s, e, next));
   on('session.end', ($, e, next) => onEnd($, s, e, next));

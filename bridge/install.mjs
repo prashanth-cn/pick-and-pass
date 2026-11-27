@@ -1,4 +1,14 @@
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,27 +85,48 @@ export function installHost({
   config,
   platform = process.platform,
   hostFile = platform === 'win32' ? 'host.cmd' : platformPaths().hostFile,
+  rename = renameSync, // injectable so a test can fail the swap
 }) {
   const win = platform === 'win32';
   ownDir(base);
   const files = runtimeFiles(src);
   const dest = join(base, 'bridge');
-  rmSync(dest, { recursive: true, force: true });
-  mkdirSync(dest, { recursive: true, mode: 0o700 });
-  for (const f of files) {
-    mkdirSync(dirname(join(dest, f)), { recursive: true });
-    copyFileSync(join(src, f), join(dest, f));
-  }
-  // config.json is private to this user (L7): mode 0600 at creation, then chmod because the creation mode is masked by umask.
-  const configFile = join(dest, 'config.json');
-  writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-  if (!win) {
-    chmodSync(configFile, 0o600);
-    chmodSync(dest, 0o700);
-  }
+  const next = join(base, 'bridge.new');
+  const old = join(base, 'bridge.old');
   const hostSh = join(dest, hostFile);
-  writeFileSync(hostSh, win ? hostCmd(node, dest) : hostScript(node, dest));
-  if (!win) chmodSync(hostSh, 0o700);
+  rmSync(next, { recursive: true, force: true });
+  try {
+    mkdirSync(next, { recursive: true, mode: 0o700 });
+    for (const f of files) {
+      mkdirSync(dirname(join(next, f)), { recursive: true });
+      copyFileSync(join(src, f), join(next, f));
+    }
+    // config.json is private to this user (L7): mode 0600 at creation, then chmod because the creation mode is masked by umask.
+    const configFile = join(next, 'config.json');
+    writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    if (!win) {
+      chmodSync(configFile, 0o600);
+      chmodSync(next, 0o700);
+    }
+    writeFileSync(join(next, hostFile), win ? hostCmd(node, dest) : hostScript(node, dest));
+    if (!win) chmodSync(join(next, hostFile), 0o700);
+  } catch (err) {
+    rmSync(next, { recursive: true, force: true });
+    throw err;
+  }
+  // Copy, then rename: a failed install leaves the working bridge in place (Chrome points at dest).
+  rmSync(old, { recursive: true, force: true });
+  const hadOld = existsSync(dest);
+  if (hadOld) rename(dest, old);
+  try {
+    rename(next, dest);
+  } catch (err) {
+    // Put the old bridge back so Chrome still finds a working host.
+    if (hadOld) rename(old, dest);
+    rmSync(next, { recursive: true, force: true });
+    throw err;
+  }
+  rmSync(old, { recursive: true, force: true });
   // win32 keeps the manifest next to the bridge copy; the registry points each browser at it.
   const text = `${JSON.stringify(hostManifest({ hostSh, id: config.extensionId, storeIds: config.storeIds }), null, 2)}\n`;
   const manifestFiles = (win ? [base] : nmhs).map((dir) => {
@@ -204,6 +235,9 @@ export const nodeWarning = (node) =>
 
 // ~ for the home folder, but only at a folder boundary.
 const tilde = (p, home) => (p === home || /^[\\/]/.test(p.slice(home.length)) ? `~${p.slice(home.length)}` : p);
+
+export const modNotRemovedText = () =>
+  `Note: the Claude Code mod was not removed; it may not have been installed. To remove it by hand, run: claude plugin uninstall ${MOD_NAME}@${MOD_NAME} --scope user`;
 
 export const uninstallSummary = (modRemoved, paths = platformPaths(), home = homedir()) => {
   const app = tilde(paths.appDir, home);

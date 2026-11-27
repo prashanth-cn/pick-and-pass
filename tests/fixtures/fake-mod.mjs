@@ -13,6 +13,7 @@ export function fakeSession({
   submit = 'ok',
   fill = { isFilled: true },
   draft = '',
+  read = 'ok',
   auto = false,
   scale = 0.01,
   p2cHome,
@@ -77,7 +78,10 @@ export function fakeSession({
         if (submit === 'throw') throw new Error('engine said no');
         return { text: args.text };
       },
-      read: async () => ({ text: draft, cursor: draft.length }),
+      read: async () => {
+        if (read === 'throw') throw new Error('box gone');
+        return { text: draft, cursor: draft.length };
+      },
       fill: async (args) => {
         filled.push(args);
         return fill;

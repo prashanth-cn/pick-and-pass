@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -206,10 +207,18 @@ export function cleanSvg(text) {
   return out;
 }
 
+// A folder the bridge owns: made 0700 when missing, refused when it is a symlink or not a folder, set to 0700.
+export function ensureDir(path) {
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  const st = lstatSync(path);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`${basename(path)} folder is invalid`);
+  chmodSync(path, 0o700);
+}
+
 export function stage(home, pick, now) {
   const pickId = newPickId(now);
   const root = picksRoot(home);
-  mkdirSync(root, { recursive: true, mode: 0o700 });
+  ensureDir(root);
   const dir = pickDir(home, pickId);
   mkdirSync(dir, { mode: 0o700 });
   chmodSync(dir, 0o700);
@@ -281,16 +290,18 @@ export function sweep(home, retentionDays = 7, now = new Date()) {
   if (!existsSync(root)) return;
   const cutoff = now.getTime() - retentionDays * 86_400_000;
   for (const name of readdirSync(root)) {
-    // A Rex send lock (or its takeover lock) left behind by a crashed host.
-    if (/^\.lock-rex-[0-9a-f-]{36}(\.take)?$/.test(name)) {
-      const lock = join(root, name);
-      if (now.getTime() - lstatSync(lock).mtimeMs > 3_600_000) rmSync(lock, { recursive: true, force: true });
-      continue;
-    }
-    if (!isPickId(name)) continue;
     const dir = join(root, name);
-    const st = lstatSync(dir);
-    if (st.isDirectory() && st.mtimeMs < cutoff) rmSync(dir, { recursive: true, force: true });
+    // Another request may remove a folder meanwhile; one entry never ends the sweep.
+    try {
+      // A Rex send lock (or its takeover lock) left behind by a crashed host.
+      if (/^\.lock-rex-[0-9a-f-]{36}(\.take)?$/.test(name)) {
+        if (now.getTime() - lstatSync(dir).mtimeMs > 3_600_000) rmSync(dir, { recursive: true, force: true });
+        continue;
+      }
+      if (!isPickId(name)) continue;
+      const st = lstatSync(dir);
+      if (st.isDirectory() && st.mtimeMs < cutoff) rmSync(dir, { recursive: true, force: true });
+    } catch {}
   }
 }
 
@@ -305,7 +316,11 @@ export function safeName(name) {
 
 function writeList(dir, ctx, list) {
   ctx.attachments = list;
-  writeFileSync(join(dir, 'context.json'), JSON.stringify(ctx, null, 2), { mode: 0o600 });
+  // Write and rename: a crash never leaves a cut context.json.
+  const tmp = join(dir, 'context.json.tmp');
+  rmSync(tmp, { force: true }); // a planted symlink is removed, never followed
+  writeFileSync(tmp, JSON.stringify(ctx, null, 2), { mode: 0o600, flag: 'wx' });
+  renameSync(tmp, join(dir, 'context.json'));
 }
 
 export function addAttachment(home, pickId, name, bytes) {
