@@ -290,16 +290,15 @@ export function sweep(home, retentionDays = 7, now = new Date()) {
   if (!existsSync(root)) return;
   const cutoff = now.getTime() - retentionDays * 86_400_000;
   for (const name of readdirSync(root)) {
-    // A Rex send lock (or its takeover lock) left behind by a crashed host.
-    if (/^\.lock-rex-[0-9a-f-]{36}(\.take)?$/.test(name)) {
-      const lock = join(root, name);
-      if (now.getTime() - lstatSync(lock).mtimeMs > 3_600_000) rmSync(lock, { recursive: true, force: true });
-      continue;
-    }
-    if (!isPickId(name)) continue;
     const dir = join(root, name);
     // Another request may remove a folder meanwhile; one entry never ends the sweep.
     try {
+      // A Rex send lock (or its takeover lock) left behind by a crashed host.
+      if (/^\.lock-rex-[0-9a-f-]{36}(\.take)?$/.test(name)) {
+        if (now.getTime() - lstatSync(dir).mtimeMs > 3_600_000) rmSync(dir, { recursive: true, force: true });
+        continue;
+      }
+      if (!isPickId(name)) continue;
       const st = lstatSync(dir);
       if (st.isDirectory() && st.mtimeMs < cutoff) rmSync(dir, { recursive: true, force: true });
     } catch {}

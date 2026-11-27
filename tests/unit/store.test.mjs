@@ -599,6 +599,35 @@ test('sweep-b: an entry that vanishes mid-sweep does not stop it', () => {
   assert.equal(readdirSync(root).length, 1);
 });
 
+test('sweep-c: a lock folder that vanishes mid-sweep does not stop it', () => {
+  const h = home();
+  const old = new Date(NOW.getTime() - 30 * 86_400_000);
+  const { pickId } = stage(h, pick(), NOW);
+  utimesSync(pickDir(h, pickId), old, old);
+  const root = join(h, 'picks');
+  const lock = join(root, '.lock-rex-00000000-0000-4000-8000-000000000000');
+  mkdirSync(lock);
+  const fs = createRequire(import.meta.url)('node:fs');
+  const real = fs.lstatSync;
+  let thrown = false;
+  fs.lstatSync = (path, ...rest) => {
+    if (String(path) === lock) {
+      thrown = true;
+      throw Object.assign(new Error('ENOENT: gone'), { code: 'ENOENT' });
+    }
+    return real(path, ...rest);
+  };
+  syncBuiltinESMExports();
+  try {
+    sweep(h, 7, NOW);
+  } finally {
+    fs.lstatSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.equal(thrown, true);
+  assert.equal(existsSync(pickDir(h, pickId)), false);
+});
+
 test('att-tmp: a symlink planted at the context.json.tmp path is not followed', () => {
   const h = home();
   const { pickId, dir } = stage(h, pick(), NOW);
