@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -27,7 +37,11 @@ function fakeRun(state = scenarioState()) {
   };
   return { run, calls, state };
 }
-const ctxFor = (f) => ({ config: { bins: { rex: '/bin/rex' } }, run: f.run, sleep: async () => {} });
+const ctxFor = (f) => ({
+  config: { bins: { rex: '/bin/rex' }, home: mkdtempSync(join(tmpdir(), 'p2c-rex-')) },
+  run: f.run,
+  sleep: async () => {},
+});
 const target = (f, key) => ({
   kind: 'rex-pane',
   blockId: f.state.ids[key],
@@ -148,7 +162,11 @@ test('the label is stripped before it reaches the status text', async () => {
 const missingRun = async (file) => {
   throw Object.assign(new Error(`${file} could not run: spawn ${file} ENOENT`), { code: 'ENOENT' });
 };
-const missingCtx = { config: { bins: { rex: '/bin/rex' } }, run: missingRun, sleep: async () => {} };
+const missingCtx = {
+  config: { bins: { rex: '/bin/rex' }, home: mkdtempSync(join(tmpdir(), 'p2c-rex-')) },
+  run: missingRun,
+  sleep: async () => {},
+};
 
 test('a missing rex binary reads "rex not found" from list and from send', async () => {
   await assert.rejects(list(missingCtx), { message: 'rex not found' });
@@ -361,4 +379,83 @@ test('newSession names the folder for a root cwd', async () => {
   const out = await newSession(nsCtx(f), { kind: 'new-session', cwd: '/' }, { text: 't' });
   assert.equal(out.detail, 'Started Claude in /');
   assert.equal(mutating(f)[0].args[mutating(f)[0].args.indexOf('--json') + 1], 'claude-/');
+});
+
+// SR fixes, feature 6.
+const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const lockDir = (ctx, id) => join(ctx.config.home, 'picks', `.lock-rex-${id.slice('block:'.length)}`);
+
+test('lock-a: two sends to one pane paste and press Enter one after the other', async () => {
+  const f = fakeRun();
+  const inner = f.run;
+  const mut = [];
+  f.run = async (file, args, opts) => {
+    const isWrite = args.includes('write');
+    if (isWrite || args[0] === 'send-key') mut.push(isWrite ? 'write' : 'send-key');
+    if (isWrite) await realSleep(30);
+    return inner(file, args, opts);
+  };
+  const ctx = ctxFor(f);
+  await Promise.all([
+    send(ctx, target(f, 'A'), { text: 'one', submit: true }),
+    send(ctx, target(f, 'A'), { text: 'two', submit: true }),
+  ]);
+  assert.deepEqual(mut, ['write', 'send-key', 'write', 'send-key']);
+});
+
+test('lock-b: a lock older than 15 s is taken over', async () => {
+  const f = fakeRun();
+  const ctx = ctxFor(f);
+  const dir = lockDir(ctx, f.state.ids.A);
+  mkdirSync(dir, { recursive: true });
+  const old = new Date(Date.now() - 20000);
+  utimesSync(dir, old, old);
+  await send(ctx, target(f, 'A'), { text: 'hi', submit: true });
+  assert.equal(existsSync(dir), false);
+});
+
+test('lock-c: a failed paste releases the lock', async () => {
+  const f = fakeRun();
+  const inner = f.run;
+  f.run = async (file, args, opts) =>
+    args.includes('write') ? { code: 1, stdout: '', stderr: 'no' } : inner(file, args, opts);
+  const ctx = ctxFor(f);
+  await assert.rejects(send(ctx, target(f, 'A'), { text: 'hi', submit: true }), /rex block failed/);
+  assert.equal(existsSync(lockDir(ctx, f.state.ids.A)), false);
+});
+
+test('ls-a: list runs at most 8 block ls calls at once', async () => {
+  const f = fakeRun();
+  const N = 20;
+  const id = (i) => `session:00000000-0000-0000-0000-${String(i).padStart(12, '0')}`;
+  f.state.sessions = Array.from({ length: N }, (_, i) => ({ session_id: id(i), label: `s${i}` }));
+  f.state.blocks = Object.fromEntries(f.state.sessions.map((s) => [s.session_id, []]));
+  const inner = f.run;
+  let now = 0;
+  let peak = 0;
+  f.run = async (file, args, opts) => {
+    if (args[0] === 'block' && args[1] === 'ls') {
+      peak = Math.max(peak, ++now);
+      await realSleep(20);
+      now--;
+    }
+    return inner(file, args, opts);
+  };
+  await list(ctxFor(f));
+  assert.ok(peak > 1 && peak <= 8, `peak ${peak}`);
+});
+
+test('run-d: rex new and window new get 10 s', async () => {
+  const f = fakeRun();
+  const timeouts = [];
+  const inner = f.run;
+  f.run = async (file, args, opts = {}) => {
+    if (args[0] === 'new' || args[0] === 'window') timeouts.push(opts.timeoutMs);
+    return inner(file, args, opts);
+  };
+  const { dir } = folder();
+  await newSession(nsCtx(f), { kind: 'new-session', cwd: dir, sessionId: f.state.ids.S1 }, { text: 't' });
+  f.state.sessions = [];
+  await newSession(nsCtx(f), { kind: 'new-session', cwd: dir }, { text: 't' });
+  assert.deepEqual(timeouts, [10000, 10000]);
 });

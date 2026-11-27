@@ -1,16 +1,57 @@
+import { mkdirSync, rmdirSync, statSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { claudeUsable } from '../claude-bin.mjs';
 import { bracketed, field, stripControl } from '../message.mjs';
 import { EFFORTS, MODELS } from '../validate.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const NEW_TIMEOUT_MS = 10000; // starting a window and claude takes longer than a block call
+const LOCK_WAIT_MS = 10000;
+const LOCK_STALE_MS = 15000;
 
-async function rex(ctx, args, input) {
+// One send per pane at a time (each send is its own host process): a mkdir lock, so a second paste cannot land
+// between the first one's paste and its Enter. The wait uses a real timer, never ctx.sleep.
+async function withPaneLock(ctx, blockId, fn) {
+  const root = join(ctx.config.home, 'picks');
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  const dir = join(root, `.lock-rex-${blockId.slice('block:'.length)}`);
+  for (const t0 = Date.now(); ; ) {
+    try {
+      mkdirSync(dir, { mode: 0o700 });
+      break;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+    }
+    try {
+      if (Date.now() - statSync(dir).mtimeMs > LOCK_STALE_MS) {
+        rmdirSync(dir);
+        continue;
+      }
+    } catch {
+      continue;
+    }
+    if (Date.now() - t0 > LOCK_WAIT_MS)
+      throw new Error('Another send to that pane is still running. Try again in a moment.');
+    await sleep(50);
+  }
+  try {
+    return await fn();
+  } finally {
+    try {
+      rmdirSync(dir);
+    } catch {}
+  }
+}
+
+async function rex(ctx, args, input, timeoutMs) {
   let r;
   try {
-    r = await ctx.run(ctx.config.bins.rex, args, input === undefined ? {} : { input });
+    r = await ctx.run(ctx.config.bins.rex, args, {
+      ...(input !== undefined && { input }),
+      ...(timeoutMs && { timeoutMs }),
+    });
   } catch (err) {
     if (err.code === 'ENOENT') throw new Error('rex not found');
     throw err;
@@ -54,16 +95,14 @@ export async function list(ctx) {
   const ls = await rexJson(ctx, ['ls', '--json']);
   const sessions = (ls.sessions ?? []).map((s) => ({ sessionId: s.session_id, label: s.label }));
   const blocks = (
-    await Promise.all(
-      sessions.map(async (s) => {
-        try {
-          const bl = await rexJson(ctx, ['block', 'ls', '-s', s.sessionId, '--json']);
-          return (bl.blocks ?? []).map((b) => ({ s, b }));
-        } catch {
-          return [];
-        }
-      }),
-    )
+    await mapLimit(sessions, 8, async (s) => {
+      try {
+        const bl = await rexJson(ctx, ['block', 'ls', '-s', s.sessionId, '--json']);
+        return (bl.blocks ?? []).map((b) => ({ s, b }));
+      } catch {
+        return [];
+      }
+    })
   ).flat();
   const panes = await mapLimit(blocks, 8, async ({ s, b }) => {
     try {
@@ -109,9 +148,11 @@ export async function send(ctx, target, { text, submit, requireClaude = true }) 
       throw new Error('That pane is not accepting pastes right now.');
     }
   }
-  await rex(ctx, ['block', 'call', '-s', sid, '-b', bid, 'write', '-'], JSON.stringify({ data: bracketed(text) }));
-  await (ctx.sleep ?? sleep)(150);
-  if (submit) await rex(ctx, ['send-key', '-s', sid, '-b', bid, 'enter']);
+  await withPaneLock(ctx, bid, async () => {
+    await rex(ctx, ['block', 'call', '-s', sid, '-b', bid, 'write', '-'], JSON.stringify({ data: bracketed(text) }));
+    await (ctx.sleep ?? sleep)(150);
+    if (submit) await rex(ctx, ['send-key', '-s', sid, '-b', bid, 'enter']);
+  });
   const label = field(target.label || basename(target.cwd ?? '') || 'Claude', 200);
   const queued = state === 'working';
   return { detail: queued ? `Queued in ${label} (Claude is working)` : `Sent to ${label}`, queued };
@@ -145,10 +186,20 @@ export async function newSession(ctx, target, { text }) {
   const { sessions = [] } = await rexJson(ctx, ['ls', '--json']);
   const sid = sessions.find((s) => s.session_id === target.sessionId)?.session_id ?? sessions[0]?.session_id;
   if (sid === undefined) {
-    await rex(ctx, ['new', 'claude', '-c', realCwd, '--json', '--', claudeBin, ...flags, prompt]);
+    await rex(
+      ctx,
+      ['new', 'claude', '-c', realCwd, '--json', '--', claudeBin, ...flags, prompt],
+      undefined,
+      NEW_TIMEOUT_MS,
+    );
   } else {
     const label = `claude-${field(basename(realCwd) || realCwd, 100)}`;
-    await rex(ctx, ['window', 'new', '-s', sid, '-c', realCwd, '--json', label, '--', claudeBin, ...flags, prompt]);
+    await rex(
+      ctx,
+      ['window', 'new', '-s', sid, '-c', realCwd, '--json', label, '--', claudeBin, ...flags, prompt],
+      undefined,
+      NEW_TIMEOUT_MS,
+    );
   }
   return { detail: `Started Claude in ${field(basename(cwd) || cwd, 200)}` };
 }

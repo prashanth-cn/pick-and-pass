@@ -6,7 +6,7 @@ export function run(file, args, { input, timeoutMs = 5000 } = {}) {
     const child = execFile(
       file,
       args,
-      { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8' },
+      { timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024, encoding: 'utf8' },
       (err, stdout, stderr) => {
         if (err && typeof err.code !== 'number') {
           reject(
@@ -19,6 +19,7 @@ export function run(file, args, { input, timeoutMs = 5000 } = {}) {
         resolve({ code: err ? err.code : 0, stdout, stderr });
       },
     );
-    if (input !== undefined) child.stdin.end(input);
+    child.stdin.on('error', () => {}); // a child that exits without reading its input must not crash the host (EPIPE)
+    child.stdin.end(input); // no input: end stdin at once, so a child that reads it does not wait for the timeout
   });
 }

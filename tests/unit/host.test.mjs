@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -42,6 +42,18 @@ test('a wrong caller is rejected', async () => {
   const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
   const [reply] = await callHost('chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/', { op: 'ping' }, home);
   assert.deepEqual(reply, { ok: false, error: 'unknown caller' });
+});
+
+const stagePick = () => ({
+  url: 'https://example.com/a',
+  selector: '#a',
+  tag: 'div',
+  rect: { x: 0, y: 0, width: 10, height: 10 },
+  viewport: { width: 100, height: 100 },
+  scale: 1,
+  clipped: false,
+  region: false,
+  shotPng: PNG,
 });
 
 function ctxWith(home) {
@@ -340,4 +352,48 @@ test('ids-d: a path after the ID, a near-miss ID and a missing argument are refu
   for (const origin of bad) {
     assert.deepEqual(await callInstalled(host, origin, home), { ok: false, error: 'unknown caller' }, origin);
   }
+});
+
+test('log-a: a failed send logs a fixed class, never the folder path or rex stderr', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const { ctx, state } = ctxWith(home);
+  const claude = join(home, 'claude');
+  writeFileSync(claude, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  ctx.config.bins.claude = claude;
+  const staged = await handle({ op: 'stage', pick: stagePick() }, ctx);
+  assert.equal(staged.ok, true, staged.error);
+  const folder = await handle(
+    {
+      op: 'send',
+      pickId: staged.pickId,
+      prompt: 'p',
+      target: { kind: 'new-session', cwd: '/tmp/p2c-SECRET-folder-xyz' },
+      submit: true,
+    },
+    ctx,
+  );
+  assert.equal(folder.ok, false);
+  ctx.run = async () => ({ code: 1, stdout: '', stderr: 'SECRET-STDERR' });
+  const rexFail = await handle(
+    {
+      op: 'send',
+      pickId: staged.pickId,
+      prompt: 'p',
+      target: { kind: 'rex-pane', blockId: state.ids.A, sessionId: state.ids.S1 },
+      submit: true,
+    },
+    ctx,
+  );
+  assert.equal(rexFail.ok, false);
+  const logText = readFileSync(join(home, 'bridge.log'), 'utf8');
+  assert.ok(logText.includes('"error":"folder not found"'), logText);
+  assert.ok(logText.includes('"error":"rex failed"'), logText);
+  assert.ok(!logText.includes('SECRET'), logText);
+});
+
+test('log-b: a validation error is still logged as is', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const { ctx } = ctxWith(home);
+  await handle({ op: 'send', pickId: 'bad', prompt: 'p', target: { kind: 'desktop' }, submit: true }, ctx);
+  assert.ok(readFileSync(join(home, 'bridge.log'), 'utf8').includes('"error":"pickId is invalid"'));
 });
