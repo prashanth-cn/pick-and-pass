@@ -85,6 +85,7 @@ export function installHost({
   config,
   platform = process.platform,
   hostFile = platform === 'win32' ? 'host.cmd' : platformPaths().hostFile,
+  rename = renameSync, // injectable so a test can fail the swap
 }) {
   const win = platform === 'win32';
   ownDir(base);
@@ -115,8 +116,16 @@ export function installHost({
   }
   // Copy, then rename: a failed install leaves the working bridge in place (Chrome points at dest).
   rmSync(old, { recursive: true, force: true });
-  if (existsSync(dest)) renameSync(dest, old);
-  renameSync(next, dest);
+  const hadOld = existsSync(dest);
+  if (hadOld) rename(dest, old);
+  try {
+    rename(next, dest);
+  } catch (err) {
+    // Put the old bridge back so Chrome still finds a working host.
+    if (hadOld) rename(old, dest);
+    rmSync(next, { recursive: true, force: true });
+    throw err;
+  }
   rmSync(old, { recursive: true, force: true });
   // win32 keeps the manifest next to the bridge copy; the registry points each browser at it.
   const text = `${JSON.stringify(hostManifest({ hostSh, id: config.extensionId, storeIds: config.storeIds }), null, 2)}\n`;

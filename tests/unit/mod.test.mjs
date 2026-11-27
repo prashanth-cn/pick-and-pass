@@ -247,3 +247,17 @@ test('dirs-c: a symlinked inbox folder is refused', () => {
   symlinkSync(other, join(home, 'mod', 'inbox'));
   assert.throws(() => list(ctx), /inbox folder is invalid/);
 });
+
+test('mod-restart: the same session id starting again resumes its heartbeat', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-modre-'));
+  const s = fakeSession({ home, sessionId: ID, cwd: '/work/app' });
+  const file = join(home, 'Library', 'Caches', 'pick-to-claude', 'mod', 'sessions', `${ID}.json`);
+  await s.start();
+  await s.fire();
+  await s.end('clear');
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).ended, true);
+  await s.start();
+  await s.fire();
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).ended, undefined);
+  s.stop();
+});

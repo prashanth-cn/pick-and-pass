@@ -133,6 +133,10 @@ async function onStart($, s, e, next) {
     const root = await modRoot($, await $.env.get('HOME'));
     if (root) {
       s.root = root;
+      // The same id may start again in this process (resume after clear): its heartbeat must resume.
+      const id = await $.session.id().catch(() => '');
+      s.ended.delete(id);
+      s.beatAt = 0;
       s.timer?.cancel();
       s.timer = $.clock.every(TICK_MS, () => tick($, s));
     }

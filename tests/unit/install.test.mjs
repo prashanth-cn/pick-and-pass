@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -508,4 +509,19 @@ test('uninst-a: the not-removed note does not claim the mod is installed', () =>
     modNotRemovedText(),
     `Note: the Claude Code mod was not removed; it may not have been installed. To remove it by hand, run: claude plugin uninstall ${MOD_NAME}@${MOD_NAME} --scope user`,
   );
+});
+
+test('inst-rollback: a failed swap puts the old bridge back', () => {
+  const f = fixture();
+  mkdirSync(join(f.base, 'bridge'), { recursive: true });
+  writeFileSync(join(f.base, 'bridge', 'host.mjs'), 'OLD');
+  let n = 0;
+  const rename = (a, b) => {
+    n += 1;
+    if (n === 2) throw new Error('rename failed');
+    renameSync(a, b);
+  };
+  assert.throws(() => installHost({ ...f.args, rename }), /rename failed/);
+  assert.equal(readFileSync(join(f.base, 'bridge', 'host.mjs'), 'utf8'), 'OLD');
+  assert.equal(existsSync(join(f.base, 'bridge.new')), false);
 });

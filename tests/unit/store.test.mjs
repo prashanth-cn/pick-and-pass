@@ -598,3 +598,14 @@ test('sweep-b: an entry that vanishes mid-sweep does not stop it', () => {
   assert.equal(thrown, true);
   assert.equal(readdirSync(root).length, 1);
 });
+
+test('att-tmp: a symlink planted at the context.json.tmp path is not followed', () => {
+  const h = home();
+  const { pickId, dir } = stage(h, pick(), NOW);
+  const victim = join(h, 'victim.txt');
+  writeFileSync(victim, 'SAFE');
+  symlinkSync(victim, join(dir, 'context.json.tmp'));
+  addAttachment(h, pickId, 'notes.md', Buffer.from('# hi'));
+  assert.equal(readFileSync(victim, 'utf8'), 'SAFE');
+  assert.equal(loadPick(h, pickId).attachments.length, 1);
+});

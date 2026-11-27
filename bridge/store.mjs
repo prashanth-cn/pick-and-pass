@@ -319,7 +319,8 @@ function writeList(dir, ctx, list) {
   ctx.attachments = list;
   // Write and rename: a crash never leaves a cut context.json.
   const tmp = join(dir, 'context.json.tmp');
-  writeFileSync(tmp, JSON.stringify(ctx, null, 2), { mode: 0o600 });
+  rmSync(tmp, { force: true }); // a planted symlink is removed, never followed
+  writeFileSync(tmp, JSON.stringify(ctx, null, 2), { mode: 0o600, flag: 'wx' });
   renameSync(tmp, join(dir, 'context.json'));
 }
 
