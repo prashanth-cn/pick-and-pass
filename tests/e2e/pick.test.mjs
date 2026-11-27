@@ -2435,3 +2435,47 @@ test('scene-o: a click on the third bar names the third datum (the click point, 
   assert.deepEqual(objectLines(data), ['object: D3 datum {"n":3}']);
   assert.deepEqual(ctx.scene, { lib: 'd3', datum: '{"n":3}' });
 });
+
+test('focus-a: with no running sessions the prompt keeps the focus; the textarea is labelled Prompt', async () => {
+  writeFileSync(fake.env.FAKE_REX_STATE, '{"sessions":[],"blocks":{},"replies":{}}');
+  await page.close().catch(() => {}); // startPicker picks the first tab that matches the server URL
+  await lastFresh?.close().catch(() => {});
+  const p = await h.context.newPage();
+  // Earlier tests left used targets; with none, "another folder" is the preselected entry.
+  const recent = await h.sw.evaluate(async () => {
+    const { recent = {} } = await chrome.storage.local.get('recent');
+    await chrome.storage.local.set({ recent: {} });
+    return recent;
+  });
+  try {
+    await p.goto(`${server.url}/page.html`);
+    await p.bringToFront();
+    const { frame } = await pickCard(p, server.url);
+    await frame.waitForFunction(() => !document.querySelector('#folder').hidden);
+    assert.equal(await frame.evaluate(() => document.activeElement.id), 'prompt');
+    assert.equal(await frame.locator('#prompt').getAttribute('aria-label'), 'Prompt');
+    await frame.locator('#prompt').press('Escape');
+    await waitFor(() => !promptFrame(p), { what: 'iframe to close' });
+  } finally {
+    await h.sw.evaluate((r) => chrome.storage.local.set({ recent: r }), recent);
+    await p.close().catch(() => {});
+    writeFileSync(fake.env.FAKE_REX_STATE, JSON.stringify(fake.state));
+  }
+});
+
+test('badge-a: a page the picker cannot run on gets a badge and a title', async () => {
+  const { badge, title } = await h.sw.evaluate(async () => {
+    const tab = await chrome.tabs.create({ url: 'chrome://version' });
+    try {
+      await startFrom(tab);
+      return {
+        badge: await chrome.action.getBadgeText({ tabId: tab.id }),
+        title: await chrome.action.getTitle({ tabId: tab.id }),
+      };
+    } finally {
+      await chrome.tabs.remove(tab.id);
+    }
+  });
+  assert.equal(badge, '!');
+  assert.equal(title, "Pick to Claude can't run on this page (browser pages and the Chrome Web Store are off limits).");
+});
