@@ -1,4 +1,5 @@
-import { mkdirSync, rmdirSync, statSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -7,45 +8,87 @@ import { bracketed, field, stripControl } from '../message.mjs';
 import { EFFORTS, MODELS } from '../validate.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const CALL_MS = 5000; // run's default per call
 const NEW_TIMEOUT_MS = 10000; // starting a window and claude takes longer than a block call
-const LOCK_WAIT_MS = 10000;
-const LOCK_STALE_MS = 15000;
+const PREFLIGHT_MS = 10000; // the three checks before a paste, together
+const LOCK_WAIT_MS = 5000;
+const LOCK_STALE_MS = 15000; // above the paste phase: PASTE_MS
+const TAKE_STALE_MS = 5000;
+const SETTLE_MS = 150;
+const PASTE_MS = CALL_MS + SETTLE_MS + CALL_MS; // write, pause, Enter: the longest a held lock can last
+const PASTE_NEED_MS = PASTE_MS + 50; // a send starts its paste only with this much of the host deadline left
+const TIMEOUT_MSG = 'Rex did not answer in time; nothing was sent';
+
+const nowMs = (ctx) => ctx.nowMs?.() ?? Date.now();
+const remaining = (ctx) => (ctx.deadline === undefined ? Infinity : ctx.deadline - nowMs(ctx));
+
+// A mkdir lock: true when this call made the folder.
+function mkLock(dir) {
+  try {
+    mkdirSync(dir, { mode: 0o700 });
+    return true;
+  } catch (err) {
+    if (err.code !== 'EEXIST') throw err;
+    return false;
+  }
+}
+
+const ageMs = (dir) => Date.now() - statSync(dir).mtimeMs;
+
+// Takes the lock folder; returns the token written in it, or null when someone else holds it. A stale lock is removed
+// only while holding a second lock (<dir>.take), so two senders cannot both remove it and both win.
+function tryLock(dir) {
+  const take = (token = randomUUID()) => {
+    writeFileSync(join(dir, 'token'), token, { mode: 0o600 });
+    return token;
+  };
+  if (mkLock(dir)) return take();
+  try {
+    if (ageMs(dir) <= LOCK_STALE_MS) return null;
+    if (!mkLock(`${dir}.take`)) {
+      if (ageMs(`${dir}.take`) > TAKE_STALE_MS) rmSync(`${dir}.take`, { recursive: true, force: true });
+      return null;
+    }
+    try {
+      if (ageMs(dir) > LOCK_STALE_MS) rmSync(dir, { recursive: true, force: true });
+      return mkLock(dir) ? take() : null;
+    } finally {
+      rmSync(`${dir}.take`, { recursive: true, force: true });
+    }
+  } catch {
+    return null; // a folder vanished while looking: look again
+  }
+}
 
 // One send per pane at a time (each send is its own host process): a mkdir lock, so a second paste cannot land
-// between the first one's paste and its Enter. The wait uses a real timer, never ctx.sleep.
+// between the first one's paste and its Enter. The wait uses a real timer, never ctx.sleep. The wait leaves the paste
+// phase its time before the host deadline; a lock taken over by another sender is not removed by the old holder.
 async function withPaneLock(ctx, blockId, fn) {
+  if (!/^block:[0-9a-f-]{36}$/.test(blockId)) throw new Error('That pane id is not valid.');
   const root = join(ctx.config.home, 'picks');
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const dir = join(root, `.lock-rex-${blockId.slice('block:'.length)}`);
+  const waitMs = Math.min(LOCK_WAIT_MS, remaining(ctx) - PASTE_NEED_MS);
+  if (waitMs < 0) throw new Error(TIMEOUT_MSG);
+  let token = null;
   for (const t0 = Date.now(); ; ) {
-    try {
-      mkdirSync(dir, { mode: 0o700 });
-      break;
-    } catch (err) {
-      if (err.code !== 'EEXIST') throw err;
-    }
-    try {
-      if (Date.now() - statSync(dir).mtimeMs > LOCK_STALE_MS) {
-        rmdirSync(dir);
-        continue;
-      }
-    } catch {
-      continue;
-    }
-    if (Date.now() - t0 > LOCK_WAIT_MS)
-      throw new Error('Another send to that pane is still running. Try again in a moment.');
+    token = tryLock(dir);
+    if (token) break;
+    if (Date.now() - t0 > waitMs) throw new Error('Another send to that pane is still running. Try again in a moment.');
     await sleep(50);
   }
   try {
+    if (remaining(ctx) < PASTE_NEED_MS) throw new Error(TIMEOUT_MSG);
     return await fn();
   } finally {
     try {
-      rmdirSync(dir);
+      if (readFileSync(join(dir, 'token'), 'utf8') === token) rmSync(dir, { recursive: true, force: true });
     } catch {}
   }
 }
 
-async function rex(ctx, args, input, timeoutMs) {
+// Calls that must still run once a paste has begun: their own time limit, not the host deadline.
+async function rexRaw(ctx, args, input, timeoutMs) {
   let r;
   try {
     r = await ctx.run(ctx.config.bins.rex, args, {
@@ -58,6 +101,13 @@ async function rex(ctx, args, input, timeoutMs) {
   }
   if (r.code !== 0) throw new Error(`rex ${args[0]} failed: ${r.stderr.trim().slice(0, 300)}`);
   return r.stdout;
+}
+
+// A call before any paste: its time limit never passes the host deadline (ctx.deadline).
+function rex(ctx, args, input, timeoutMs = CALL_MS) {
+  const left = remaining(ctx);
+  if (left <= 0) throw new Error(TIMEOUT_MSG);
+  return rexRaw(ctx, args, input, Math.max(1, Math.min(timeoutMs, Math.floor(left))));
 }
 
 async function rexJson(ctx, args) {
@@ -132,26 +182,33 @@ export async function send(ctx, target, { text, submit, requireClaude = true }) 
   const { sessionId: sid, blockId: bid } = target;
   let state = 'unknown';
   if (requireClaude) {
-    const proc = await call(ctx, sid, bid, 'process');
+    const pre = { ...ctx, deadline: Math.min(ctx.deadline ?? Infinity, nowMs(ctx) + PREFLIGHT_MS) };
+    const proc = await call(pre, sid, bid, 'process');
     if (!isClaude(proc.foreground)) {
       throw new Error(`That pane is no longer running Claude Code (now: ${proc.foreground?.name ?? 'nothing'})`);
     }
-    const status = await call(ctx, sid, bid, 'program_status');
+    const status = await call(pre, sid, bid, 'program_status');
     state = rootState(status.records);
     if (state === 'blocked') {
       throw new Error(
         'Claude in that pane is waiting for your answer (permission or question). Answer it, then send again.',
       );
     }
-    const modes = await call(ctx, sid, bid, 'modes');
+    const modes = await call(pre, sid, bid, 'modes');
     if (!(modes.modes ?? []).some((m) => m.name === 'bracketed_paste' && m.set)) {
       throw new Error('That pane is not accepting pastes right now.');
     }
   }
   await withPaneLock(ctx, bid, async () => {
-    await rex(ctx, ['block', 'call', '-s', sid, '-b', bid, 'write', '-'], JSON.stringify({ data: bracketed(text) }));
-    await (ctx.sleep ?? sleep)(150);
-    if (submit) await rex(ctx, ['send-key', '-s', sid, '-b', bid, 'enter']);
+    // Once the paste has begun it finishes (at most PASTE_MS), whatever the host deadline says.
+    await rexRaw(
+      ctx,
+      ['block', 'call', '-s', sid, '-b', bid, 'write', '-'],
+      JSON.stringify({ data: bracketed(text) }),
+      CALL_MS,
+    );
+    await (ctx.sleep ?? sleep)(SETTLE_MS);
+    if (submit) await rexRaw(ctx, ['send-key', '-s', sid, '-b', bid, 'enter'], undefined, CALL_MS);
   });
   const label = field(target.label || basename(target.cwd ?? '') || 'Claude', 200);
   const queued = state === 'working';

@@ -25,6 +25,8 @@ const ERROR_CLASSES = [
   [/^Claude in that pane is waiting for your answer/, 'pane blocked'],
   [/^That pane is not accepting pastes right now\.$/, 'pane refuses pastes'],
   [/^Another send to that pane is still running\./, 'pane busy'],
+  [/^Rex did not answer in time/, 'rex timed out'],
+  [/^That pane id is not valid\.$/, 'pane id invalid'],
   [/^Could not copy to the clipboard: /, 'clipboard copy failed'],
   [/^Claude desktop did not open\./, 'desktop did not open'],
   [/^Claude Code refused the message: /, 'mod refused'],
@@ -77,8 +79,11 @@ async function dispatch(req, ctx) {
 }
 
 // Never throws: any error becomes {ok:false, error}.
+// The extension gives up on a send after 35 s; the host answers (or stops pasting) well before.
+export const HOST_DEADLINE_MS = 25000;
 export async function handle(req, ctx) {
   const t0 = Date.now();
+  ctx = { ...ctx, deadline: ctx.deadline ?? t0 + HOST_DEADLINE_MS };
   let reply;
   let invalid = false;
   try {

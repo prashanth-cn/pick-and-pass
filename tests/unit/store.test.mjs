@@ -8,6 +8,7 @@ import {
   statSync,
   symlinkSync,
   utimesSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -106,6 +107,26 @@ test('sweep removes old pick folders and keeps young and non-matching ones', () 
   assert.ok(!existsSync(old.dir));
   assert.ok(existsSync(young.dir));
   assert.ok(existsSync(other));
+});
+
+test('sweep removes Rex lock folders (and .take) older than an hour and keeps younger ones', () => {
+  const h = home();
+  stage(h, pick(), NOW);
+  const id = '00000000-0000-0000-0000-000000000001';
+  const root = join(h, 'picks');
+  const mk = (name, ageMs) => {
+    mkdirSync(join(root, name));
+    writeFileSync(join(root, name, 'token'), 't');
+    const t = new Date(NOW.getTime() - ageMs);
+    utimesSync(join(root, name), t, t);
+  };
+  mk(`.lock-rex-${id}`, 2 * 3_600_000);
+  mk(`.lock-rex-${id}.take`, 2 * 3_600_000);
+  mk('.lock-rex-00000000-0000-0000-0000-000000000002', 60_000);
+  sweep(h, 7, NOW);
+  assert.ok(!existsSync(join(root, `.lock-rex-${id}`)));
+  assert.ok(!existsSync(join(root, `.lock-rex-${id}.take`)));
+  assert.ok(existsSync(join(root, '.lock-rex-00000000-0000-0000-0000-000000000002')));
 });
 
 const IMG = Buffer.from([1, 2, 3, 4, 5]);
