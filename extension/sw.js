@@ -382,8 +382,10 @@ async function onProbe(msg, sender) {
 
 async function onPicked(msg, sender) {
   if (!sender.tab.active) return { type: 'error', error: NOT_ACTIVE };
-  if (!/^[0-9a-f]{32}$/.test(msg.nonce)) return { type: 'error', error: 'The pick has no valid prompt secret' };
+  if (typeof msg.nonce !== 'string' || !/^[0-9a-f]{32}$/.test(msg.nonce))
+    return { type: 'error', error: 'The pick has no valid prompt secret' };
   const tabId = sender.tab.id;
+  stagingNonces.set(tabId, msg.nonce); // before the capture: a page-framed prompt of this tab must find the secret already
   const imagePromise = msg.imageUrl ? imageWaits.expect(tabId, msg.token, msg.imageUrl) : undefined;
   let shotUrl;
   const probe = probes.get(tabId);
@@ -392,13 +394,13 @@ async function onPicked(msg, sender) {
     shotUrl = msg.probeToken && probe?.token === msg.probeToken ? probe.shotUrl : await captureTab(sender.tab.windowId);
   } catch (err) {
     imageWaits.drop(tabId);
+    stagingNonces.delete(tabId);
     return { type: 'error', error: err.message };
   }
   const staged = stagePick(tabId, msg, shotUrl, imagePromise, sender.frameId === 0 ? msg.sceneAt : undefined);
   staged.catch(() => {});
   staging.set(tabId, staged);
   stagingTokens.set(tabId, msg.token);
-  stagingNonces.set(tabId, msg.nonce);
   return { type: 'captured', tabId };
 }
 
