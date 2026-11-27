@@ -454,11 +454,13 @@
     const selector = cssSelector(el);
     const src = imageSource(el);
     const token = crypto.randomUUID();
+    const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
     // Removed while the pick was out: the service worker staged it, so cancel it by its token.
     const abandon = () => chrome.runtime.sendMessage({ type: 'cancel', token }).catch(() => {});
     const info = {
       type: 'picked',
       token,
+      nonce,
       url: location.href,
       selector,
       tag: el.localName,
@@ -516,12 +518,12 @@
     followSelection(el, dragged);
     const { dialogAnchor } = await chrome.storage.local.get('dialogAnchor');
     if (removed) return abandon();
-    showDialog(reply.tabId, r, dialogAnchor);
+    showDialog(reply.tabId, r, dialogAnchor, nonce);
   }
 
   // The prompt box: a grip above the prompt iframe. Dragging or the arrow keys move it and save an anchor to the
   // window corners (global, not per site); Home or a double-click on the grip puts it back next to the pick.
-  function showDialog(tabId, r, anchor) {
+  function showDialog(tabId, r, anchor, nonce) {
     const size = { width: PROMPT.width, height: PROMPT.height + PROMPT.grip };
     const view = () => ({ width: innerWidth, height: innerHeight });
     const box = document.createElement('div');
@@ -534,7 +536,7 @@
     grip.textContent = '⠿  Pick to Claude';
     grip.style.cssText = `height:${PROMPT.grip}px;box-sizing:border-box;padding:0 8px;cursor:grab;touch-action:none;user-select:none;color:#fff;font:11px/${PROMPT.grip}px system-ui,sans-serif;background:linear-gradient(90deg,#d97757,#e9a17c)`;
     const iframe = document.createElement('iframe');
-    iframe.src = `${chrome.runtime.getURL('prompt.html')}?tab=${tabId}`;
+    iframe.src = `${chrome.runtime.getURL('prompt.html')}?tab=${tabId}#n=${nonce}`;
     iframe.style.cssText = `width:100%;height:${PROMPT.height}px;border:0;display:block;color-scheme:normal`;
     box.append(grip, iframe);
     let pos = anchor ? fromAnchor(anchor, view(), size, PROMPT.gap) : placeNear(r, view(), size, PROMPT.gap);
