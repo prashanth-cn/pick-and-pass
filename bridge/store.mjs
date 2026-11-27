@@ -67,32 +67,58 @@ export function pickDir(home, pickId) {
 }
 
 const SAFE_URL =
-  /^(#[\w.:-]*|https?:\/\/[^\s"'<>]*|[\w./-]*|data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]*)$/i;
+  /^(?:[\w./-]*(?:#[\w.:-]*)?|https?:\/\/[^\s"'<>]*|data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]*)$/i;
 // Browsers ignore tabs, newlines and other control characters inside a URL scheme.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
 const CTRL_WS = /[\x00-\x20]/g;
 const unquote = (v) => v.replace(/^(["'])([\s\S]*)\1$/, '$2').trim();
-// Best effort, by text (an svg opened in a browser runs its scripts): removes <script> and <foreignObject> with their
-// content (and stray tags of both), on* attributes, and any href, xlink:href or src that is not '#…', http(s), a
-// plain relative path or a data: image; empties to/from/values that name a script URL. Element removal repeats on
-// its own first, so a nested trick cannot rebuild a tag.
+// An attribute value as a browser reads it, for the characters that can hide a scheme: &colon; &Tab; &NewLine; and
+// numeric entities (the semicolon is optional, as in a browser).
+const NAMED = { colon: ':', tab: '\t', newline: '\n' };
+const decode = (v) =>
+  v
+    .replace(/&(colon|tab|newline);?/gi, (m, n) => NAMED[n.toLowerCase()])
+    .replace(/&#x([0-9a-f]+);?/gi, (m, h) => String.fromCodePoint(Math.min(Number.parseInt(h, 16), 0x10ffff)))
+    .replace(/&#(\d+);?/g, (m, d) => String.fromCodePoint(Math.min(Number(d), 0x10ffff)));
+const PREFIX = '(?:[\\w.-]+:)?';
+const ELEMS = 'script|foreignObject|iframe|embed|object|handler|style';
+const PAIR = new RegExp(`<(${PREFIX}(?:${ELEMS}))\\b[\\s\\S]*?<\\/\\1\\s*>`, 'gi');
+const STRAY = new RegExp(`<\\/?${PREFIX}(?:${ELEMS})\\b[^>]*>`, 'gi');
+const LIVE = new RegExp(`<${PREFIX}(?:${ELEMS})\\b|[\\s/"']on[a-z0-9_:-]*\\s*=`, 'i');
+const ATTR = '("[^"]*"|\'[^\']*\'|[^\\s>]+)';
+const isScript = (v) => /(?:javascript|vbscript):/i.test(decode(v).replace(CTRL_WS, ''));
+const escapeAll = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// Best effort, by text (an svg opened in a browser runs its scripts): removes script, foreignObject, iframe, embed,
+// object, handler and style elements (with or without a namespace prefix) with their content (and stray tags of
+// them), on* attributes, and any href, src (prefixed or not) that is not '#…', http(s), a plain relative path
+// (with an optional #fragment) or a data: image; empties to/from/values that name a script URL. It repeats to a
+// fixpoint, so a nested trick cannot rebuild a tag. If anything live is still there at the end, or the repeat cap
+// was hit, the whole text is returned escaped (inert).
 export function cleanSvg(text) {
-  let out = String(text);
-  for (let i = 0; i < 20; i++) {
+  const input = String(text);
+  let out = input;
+  let settled = false;
+  for (let i = 0; i < 1000; i++) {
     const before = out;
-    out = out.replace(/<(script|foreignObject)\b[\s\S]*?<\/\1\s*>/gi, '');
-    if (out !== before) continue;
-    out = out
-      .replace(/<\/?(script|foreignObject)\b[^>]*>/gi, '')
-      .replace(/([\s/])on[a-z0-9_:-]*\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, (m, sep) => (sep === '/' ? '/' : ''))
-      .replace(/([\s/])((?:xlink:)?href|src)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, (m, sep, name, v) =>
-        SAFE_URL.test(unquote(v)) ? m : `${sep}${name}="#"`,
-      )
-      .replace(/([\s/])(to|from|values)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, (m, sep, name, v) =>
-        /(?:javascript|vbscript|data):|&#/i.test(unquote(v).replace(CTRL_WS, '')) ? `${sep}${name}=""` : m,
-      );
-    if (out === before) break;
+    out = out.replace(PAIR, '');
+    if (out === before) {
+      out = out
+        .replace(STRAY, '')
+        .replace(/([\s/"'])on[a-z0-9_:-]*\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, (m, sep) => (/\s/.test(sep) ? '' : sep))
+        .replace(new RegExp(`([\\s/"'])(${PREFIX}(?:href|src))\\s*=\\s*${ATTR}`, 'gi'), (m, sep, name, v) => {
+          const d = decode(unquote(v));
+          return SAFE_URL.test(d) && !isScript(d) ? m : `${sep}${name}="#"`;
+        })
+        .replace(new RegExp(`([\\s/"'])(to|from|values)\\s*=\\s*${ATTR}`, 'gi'), (m, sep, name, v) =>
+          isScript(unquote(v)) || /&#/.test(unquote(v)) ? `${sep}${name}=""` : m,
+        );
+    }
+    if (out === before) {
+      settled = true;
+      break;
+    }
   }
+  if (!settled || LIVE.test(out) || isScript(out)) return escapeAll(input);
   return out;
 }
 

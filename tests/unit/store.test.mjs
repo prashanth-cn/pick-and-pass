@@ -381,3 +381,42 @@ test('svg-b: a fetched svg is cleaned and marked after its XML declaration; an i
   assert.equal(save('inline svg', '<svg><script>x</script></svg>'), `${HEADER}<svg></svg>`);
   assert.equal(save('https://example.com/b.svg', '<svg onload="x"/>'), `${HEADER}<svg/>`);
 });
+
+test('svg-d: cleanSvg reaches a fixpoint, handles prefixes, separators, entities, fragments and style', () => {
+  const NS = 'xmlns="http://www.w3.org/2000/svg"';
+  const nest = (depth) => {
+    let f = '<script></script>';
+    for (let i = 0; i < depth; i++) f = `<scr${f}ipt></script>`;
+    return `<svg ${NS}><scr${f}ipt>alert(1)</scr${f}ipt></svg>`;
+  };
+  for (const depth of [19, 25]) {
+    const out = cleanSvg(nest(depth));
+    assert.ok(!/<script/i.test(out), `depth ${depth}: ${out.slice(0, 80)}`);
+  }
+  const dead = (input) => {
+    const out = cleanSvg(input);
+    assert.ok(
+      !/<(?:[\w.-]+:)?(?:script|foreignObject|iframe|embed|object|handler|style)\b/i.test(out),
+      `${input} -> ${out}`,
+    );
+    assert.ok(!/[\s/"']on[a-z]+\s*=|javascript\s*:/i.test(out), `${input} -> ${out}`);
+    return out;
+  };
+  dead('<svg:script xmlns:svg="http://www.w3.org/2000/svg">alert(1)</svg:script>');
+  dead('<svg><x:foreignObject><body onload=x></body></x:foreignObject></svg>');
+  for (const el of ['iframe', 'embed', 'object', 'handler']) dead(`<svg><${el} src="x">y</${el}></svg>`);
+  assert.equal(
+    cleanSvg('<a x:href="javascript:alert(1)" xmlns:x="http://www.w3.org/1999/xlink"/>'),
+    '<a x:href="#" xmlns:x="http://www.w3.org/1999/xlink"/>',
+  );
+  dead('<svg a="1"onload=alert(1)>');
+  assert.equal(cleanSvg('<svg a="1"onload=alert(1)>'), '<svg a="1">');
+  assert.equal(cleanSvg('<a href="javascript&colon;alert(1)">'), '<a href="#">');
+  assert.equal(cleanSvg('<a href="java&Tab;script:x">'), '<a href="#">');
+  assert.equal(cleanSvg('<a href="java&NewLine;script:x">'), '<a href="#">');
+  assert.equal(cleanSvg('<set to="javascript&colon;x"/>'), '<set to=""/>');
+  assert.equal(cleanSvg('<set from="java&Tab;script:x"/>'), '<set from=""/>');
+  assert.equal(cleanSvg('<animate values="a;java&NewLine;script:x"/>'), '<animate values=""/>');
+  assert.equal(cleanSvg('<use href="#a"/><use href="icons.svg#a"/>'), '<use href="#a"/><use href="icons.svg#a"/>');
+  assert.equal(cleanSvg('<svg><style>@import url(javascript:x);</style><rect/></svg>'), '<svg><rect/></svg>');
+});

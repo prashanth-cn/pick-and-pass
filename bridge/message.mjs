@@ -14,7 +14,8 @@ export const INVISIBLE =
   // biome-ignore lint/suspicious/noMisleadingCharacterClass: every listed code point is removed on its own
   /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}]/gu;
 // Look-alikes of < and >: no look-alike tag can form either.
-const LOOKALIKE = /[\u2039\u203A\u2329\u232A\u276C-\u2771\u27E8\u27E9\u3008\u3009\uFE64\uFE65\uFF1C\uFF1E]/gu;
+const LOOKALIKE =
+  /[\u2039\u203A\u2329\u232A\u276C-\u2771\u27E8\u27E9\u3008\u3009\uFE64\uFE65\uFF1C\uFF1E\u29FC\u29FD\u300A\u300B\u27EA\u27EB\u02C2\u02C3\u1438\u1433]/gu;
 // The prompt is the owner's own text: it loses only the tag characters (its emoji joiners and RTL marks stay).
 const TAGS = /[\u{E0000}-\u{E007F}]/gu;
 
