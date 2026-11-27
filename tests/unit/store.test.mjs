@@ -495,3 +495,26 @@ test('svg-f: every scanning step of cleanSvg finishes in under 2 s on 3.9 MB of 
     assert.ok(!/[\s/"']on[a-z]+\s*=/i.test(out) || out.startsWith('&lt;') || !/</.test(out), `${step}: handler`);
   }
 });
+
+test('svg-g: deep nesting cannot stall cleanSvg (total work budget)', () => {
+  const core = '<set attributeName="href" to="data:text/html,1"/>';
+  const nest = (d) => {
+    let o = core;
+    for (let i = 0; i < d; i++) o = `<se${o}t attributeName="href" to="data:text/html,1"/>`;
+    return o;
+  };
+  for (const depth of [300, 900]) {
+    for (const reps of [20000, 76000]) {
+      const input = nest(depth) + '<g a="1"/>'.repeat(reps * 5);
+      const t0 = performance.now();
+      const out = cleanSvg(input);
+      const ms = performance.now() - t0;
+      console.log(`svg-g depth ${depth} size ${input.length}: ${ms.toFixed(0)} ms`);
+      assert.ok(ms < 2000, `depth ${depth} reps ${reps}: ${ms} ms`);
+      assert.ok(!/<(?:[\w.-]+:)?(?:set|animate|script)\b/i.test(out), `depth ${depth}: live tag`);
+    }
+  }
+  const small = cleanSvg(nest(900));
+  assert.ok(!small.includes('&lt;'), 'small deep input is cleaned, not escaped');
+  assert.ok(!/<set\b/i.test(small));
+});

@@ -170,14 +170,19 @@ function dropHrefAnimations(text) {
 // object, handler and style elements (with or without a namespace prefix) with their content (and stray tags of
 // them), on* attributes, and any href, src (prefixed or not) that is not '#…', http(s), a plain relative path
 // (with an optional #fragment) or a data: image; empties to/from/values that name a script URL. It repeats to a
-// fixpoint, so a nested trick cannot rebuild a tag. If anything live is still there at the end, or the repeat cap
-// was hit, the whole text is returned escaped (inert).
+// fixpoint, so a nested trick cannot rebuild a tag. If anything live is still there at the end, the repeat cap was
+// hit, or the text processed over all passes passes MAX_WORK (so nesting cannot multiply the cost), the whole text is
+// returned escaped (inert).
+const MAX_WORK = 32 * 1024 * 1024;
 export function cleanSvg(text) {
   const input = String(text);
   if (input.length > MAX_SVG) return escapeAll(input);
   let out = input;
   let settled = false;
+  let work = 0;
   for (let i = 0; i < 1000; i++) {
+    work += out.length;
+    if (work > MAX_WORK) return escapeAll(input);
     const before = out;
     out = stripElements(out);
     if (out === before) {
