@@ -121,16 +121,21 @@ const ATTR = '("[^"]*"|\'[^\']*\'|[^\\s>]+)';
 const isScript = (v) => /(?:javascript|vbscript):/i.test(decode(v).replace(CTRL_WS, ''));
 const escapeAll = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 // Drops each animate, set and animateMotion element whose attributeName is href-like and whose to/from/values holds
-// anything but empty or a safe URL (it could set a link to a data: or script URL). The end of the tag is found by a quote-aware scan, one pass; an
-// unterminated tag takes the rest of the text.
+// anything but empty or a safe URL (it could set a link to a data: or script URL). The end of the tag is found by a
+// quote-aware scan of at most MAX_TAG characters. A tag with no '>' in that range (or at all) is unsafe: it and the
+// rest of the text are cut, so a failed scan never repeats. Every later match inside a scanned tag is skipped, so
+// the total work is linear.
+const MAX_TAG = 64 * 1024;
 function dropHrefAnimations(text) {
   const parts = [];
   let last = 0;
+  let scanned = 0;
   for (const m of text.matchAll(ANIM)) {
-    if (m.index < last) continue;
-    let end = text.length;
+    if (m.index < scanned) continue;
+    let end = -1;
     let quote = '';
-    for (let i = m.index + m[0].length; i < text.length; i++) {
+    const stop = Math.min(text.length, m.index + MAX_TAG);
+    for (let i = m.index + m[0].length; i < stop; i++) {
       const c = text[i];
       if (quote) quote = c === quote ? '' : quote;
       else if (c === '"' || c === "'") quote = c;
@@ -139,6 +144,12 @@ function dropHrefAnimations(text) {
         break;
       }
     }
+    if (end === -1) {
+      parts.push(text.slice(last, m.index));
+      last = text.length;
+      break;
+    }
+    scanned = end;
     const tag = text.slice(m.index, end);
     const name = tag.match(/attributeName\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i);
     const unsafe = [...tag.matchAll(new RegExp(`(?<=[\\s/"'])(to|from|values)\\s*=\\s*${ATTR}`, 'gi'))].some(

@@ -453,3 +453,45 @@ test('svg-e: cleanSvg is linear on hostile input, handles glued attributes and h
     '<set attributeName="href" to="#a"/><set attributeName="fill" to="data:text/html,1"/>',
   );
 });
+
+test('svg-f: every scanning step of cleanSvg finishes in under 2 s on 3.9 MB of repeated hostile prefixes', () => {
+  const SIZE = 3.9 * 1024 * 1024;
+  const rep = (unit) => unit.repeat(Math.floor(SIZE / unit.length));
+  // Each entry names the step it attacks: stripElements OPEN regex, its close-tag and '>' searches,
+  // dropHrefAnimations ANIM + quote-aware tag scan + attributeName/to/from/values regexes, the on*, href|src and
+  // to|from|values replace regexes, decode (&colon, &#), and the final LIVE / isScript tests.
+  const inputs = {
+    'dropHrefAnimations ANIM, unterminated quote': "<set '",
+    'dropHrefAnimations ANIM, unterminated tag': '<set a=1 ',
+    'dropHrefAnimations animate, unterminated tag': '<animate ',
+    'dropHrefAnimations href-like name, unterminated': '<animate attributeName="href" ',
+    'href|src replace regex, unterminated double quote': '<a href="',
+    'href|src replace regex, closed single quote': "<a href='x'",
+    'on* replace regex': '<a on',
+    'prefixed href replace regex': '<a x:href=',
+    'stripElements open script': '<script ',
+    'stripElements close script / stray close': '</script ',
+    'stripElements open style': '<style',
+    'stripElements comment-like open': '<!--',
+    'stripElements CDATA-like open': '<![CDATA[',
+    'decode numeric entity, to|from|values regex': '&#',
+    'decode named entity': '&colon',
+    'bare double quote': '"',
+    'bare single quote': "'",
+    'to|from|values with quotes': 'to=" to=\' ',
+    mix: '<set \'<script <a href="</script <animate attributeName="href" &#on<style<!--',
+  };
+  for (const [step, unit] of Object.entries(inputs)) {
+    const input = rep(unit);
+    const t0 = performance.now();
+    const out = cleanSvg(input);
+    const ms = performance.now() - t0;
+    console.log(`svg-f ${JSON.stringify(unit)}: ${ms.toFixed(0)} ms`);
+    assert.ok(ms < 2000, `${step} (${unit}): ${ms} ms`);
+    assert.ok(
+      !/<(?:[\w.-]+:)?(?:script|foreignObject|iframe|embed|object|handler|style)\b/i.test(out),
+      `${step}: live tag`,
+    );
+    assert.ok(!/[\s/"']on[a-z]+\s*=/i.test(out) || out.startsWith('&lt;') || !/</.test(out), `${step}: handler`);
+  }
+});
