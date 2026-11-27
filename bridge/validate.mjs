@@ -44,6 +44,7 @@ function validateTarget(t) {
     const cwd = t.cwd === '~' || t.cwd.startsWith('~/') ? homedir() + t.cwd.slice(1) : t.cwd;
     if (!isAbsolute(cwd)) throw new Error('target.cwd must be an absolute path');
   }
+  if (t.kind !== 'new-session' && t.cwd !== undefined) str(t, 'cwd', 4096);
   for (const [key, list] of [
     ['model', MODELS],
     ['effort', EFFORTS],

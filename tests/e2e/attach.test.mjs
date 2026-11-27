@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { isPickId } from '../../bridge/validate.mjs';
 import { makeFakeRex } from '../fixtures/fake-rex-setup.mjs';
 import { launchWithExtension } from './harness.mjs';
 import { startServer } from './server.mjs';
@@ -98,7 +99,7 @@ async function openPrompt() {
 }
 
 const attachDir = () => {
-  const [id] = readdirSync(picks).sort().slice(-1);
+  const [id] = readdirSync(picks).filter(isPickId).sort().slice(-1);
   return join(picks, id, 'attachments');
 };
 
@@ -280,7 +281,7 @@ test('attach-h: attach and detach never overlap across calls', async () => {
 
 test('attach-i: Esc during a slow attach leaves no pick folder', async () => {
   const frame = await openPrompt();
-  const [id] = readdirSync(picks).sort().slice(-1);
+  const [id] = readdirSync(picks).filter(isPickId).sort().slice(-1);
   await slowAttach(frame, 800);
   await frame.locator('#files').setInputFiles(png('late.png'));
   await frame.waitForFunction(() => window.__inflight === 1);
