@@ -95,6 +95,47 @@ test('review.sh removes the old summary even when it refuses', async () => {
   }
 });
 
+// review.sh: a run that finds a live lock is refused before it touches the summary.
+test('review-lock-a: a run while another holds the lock keeps the summary', async () => {
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const script = join(import.meta.dirname, '..', '..', 'scripts', 'review.sh');
+  const dir = mkdtempSync(join(tmpdir(), 'review-lock-'));
+  try {
+    const git = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 't@example.com');
+    git('config', 'user.name', 't');
+    git('config', 'commit.gpgsign', 'false');
+    writeFileSync(join(dir, 'f'), 'x');
+    git('add', 'f');
+    git('commit', '-q', '-m', 'init');
+    git('branch', 'feat/f');
+    git('branch', 'release/f');
+    const state = join(dir, '.git', 'flow-review', 'f');
+    const summary = join(state, 'summary.txt');
+    const lock = join(state, 'lock');
+    mkdirSync(state, { recursive: true });
+    writeFileSync(summary, 'overall: PASS\n');
+    writeFileSync(lock, String(process.pid));
+    const run = () => spawnSync('bash', [script, 'f'], { cwd: dir, encoding: 'utf8' });
+
+    const r = run();
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /another review of f is running/);
+    assert.ok(existsSync(summary), 'a run refused for the lock keeps the summary');
+
+    rmSync(lock);
+    const r2 = run();
+    assert.notEqual(r2.status, 0);
+    assert.ok(!existsSync(summary), 'a run that got the lock removes the old summary');
+    assert.ok(!existsSync(lock), 'no lock file is left');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // land.sh: main may move by tasks/-only commits after the review; anything else needs a re-review.
 test('land.sh accepts a tasks/-only move of main and refuses the rest', async () => {
   const { execFileSync, spawnSync } = await import('node:child_process');
@@ -270,5 +311,34 @@ test('sec-a: a temp repo with a planted key exits 1; a clean one exits 0', async
     } finally {
       rmSync(r.d, { recursive: true, force: true });
     }
+  }
+});
+
+// secrets-scan.sh prints where a hit is, never what matched (the output goes to logs and to the review).
+test('sec-b: hits are printed as file and line, never the matched text', async () => {
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const script = join(import.meta.dirname, '..', '..', 'scripts', 'secrets-scan.sh');
+  const dir = mkdtempSync(join(tmpdir(), 'secrets-scan-b-'));
+  try {
+    const g = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+    g('init', '-q', '-b', 'main');
+    g('config', 'user.email', 't@example.com');
+    g('config', 'user.name', 't');
+    g('config', 'commit.gpgsign', 'false');
+    // Built at runtime, so this file never holds a string the scan matches.
+    const key = `${['sk', 'ant', 'api03'].join('-')}-${'A1b2C3d4E5f6G7h8I9j0'}`;
+    writeFileSync(join(dir, 'a.txt'), `token=${key}\n`);
+    g('add', '-A');
+    g('commit', '-q', '-m', 'plant');
+    const r = spawnSync('bash', [script], { cwd: dir, encoding: 'utf8' });
+    assert.equal(r.status, 1);
+    assert.ok(!r.stdout.includes(key), 'the key is printed');
+    assert.ok(!r.stdout.includes('token='), 'the matched line is printed');
+    assert.match(r.stdout, /a\.txt:1: \(match hidden\)/);
+    assert.match(r.stdout, /history line \d+: \(match hidden\)/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

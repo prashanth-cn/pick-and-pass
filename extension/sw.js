@@ -87,9 +87,28 @@ async function startFrom(tab) {
   if (tabId === undefined) return;
   try {
     await startPicker(tabId);
+    clearBadge(tabId);
   } catch (err) {
     console.warn('pick-to-claude: cannot start the picker on this page:', err.message);
+    showBlocked(tabId);
   }
+}
+
+const DEFAULT_TITLE = 'Pick an element for Claude'; // manifest action.default_title
+function showBlocked(tabId) {
+  chrome.action.setBadgeBackgroundColor({ tabId, color: '#b91c1c' }).catch(() => {});
+  chrome.action.setBadgeText({ tabId, text: '!' }).catch(() => {});
+  chrome.action
+    .setTitle({
+      tabId,
+      title: "Pick to Claude can't run on this page (browser pages and the Chrome Web Store are off limits).",
+    })
+    .catch(() => {});
+  setTimeout(() => clearBadge(tabId), 5000);
+}
+function clearBadge(tabId) {
+  chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {});
+  chrome.action.setTitle({ tabId, title: DEFAULT_TITLE }).catch(() => {});
 }
 
 chrome.commands.onCommand.addListener((command, tab) => {

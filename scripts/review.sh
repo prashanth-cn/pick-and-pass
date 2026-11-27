@@ -38,7 +38,7 @@
 # <state>/text-verdicts.txt (see scripts/land.sh), and `land` refuses without it.
 #
 # State: <git-common-dir>/flow-review/<feature>/ (never tracked): summary.txt, one log per step, and
-# a lock file. A real run deletes the old summary.txt and text-verdicts.txt before any check, so a
+# a lock file. A real run deletes the old summary.txt and text-verdicts.txt, after taking the lock and before any check, so a
 # refused run leaves no summary. A failed review keeps it and deletes release/<feature>; a passing one keeps both for
 # `land`. The folder is back on main when the script ends, pass or fail.
 # Output ends with `REVIEW PASS feature=<f>` or `REVIEW FAIL feature=<f>`; the exit code is 0 or 1.
@@ -95,8 +95,24 @@ if $status; then
     exit 0
 fi
 
-# A real run drops the old summary and text verdicts first, so a refused run leaves none to misread.
-$dry || rm -f "$summary" "$state/text-verdicts.txt"
+locked=false
+created=false
+if ! $dry; then
+    # The lock comes first: a run refused because another review is live must not delete its summary.
+    mkdir -p "$state"
+    if ! ( set -o noclobber; echo $$ >"$state/lock" ) 2>/dev/null; then
+        pid=$(cat "$state/lock" 2>/dev/null || true)
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            die "another review of $feature is running (pid $pid)"
+        fi
+        rm -f "$state/lock"
+        ( set -o noclobber; echo $$ >"$state/lock" ) 2>/dev/null || die "another review of $feature started at the same time"
+    fi
+    locked=true
+    trap 'rm -f "$state/lock"' EXIT
+    # A refused run leaves the old summary alone; this one drops it and the text verdicts before any check.
+    rm -f "$summary" "$state/text-verdicts.txt"
+fi
 
 # --- 1. preconditions ---
 here=$(git rev-parse --abbrev-ref HEAD)
@@ -204,16 +220,6 @@ fi
 
 # --- state, lock, exit handling ---
 mkdir -p "$state"
-if [ -f "$state/lock" ]; then
-    pid=$(cat "$state/lock" 2>/dev/null || true)
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-        die "another review of $feature is running (pid $pid)"
-    fi
-    rm -f "$state/lock"
-fi
-echo $$ >"$state/lock"
-locked=true
-created=false
 overall=RUNNING
 step_lines=""
 started=$(date -u +%FT%TZ)
