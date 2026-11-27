@@ -4,7 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { allHostDirs } from './browsers.mjs';
 import { claudeUsable } from './claude-bin.mjs';
 import { APP_DIR, loadConfig } from './config.mjs';
-import { MOD_NAME, removeLegacy, uninstallHost, uninstallMod, uninstallSummary, unregisterWin } from './install.mjs';
+import {
+  modNotRemovedText,
+  removeLegacy,
+  uninstallHost,
+  uninstallMod,
+  uninstallSummary,
+  unregisterWin,
+} from './install.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 
@@ -18,9 +25,7 @@ async function main() {
   } else uninstallHost({ base: APP_DIR, nmhs: allHostDirs().map((t) => t.dir) });
   removeLegacy(REPO);
   if (!modRemoved) {
-    console.log(
-      `Warning: the Claude Code mod was not removed. Run: claude plugin uninstall ${MOD_NAME}@${MOD_NAME} --scope user`,
-    );
+    console.log(modNotRemovedText());
   }
   console.log(uninstallSummary(modRemoved));
 }
