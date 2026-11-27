@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {
+  chmodSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -10,6 +12,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -538,4 +541,60 @@ test('svg-g: deep nesting cannot stall cleanSvg (total work budget)', () => {
   const small = cleanSvg(nest(900));
   assert.ok(!small.includes('&lt;'), 'small deep input is cleaned, not escaped');
   assert.ok(!/<set\b/i.test(small));
+});
+
+test('dirs-a: a symlinked picks folder is refused and nothing is written through it', () => {
+  const h = home();
+  const other = mkdtempSync(join(tmpdir(), 'p2c-other-'));
+  symlinkSync(other, join(h, 'picks'));
+  assert.throws(() => stage(h, pick(), NOW), /picks folder is invalid/);
+  assert.deepEqual(readdirSync(other), []);
+});
+
+test('dirs-b: stage sets an existing picks folder to 0700', () => {
+  const h = home();
+  mkdirSync(join(h, 'picks'), { mode: 0o755 });
+  chmodSync(join(h, 'picks'), 0o755);
+  stage(h, pick(), NOW);
+  assert.equal(mode(join(h, 'picks')), 0o700);
+});
+
+test('att-atomic: context.json is replaced by rename, never rewritten in place', () => {
+  const h = home();
+  const { pickId } = stage(h, pick(), NOW);
+  const dir = pickDir(h, pickId);
+  linkSync(join(dir, 'context.json'), join(dir, 'ctx-link'));
+  addAttachment(h, pickId, 'a.txt', Buffer.from('hi'));
+  assert.equal(JSON.parse(readFileSync(join(dir, 'ctx-link'), 'utf8')).attachments, undefined);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'context.json'), 'utf8')).attachments.length, 1);
+  assert.equal(existsSync(join(dir, 'context.json.tmp')), false);
+});
+
+test('sweep-b: an entry that vanishes mid-sweep does not stop it', () => {
+  const h = home();
+  const old = new Date(NOW.getTime() - 30 * 86_400_000);
+  for (let i = 0; i < 3; i++) {
+    const { pickId } = stage(h, pick(), new Date(NOW.getTime() + i * 1000));
+    utimesSync(pickDir(h, pickId), old, old);
+  }
+  const fs = createRequire(import.meta.url)('node:fs');
+  const real = fs.lstatSync;
+  const root = join(h, 'picks');
+  let thrown = false;
+  fs.lstatSync = (path, ...rest) => {
+    if (!thrown && String(path).startsWith(`${root}/`)) {
+      thrown = true;
+      throw Object.assign(new Error('ENOENT: gone'), { code: 'ENOENT' });
+    }
+    return real(path, ...rest);
+  };
+  syncBuiltinESMExports();
+  try {
+    sweep(h, 7, NOW);
+  } finally {
+    fs.lstatSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.equal(thrown, true);
+  assert.equal(readdirSync(root).length, 1);
 });

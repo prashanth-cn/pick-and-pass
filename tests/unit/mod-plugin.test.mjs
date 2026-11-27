@@ -286,3 +286,26 @@ test('plat-e: a session with no mac folder writes its heartbeat under XDG_CACHE_
   assert.equal(existsSync(join(local, 'pick-to-claude-cache', 'mod', 'sessions', `${ID}.json`)), true);
   w.stop();
 });
+
+test('mod-throw: a prompt.read that throws is acked as failed', async () => {
+  const { s, put, ack } = setup({ read: 'throw' });
+  await s.start();
+  put(M1, { submit: false });
+  await s.fire();
+  assert.deepEqual(ack(M1), { v: 1, id: M1, ok: false, error: 'delivery failed: box gone' });
+});
+
+test('mod-ended: a tick after session end does not revive the heartbeat', async () => {
+  const { s, beatPath } = setup();
+  const realNow = Date.now;
+  try {
+    await s.start();
+    await s.fire();
+    await s.end('clear');
+    Date.now = () => realNow() + 6000;
+    await s.fire();
+    assert.equal(json(beatPath).ended, true);
+  } finally {
+    Date.now = realNow;
+  }
+});

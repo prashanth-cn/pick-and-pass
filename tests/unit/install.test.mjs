@@ -27,6 +27,7 @@ import {
   installNote,
   MOD_NAME,
   modInstallArgs,
+  modNotRemovedText,
   modUninstallArgs,
   nodeWarning,
   protectedNode,
@@ -490,5 +491,21 @@ test('ids-e: the install line names store IDs only when there are some', () => {
   assert.equal(
     installedLine(ID, [STORE_ID, STORE_ID]),
     `Installed the native messaging host for extension ${ID} and 2 store IDs.`,
+  );
+});
+
+test('inst-atomic: a failed install leaves the installed bridge as it was', () => {
+  const f = fixture();
+  mkdirSync(join(f.base, 'bridge'), { recursive: true });
+  writeFileSync(join(f.base, 'bridge', 'host.mjs'), 'OLD');
+  assert.throws(() => installHost({ ...f.args, config: { extensionId: 'x', bad: 1n } }));
+  assert.equal(readFileSync(join(f.base, 'bridge', 'host.mjs'), 'utf8'), 'OLD');
+  assert.equal(existsSync(join(f.base, 'bridge.new')), false);
+});
+
+test('uninst-a: the not-removed note does not claim the mod is installed', () => {
+  assert.equal(
+    modNotRemovedText(),
+    `Note: the Claude Code mod was not removed; it may not have been installed. To remove it by hand, run: claude plugin uninstall ${MOD_NAME}@${MOD_NAME} --scope user`,
   );
 });

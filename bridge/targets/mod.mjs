@@ -3,19 +3,10 @@
 // No socket anywhere (law L1). The bridge deletes messages and acks; the mod only writes.
 
 import { randomBytes } from 'node:crypto';
-import {
-  chmodSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, lstatSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join } from 'node:path';
 import { field, stripControl } from '../message.mjs';
+import { ensureDir } from '../store.mjs';
 import { isModId } from '../validate.mjs';
 
 export const HEARTBEAT_TTL_MS = 15000;
@@ -30,8 +21,7 @@ const millis = (now) => (now instanceof Date ? now.getTime() : now);
 
 export function ensureModDirs(home) {
   for (const dir of [join(home, 'mod'), join(home, 'mod', 'sessions'), join(home, 'mod', 'inbox')]) {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    chmodSync(dir, 0o700);
+    ensureDir(dir);
   }
 }
 
@@ -81,8 +71,7 @@ export async function send(ctx, target, { text, submit }) {
   if (!readHeartbeat(home, `${target.modId}.json`, nowMs))
     throw new Error('That Claude Code session is no longer running (no heartbeat from the pick-to-claude mod).');
   const dir = join(home, 'mod', 'inbox', target.modId);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  chmodSync(dir, 0o700);
+  ensureDir(dir);
   const timeout = ctx.config.ackTimeoutMs ?? ACK_TIMEOUT_MS;
   const id = randomBytes(8).toString('hex');
   const msgPath = join(dir, `${id}.json`);

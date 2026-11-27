@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   symlinkSync,
   utimesSync,
@@ -237,4 +238,12 @@ test('round trip with the real mod module', async () => {
   } finally {
     s.stop();
   }
+});
+
+test('dirs-c: a symlinked inbox folder is refused', () => {
+  const { home, ctx } = setup();
+  const other = mkdtempSync(join(tmpdir(), 'p2c-other-'));
+  rmSync(join(home, 'mod', 'inbox'), { recursive: true });
+  symlinkSync(other, join(home, 'mod', 'inbox'));
+  assert.throws(() => list(ctx), /inbox folder is invalid/);
 });
