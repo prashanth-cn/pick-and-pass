@@ -264,3 +264,8 @@ test('opt-b: the extension lists, the bridge lists and the prompt.html options a
   assert.deepEqual(opts('model'), ['Model: default', ...MODELS]);
   assert.deepEqual(opts('effort'), ['Effort: default', ...EFFORTS]);
 });
+
+test('inv-d: a scene string holding a tag character or a soft hyphen is refused', () => {
+  for (const node of ['a\u{E0041}', 'a\u00AD'])
+    rejects({ op: 'stage', pick: pick({ scene: { lib: 'konva', node } }) }, /pick\.scene is invalid/);
+});

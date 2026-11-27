@@ -1,5 +1,6 @@
 import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
+import { INVISIBLE } from './message.mjs';
 
 const OPS = ['ping', 'stage', 'targets', 'send', 'discard', 'attach', 'detach'];
 const ATTACH_FILE = /^[1-5]-[A-Za-z0-9._-]{1,80}$/;
@@ -97,8 +98,7 @@ const SCENE = {
   lottie: { str: ['name'], num: ['frame', 'totalFrames'], need: ['frame', 'totalFrames'] },
   d3: { str: ['datum'], num: [], need: ['datum'] },
 };
-// biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point
-const CONTROL = /[\x00-\x1F\x7F-\x9F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
+const CONTROL = new RegExp(`[\\x00-\\x1F\\x7F-\\x9F\\u2028\\u2029]|${INVISIBLE.source}`, 'u');
 
 // The rules of extension/lib/scene.js cleanScene, applied strictly: its output passes, anything else is refused.
 function validateScene(s) {
