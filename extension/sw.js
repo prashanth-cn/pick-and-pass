@@ -13,6 +13,7 @@ importScripts(
 
 const HOST = 'com.pick_to_claude.bridge';
 const NATIVE_TIMEOUT_MS = 15000;
+const NATIVE_SEND_TIMEOUT_MS = 35000; // a send to Rex can take the host up to 25 s; it stops pasting by then
 // The picker's fetch gives up after 3 s; this leaves room for encoding and the message hop.
 const IMAGE_WAIT_MS = 4500;
 const { cropRect, fitWithin, toBase64, guardImage, nativeError, createImageWaits, smartBox, cleanScene } =
@@ -101,12 +102,15 @@ chrome.action.onClicked.addListener((tab) => startFrom(tab));
 // Every request carries the owner's keep-picks setting (options page) as retentionDays.
 async function native(msg) {
   const { retentionDays } = await chrome.storage.local.get({ retentionDays: 7 });
-  return nativeCall({ ...msg, retentionDays });
+  return nativeCall({ ...msg, retentionDays }, msg.op === 'send' ? NATIVE_SEND_TIMEOUT_MS : NATIVE_TIMEOUT_MS);
 }
 
-function nativeCall(msg) {
+function nativeCall(msg, timeoutMs = NATIVE_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('The bridge did not answer within 15 seconds')), NATIVE_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => reject(new Error(`The bridge did not answer within ${timeoutMs / 1000} seconds`)),
+      timeoutMs,
+    );
     chrome.runtime.sendNativeMessage(HOST, msg, (reply) => {
       clearTimeout(timer);
       const err = chrome.runtime.lastError;

@@ -11,7 +11,9 @@ export function encode(obj) {
 
 export function readOne(stream) {
   return new Promise((resolve, reject) => {
-    let buf = Buffer.alloc(0);
+    const chunks = [];
+    let total = 0;
+    let len = -1;
     const done = (fn, value) => {
       stream.off('data', onData);
       stream.off('end', onEnd);
@@ -20,11 +22,15 @@ export function readOne(stream) {
       fn(value);
     };
     const onData = (chunk) => {
-      buf = Buffer.concat([buf, chunk]);
-      if (buf.length < 4) return;
-      const len = buf.readUInt32LE(0);
-      if (len > MAX_REQUEST) return done(reject, new Error('Message too large'));
-      if (buf.length < 4 + len) return;
+      chunks.push(chunk);
+      total += chunk.length;
+      if (len < 0 && total >= 4) {
+        len = (chunks[0].length >= 4 ? chunks[0] : Buffer.concat(chunks, total)).readUInt32LE(0);
+        if (len > MAX_REQUEST) return done(reject, new Error('Message too large'));
+      }
+      if (len < 0 || total < 4 + len) return;
+      // One concat at the end: a 40 MB request in 64 KB chunks would otherwise copy the buffer 600 times.
+      const buf = Buffer.concat(chunks, total);
       try {
         done(resolve, JSON.parse(buf.subarray(4, 4 + len).toString('utf8')));
       } catch {

@@ -269,3 +269,13 @@ test('inv-d: a scene string holding a tag character or a soft hyphen is refused'
   for (const node of ['a\u{E0041}', 'a\u00AD'])
     rejects({ op: 'stage', pick: pick({ scene: { lib: 'konva', node } }) }, /pick\.scene is invalid/);
 });
+
+test('cwd-a: a mod, rex-pane or desktop target with a cwd that is not a string is refused', () => {
+  const MOD = '1bfd1b66-aa7a-4ad5-adf2-e6ea5c08ba48';
+  for (const t of [
+    { kind: 'mod', modId: MOD },
+    { kind: 'rex-pane', blockId: BLOCK, sessionId: SESSION },
+    { kind: 'desktop' },
+  ])
+    rejects(send({ target: { ...t, cwd: 5 } }), /cwd must be a string/);
+});

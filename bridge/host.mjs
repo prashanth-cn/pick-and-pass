@@ -12,6 +12,36 @@ import { listTargets, sendTo } from './targets/index.mjs';
 import { sweepMod } from './targets/mod.mjs';
 import { validateRequest } from './validate.mjs';
 
+// L6: a logged error is a validation message (fixed texts that never echo a value) or one of these classes; a message
+// can carry a folder path, a file name, a process name or another program's output.
+const ERROR_CLASSES = [
+  [/^Folder not found: /, 'folder not found'],
+  [/^rex not found$/, 'rex not found'],
+  [/^rex \S+ failed: /, 'rex failed'],
+  [/^rex \S+ returned text that is not JSON$/, 'rex output is not JSON'],
+  [/ could not run: timed out$/, 'a program timed out'],
+  [/ could not run: /, 'a program could not run'],
+  [/^That pane is no longer running Claude Code/, 'pane not running Claude'],
+  [/^Claude in that pane is waiting for your answer/, 'pane blocked'],
+  [/^That pane is not accepting pastes right now\.$/, 'pane refuses pastes'],
+  [/^Another send to that pane is still running\./, 'pane busy'],
+  [/^Rex did not answer in time/, 'rex timed out'],
+  [/^That pane id is not valid\.$/, 'pane id invalid'],
+  [/^Could not copy to the clipboard: /, 'clipboard copy failed'],
+  [/^Claude desktop did not open\./, 'desktop did not open'],
+  [/^Claude Code refused the message: /, 'mod refused'],
+  [/^That Claude Code session did not confirm /, 'mod did not confirm'],
+  [/^That Claude Code session is no longer running /, 'mod not running'],
+  [/^claude not found$/, 'claude not found'],
+  [/^This pick no longer exists\.$/, 'pick not found'],
+  [/^ENOENT\b/, 'file not found'],
+];
+export function logError(op, message) {
+  if (op === 'attach' || op === 'detach') return `${op} refused`;
+  const m = String(message);
+  return ERROR_CLASSES.find(([re]) => re.test(m))?.[1] ?? `${op} failed`;
+}
+
 async function dispatch(req, ctx) {
   const { config } = ctx;
   switch (req.op) {
@@ -49,11 +79,20 @@ async function dispatch(req, ctx) {
 }
 
 // Never throws: any error becomes {ok:false, error}.
+// The extension gives up on a send after 35 s; the host answers (or stops pasting) well before.
+export const HOST_DEADLINE_MS = 25000;
 export async function handle(req, ctx) {
   const t0 = Date.now();
+  ctx = { ...ctx, deadline: ctx.deadline ?? t0 + HOST_DEADLINE_MS };
   let reply;
+  let invalid = false;
   try {
-    validateRequest(req);
+    try {
+      validateRequest(req);
+    } catch (err) {
+      invalid = true;
+      throw err;
+    }
     try {
       sweep(ctx.config.home, req.retentionDays ?? ctx.config.retentionDays, ctx.now());
     } catch {}
@@ -77,10 +116,8 @@ export async function handle(req, ctx) {
         fields.origin = new URL(req.pick.url).origin;
       } catch {}
     }
-    // attach/detach errors can hold a user-chosen file name (L6): log a fixed text.
-    if (!reply.ok)
-      fields.error =
-        fields.op === 'attach' || fields.op === 'detach' ? `${fields.op} refused` : String(reply.error).slice(0, 300);
+    // L6: a validation message as is; any other error as a fixed class.
+    if (!reply.ok) fields.error = invalid ? String(reply.error).slice(0, 300) : logError(fields.op, reply.error);
     ctx.log(ctx.config.home, fields);
   } catch {}
   return reply;

@@ -12,6 +12,7 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { isPickId } from '../../bridge/validate.mjs';
 import { makeFakeRex } from '../fixtures/fake-rex-setup.mjs';
 import { launchWithExtension } from './harness.mjs';
 import { startServer } from './server.mjs';
@@ -78,7 +79,9 @@ async function pickCard(p, base) {
   return { frame, overlay, prompt, targets: Date.now() - t1 };
 }
 
-const pickDirs = () => (existsSync(picks) ? readdirSync(picks) : []);
+// Lock folders (.lock-rex-*) live in picks/ during a Rex send and are not picks.
+const pickDirs = () => (existsSync(picks) ? readdirSync(picks).filter(isPickId) : []);
+const lockDirs = () => (existsSync(picks) ? readdirSync(picks).filter((n) => n.startsWith('.lock-')) : []);
 const writeCalls = () => fake.calls().filter((c) => c.argv.includes('write'));
 
 before(async () => {
@@ -136,6 +139,7 @@ test('a: pick, prompt, send to the idle pane as one bracketed paste', async () =
   await frame.locator('#prompt').press('Enter');
   await frame.waitForFunction(() => document.querySelector('#status').textContent === 'Sent to Plan tool');
   timings.send = Date.now() - t0;
+  assert.deepEqual(lockDirs(), [], 'the Rex pane lock is gone after the send');
 
   const calls = fake.calls();
   const i = calls.findIndex((c) => c.argv.includes('write'));

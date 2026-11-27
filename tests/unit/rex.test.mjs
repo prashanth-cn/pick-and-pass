@@ -1,8 +1,21 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { buildMessage } from '../../bridge/message.mjs';
 import { list, newSession, send, sessionFlags } from '../../bridge/targets/rex.mjs';
 import { scenarioState } from '../fixtures/fake-rex-setup.mjs';
@@ -27,7 +40,11 @@ function fakeRun(state = scenarioState()) {
   };
   return { run, calls, state };
 }
-const ctxFor = (f) => ({ config: { bins: { rex: '/bin/rex' } }, run: f.run, sleep: async () => {} });
+const ctxFor = (f) => ({
+  config: { bins: { rex: '/bin/rex' }, home: mkdtempSync(join(tmpdir(), 'p2c-rex-')) },
+  run: f.run,
+  sleep: async () => {},
+});
 const target = (f, key) => ({
   kind: 'rex-pane',
   blockId: f.state.ids[key],
@@ -148,11 +165,15 @@ test('the label is stripped before it reaches the status text', async () => {
 const missingRun = async (file) => {
   throw Object.assign(new Error(`${file} could not run: spawn ${file} ENOENT`), { code: 'ENOENT' });
 };
-const missingCtx = { config: { bins: { rex: '/bin/rex' } }, run: missingRun, sleep: async () => {} };
+const missingCtx = {
+  config: { bins: { rex: '/bin/rex' }, home: mkdtempSync(join(tmpdir(), 'p2c-rex-')) },
+  run: missingRun,
+  sleep: async () => {},
+};
 
 test('a missing rex binary reads "rex not found" from list and from send', async () => {
   await assert.rejects(list(missingCtx), { message: 'rex not found' });
-  const t = { kind: 'rex-pane', blockId: 'b', sessionId: 's' };
+  const t = { kind: 'rex-pane', blockId: `block:${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}`, sessionId: 's' };
   await assert.rejects(send(missingCtx, t, { text: 'hi', submit: false }), { message: 'rex not found' });
   await assert.rejects(send(missingCtx, t, { text: 'hi', submit: false, requireClaude: false }), {
     message: 'rex not found',
@@ -361,4 +382,288 @@ test('newSession names the folder for a root cwd', async () => {
   const out = await newSession(nsCtx(f), { kind: 'new-session', cwd: '/' }, { text: 't' });
   assert.equal(out.detail, 'Started Claude in /');
   assert.equal(mutating(f)[0].args[mutating(f)[0].args.indexOf('--json') + 1], 'claude-/');
+});
+
+// SR fixes, feature 6.
+const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const lockDir = (ctx, id) => join(ctx.config.home, 'picks', `.lock-rex-${id.slice('block:'.length)}`);
+
+test('lock-a: two sends to one pane paste and press Enter one after the other', async () => {
+  const f = fakeRun();
+  const inner = f.run;
+  const mut = [];
+  f.run = async (file, args, opts) => {
+    const isWrite = args.includes('write');
+    if (isWrite || args[0] === 'send-key') mut.push(isWrite ? 'write' : 'send-key');
+    if (isWrite) await realSleep(30);
+    return inner(file, args, opts);
+  };
+  const ctx = ctxFor(f);
+  await Promise.all([
+    send(ctx, target(f, 'A'), { text: 'one', submit: true }),
+    send(ctx, target(f, 'A'), { text: 'two', submit: true }),
+  ]);
+  assert.deepEqual(mut, ['write', 'send-key', 'write', 'send-key']);
+});
+
+test('lock-b: a lock older than 15 s is taken over', async () => {
+  const f = fakeRun();
+  const ctx = ctxFor(f);
+  const dir = lockDir(ctx, f.state.ids.A);
+  mkdirSync(dir, { recursive: true });
+  const old = new Date(Date.now() - 20000);
+  utimesSync(dir, old, old);
+  await send(ctx, target(f, 'A'), { text: 'hi', submit: true });
+  assert.equal(existsSync(dir), false);
+});
+
+test('lock-c: a failed paste releases the lock', async () => {
+  const f = fakeRun();
+  const inner = f.run;
+  f.run = async (file, args, opts) =>
+    args.includes('write') ? { code: 1, stdout: '', stderr: 'no' } : inner(file, args, opts);
+  const ctx = ctxFor(f);
+  await assert.rejects(send(ctx, target(f, 'A'), { text: 'hi', submit: true }), /rex block failed/);
+  assert.equal(existsSync(lockDir(ctx, f.state.ids.A)), false);
+});
+
+test('ls-a: list runs at most 8 block ls calls at once', async () => {
+  const f = fakeRun();
+  const N = 20;
+  const id = (i) => `session:00000000-0000-0000-0000-${String(i).padStart(12, '0')}`;
+  f.state.sessions = Array.from({ length: N }, (_, i) => ({ session_id: id(i), label: `s${i}` }));
+  f.state.blocks = Object.fromEntries(f.state.sessions.map((s) => [s.session_id, []]));
+  const inner = f.run;
+  let now = 0;
+  let peak = 0;
+  f.run = async (file, args, opts) => {
+    if (args[0] === 'block' && args[1] === 'ls') {
+      peak = Math.max(peak, ++now);
+      await realSleep(20);
+      now--;
+    }
+    return inner(file, args, opts);
+  };
+  await list(ctxFor(f));
+  assert.ok(peak > 1 && peak <= 8, `peak ${peak}`);
+});
+
+test('run-d: rex new and window new get 10 s', async () => {
+  const f = fakeRun();
+  const timeouts = [];
+  const inner = f.run;
+  f.run = async (file, args, opts = {}) => {
+    if (args[0] === 'new' || args[0] === 'window') timeouts.push(opts.timeoutMs);
+    return inner(file, args, opts);
+  };
+  const { dir } = folder();
+  await newSession(nsCtx(f), { kind: 'new-session', cwd: dir, sessionId: f.state.ids.S1 }, { text: 't' });
+  f.state.sessions = [];
+  await newSession(nsCtx(f), { kind: 'new-session', cwd: dir }, { text: 't' });
+  assert.deepEqual(timeouts, [10000, 10000]);
+});
+
+// SF6 fix: host deadline, lock race, lock token.
+// A fake clock. delay(args) is how long a call takes; like run(), a call that takes longer than its timeoutMs is
+// killed at the timeout and fails with "timed out". The injected sleep advances the clock too.
+function clockCtx(f, { delay = () => 0, deadlineMs = 25000, claude } = {}) {
+  const clock = { t: 1_000_000, log: [] };
+  const inner = f.run;
+  const ctx = ctxFor(f);
+  if (claude) ctx.config.bins.claude = claude;
+  ctx.nowMs = () => clock.t;
+  ctx.deadline = clock.t + deadlineMs;
+  ctx.run = async (file, args, opts = {}) => {
+    clock.log.push({ args, timeoutMs: opts.timeoutMs, at: clock.t });
+    const d = delay(args);
+    if (d > (opts.timeoutMs ?? 5000)) {
+      clock.t += opts.timeoutMs ?? 5000;
+      throw new Error(`${file} could not run: timed out`);
+    }
+    clock.t += d;
+    return inner(file, args, opts);
+  };
+  ctx.sleep = async (ms) => {
+    clock.t += ms;
+  };
+  return { ctx, clock };
+}
+
+test('dl-a: slow preflight is refused before any write, within the deadline', async () => {
+  const f = fakeRun();
+  const { ctx, clock } = clockCtx(f, { delay: () => 60000 }); // every call hangs
+  await assert.rejects(send(ctx, target(f, 'A'), { text: 'hi', submit: true }), /timed out/);
+  assert.equal(
+    clock.log.some((r) => r.args.includes('write')),
+    false,
+  );
+  assert.equal(clock.t - 1_000_000, 5000); // the first call is killed at 5 s and nothing else runs
+  // 4.9 s per check: the three together are cut at 10 s, the third gets 0.2 s
+  const g = fakeRun();
+  const slow = clockCtx(g, { delay: () => 4900 });
+  await assert.rejects(send(slow.ctx, target(g, 'A'), { text: 'hi', submit: true }), /timed out/);
+  assert.equal(
+    slow.clock.log.some((r) => r.args.includes('write')),
+    false,
+  );
+  assert.deepEqual(
+    slow.clock.log.map((r) => r.timeoutMs),
+    [5000, 5000, 200],
+  );
+  assert.equal(slow.clock.t - 1_000_000, 10000);
+});
+
+test('dl-b: with less than 10.2 s left before the write nothing is sent', async () => {
+  const f = fakeRun();
+  const { ctx, clock } = clockCtx(f, { deadlineMs: 10199 });
+  await assert.rejects(
+    send(ctx, target(f, 'A'), { text: 'hi', submit: true }),
+    /Rex did not answer in time; nothing was sent/,
+  );
+  assert.equal(
+    clock.log.some((r) => r.args.includes('write')),
+    false,
+  );
+  assert.equal(existsSync(lockDir(ctx, f.state.ids.A)), false);
+  // a host whose deadline has passed refuses even the first check
+  const g = fakeRun();
+  const late = clockCtx(g, { deadlineMs: 0 });
+  await assert.rejects(send(late.ctx, target(g, 'A'), { text: 'hi', submit: true }), /did not answer in time/);
+  assert.equal(late.clock.log.length, 0);
+});
+
+test('dl-c: a write that starts near the limit still gets its Enter, within 10.15 s', async () => {
+  const f = fakeRun();
+  const { ctx, clock } = clockCtx(f, { deadlineMs: 10200, delay: (a) => (a.includes('write') ? 4900 : 0) });
+  const t0 = clock.t;
+  await send(ctx, target(f, 'A'), { text: 'hi', submit: true }); // exactly 10.2 s left: the write starts
+  const keys = clock.log.filter((r) => r.args[0] === 'send-key');
+  assert.equal(keys.length, 1);
+  assert.ok(keys[0].at > ctx.deadline - 5200); // Enter starts 5.05 s in, with 5.15 s left of the deadline
+  assert.equal(keys[0].timeoutMs, 5000); // its own limit, not the little the deadline has left
+  assert.ok(clock.t - t0 <= 10150);
+  // a write that hangs is killed at 5 s and no Enter follows
+  const g = fakeRun();
+  const hang = clockCtx(g, { deadlineMs: 10200, delay: (a) => (a.includes('write') ? 60000 : 0) });
+  await assert.rejects(send(hang.ctx, target(g, 'A'), { text: 'hi', submit: true }), /timed out/);
+  assert.equal(
+    hang.clock.log.some((r) => r.args[0] === 'send-key'),
+    false,
+  );
+  assert.ok(hang.clock.t - 1_000_000 <= 10150);
+});
+
+test('dl-d: a host whose every call hangs finishes in under 26 s of fake time', async () => {
+  const f = fakeRun();
+  const { ctx, clock } = clockCtx(f, { delay: () => 60000 });
+  await assert.rejects(send(ctx, target(f, 'A'), { text: 'hi', submit: true }), /timed out/);
+  assert.ok(clock.t - 1_000_000 < 26000);
+  // worst case that still pastes: the preflight takes all 10 s, the lock is free, the write and Enter take 5 s each
+  const g = fakeRun();
+  const worst = clockCtx(g, {
+    deadlineMs: 25000,
+    delay: (a) => (a.includes('write') || a[0] === 'send-key' ? 4999 : 3300),
+  });
+  await send(worst.ctx, target(g, 'A'), { text: 'hi', submit: true });
+  assert.ok(worst.clock.t - 1_000_000 < 26000);
+  // new session: ls then window, each cut by its limit
+  const n = fakeRun();
+  const dir = folder().dir;
+  const ns = clockCtx(n, { delay: () => 60000, claude: CLAUDE });
+  await assert.rejects(newSession(ns.ctx, { cwd: dir }, { text: 'x' }), /timed out/);
+  assert.ok(ns.clock.t - 1_000_000 < 26000);
+  assert.deepEqual(
+    ns.clock.log.map((r) => r.timeoutMs),
+    [5000],
+  );
+});
+
+test('dl-e: the extension waits 35 s for a send and 15 s for everything else', () => {
+  const sw = readFileSync(new URL('../../extension/sw.js', import.meta.url), 'utf8');
+  assert.match(sw, /const NATIVE_TIMEOUT_MS = 15000;/);
+  assert.match(sw, /const NATIVE_SEND_TIMEOUT_MS = 35000;/);
+  assert.match(sw, /msg\.op === 'send' \? NATIVE_SEND_TIMEOUT_MS : NATIVE_TIMEOUT_MS/);
+  assert.match(sw, /did not answer within \$\{timeoutMs \/ 1000\} seconds/);
+});
+
+test('lock-d: senders in separate processes racing over a stale lock: one holds it at a time', async () => {
+  const child = fileURLToPath(new URL('../fixtures/lock-child.mjs', import.meta.url));
+  const id = 'block:00000000-0000-0000-0000-0000000000aa';
+  for (let round = 0; round < 8; round++) {
+    const home = mkdtempSync(join(tmpdir(), 'p2c-race-'));
+    const log = join(home, 'race.log');
+    writeFileSync(log, '');
+    const dir = join(home, 'picks', `.lock-rex-${id.slice('block:'.length)}`);
+    mkdirSync(dir, { recursive: true });
+    const old = new Date(Date.now() - 20000);
+    utimesSync(dir, old, old);
+    await Promise.all(
+      Array.from(
+        { length: 8 },
+        () =>
+          new Promise((resolve) => {
+            const c = spawn(process.execPath, [child, home, log, id], { stdio: 'ignore' });
+            c.on('exit', resolve);
+          }),
+      ),
+    );
+    const lines = readFileSync(log, 'utf8').trim().split('\n');
+    let open = 0;
+    for (const l of lines) {
+      if (l.startsWith('in '))
+        assert.equal(++open, 1, `round ${round}: two senders held the lock\n${lines.join('\n')}`);
+      if (l.startsWith('out ')) open--;
+    }
+    assert.equal(lines.filter((l) => l.startsWith('in ')).length, 8, lines.join('\n'));
+  }
+});
+
+test('lock-e: a lock another sender took over is not removed by the old holder', async () => {
+  const f = fakeRun();
+  const inner = f.run;
+  let dir;
+  f.run = async (file, args, opts) => {
+    if (args.includes('write')) {
+      // a stale-looking lock taken over by another sender while this one pastes
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir); // the new holder has made the folder and not yet written its token
+    }
+    return inner(file, args, opts);
+  };
+  const ctx = ctxFor(f);
+  dir = lockDir(ctx, f.state.ids.A);
+  await send(ctx, target(f, 'A'), { text: 'hi', submit: true });
+  assert.equal(existsSync(dir), true);
+});
+
+test('lock-f: a block id that is not block:<uuid> never builds a lock path', async () => {
+  const f = fakeRun();
+  const ctx = ctxFor(f);
+  const bad = { kind: 'rex-pane', blockId: 'block:../../x', sessionId: 's' };
+  await assert.rejects(send(ctx, bad, { text: 'hi', submit: true, requireClaude: false }), /not valid/);
+  assert.equal(f.calls.length, 0);
+});
+
+test('lock-g: a stale lock is not taken over while another sender holds the takeover lock; a stale takeover lock is cleared', async () => {
+  const f = fakeRun();
+  const ctx = ctxFor(f);
+  ctx.deadline = Date.now() + 10200 + 300; // lock wait: 0.3 s
+  const dir = lockDir(ctx, f.state.ids.A);
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(`${dir}.take`);
+  const old = new Date(Date.now() - 20000);
+  utimesSync(dir, old, old);
+  await assert.rejects(
+    send(ctx, target(f, 'A'), { text: 'hi', submit: true }),
+    /Another send to that pane is still running/,
+  );
+  assert.equal(
+    f.calls.some((c) => c.args.includes('write')),
+    false,
+  );
+  utimesSync(`${dir}.take`, old, old);
+  ctx.deadline = Date.now() + 10200 + 3000;
+  await send(ctx, target(f, 'A'), { text: 'hi', submit: true });
+  assert.equal(existsSync(dir), false);
+  assert.equal(existsSync(`${dir}.take`), false);
 });
