@@ -66,6 +66,146 @@ export function pickDir(home, pickId) {
   return dir;
 }
 
+const SAFE_URL =
+  /^(?:[\w./-]*(?:#[\w.:-]*)?|https?:\/\/[^\s"'<>]*|data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]*)$/i;
+// Browsers ignore tabs, newlines and other control characters inside a URL scheme.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
+const CTRL_WS = /[\x00-\x20]/g;
+const unquote = (v) => v.replace(/^(["'])([\s\S]*)\1$/, '$2').trim();
+// An attribute value as a browser reads it, for the characters that can hide a scheme: &colon; &Tab; &NewLine; and
+// numeric entities (the semicolon is optional, as in a browser).
+const NAMED = { colon: ':', tab: '\t', newline: '\n' };
+const decode = (v) =>
+  v
+    .replace(/&(colon|tab|newline);?/gi, (m, n) => NAMED[n.toLowerCase()])
+    .replace(/&#x([0-9a-f]+);?/gi, (m, h) => String.fromCodePoint(Math.min(Number.parseInt(h, 16), 0x10ffff)))
+    .replace(/&#(\d+);?/g, (m, d) => String.fromCodePoint(Math.min(Number(d), 0x10ffff)));
+const PREFIX = '(?:[\\w.-]+:)?';
+const ELEMS = 'script|foreignObject|iframe|embed|object|handler|style';
+const OPEN = new RegExp(`<(\\/?)(${PREFIX}(?:${ELEMS}))\\b`, 'gi');
+const ANIM = new RegExp(`<${PREFIX}(?:animate|set|animateMotion)\\b`, 'gi');
+const MAX_SVG = 4 * 1024 * 1024;
+// ASCII-only lowercase, so indexes stay the same as in the original text.
+const lowerAscii = (t) => t.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
+// Removes every dangerous element in one linear pass: an open tag up to its matching close tag (an unclosed one
+// takes the rest of the text), and a stray close tag up to its '>'.
+function stripElements(text) {
+  const lower = lowerAscii(text);
+  const parts = [];
+  let last = 0;
+  for (const m of text.matchAll(OPEN)) {
+    if (m.index < last) continue;
+    const after = m.index + m[0].length;
+    let end = text.length;
+    if (m[1]) {
+      const gt = lower.indexOf('>', after);
+      if (gt !== -1) end = gt + 1;
+    } else {
+      const closer = `</${m[2].toLowerCase()}`;
+      for (let at = lower.indexOf(closer, after); at !== -1; at = lower.indexOf(closer, at + 1)) {
+        const tail = lower.slice(at + closer.length, at + closer.length + 64).match(/^\s*>/);
+        if (tail) {
+          end = at + closer.length + tail[0].length;
+          break;
+        }
+      }
+    }
+    parts.push(text.slice(last, m.index));
+    last = end;
+  }
+  parts.push(text.slice(last));
+  return parts.join('');
+}
+const LIVE = new RegExp(`<${PREFIX}(?:${ELEMS})\\b|[\\s/"']on[a-z0-9_:-]*\\s*=`, 'i');
+const ATTR = '("[^"]*"|\'[^\']*\'|[^\\s>]+)';
+const isScript = (v) => /(?:javascript|vbscript):/i.test(decode(v).replace(CTRL_WS, ''));
+const escapeAll = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// Drops each animate, set and animateMotion element whose attributeName is href-like and whose to/from/values holds
+// anything but empty or a safe URL (it could set a link to a data: or script URL). The end of the tag is found by a
+// quote-aware scan of at most MAX_TAG characters. A tag with no '>' in that range (or at all) is unsafe: it and the
+// rest of the text are cut, so a failed scan never repeats. Every later match inside a scanned tag is skipped, so
+// the total work is linear.
+const MAX_TAG = 64 * 1024;
+function dropHrefAnimations(text) {
+  const parts = [];
+  let last = 0;
+  let scanned = 0;
+  for (const m of text.matchAll(ANIM)) {
+    if (m.index < scanned) continue;
+    let end = -1;
+    let quote = '';
+    const stop = Math.min(text.length, m.index + MAX_TAG);
+    for (let i = m.index + m[0].length; i < stop; i++) {
+      const c = text[i];
+      if (quote) quote = c === quote ? '' : quote;
+      else if (c === '"' || c === "'") quote = c;
+      else if (c === '>') {
+        end = i + 1;
+        break;
+      }
+    }
+    if (end === -1) {
+      parts.push(text.slice(last, m.index));
+      last = text.length;
+      break;
+    }
+    scanned = end;
+    const tag = text.slice(m.index, end);
+    const name = tag.match(/attributeName\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i);
+    const unsafe = [...tag.matchAll(new RegExp(`(?<=[\\s/"'])(to|from|values)\\s*=\\s*${ATTR}`, 'gi'))].some(
+      ({ 2: v }) =>
+        decode(unquote(v))
+          .split(';')
+          .some((x) => x.trim() && !(SAFE_URL.test(x.trim()) && !isScript(x))),
+    );
+    if (unsafe && name && /^(?:[\w.-]+:)?(?:href|src)$/i.test(decode(unquote(name[1])).replace(CTRL_WS, ''))) {
+      parts.push(text.slice(last, m.index));
+      last = end;
+    }
+  }
+  parts.push(text.slice(last));
+  return parts.join('');
+}
+// Best effort, by text (an svg opened in a browser runs its scripts): removes script, foreignObject, iframe, embed,
+// object, handler and style elements (with or without a namespace prefix) with their content (and stray tags of
+// them), on* attributes, and any href, src (prefixed or not) that is not '#…', http(s), a plain relative path
+// (with an optional #fragment) or a data: image; empties to/from/values that name a script URL. It repeats to a
+// fixpoint, so a nested trick cannot rebuild a tag. If anything live is still there at the end, the repeat cap was
+// hit, or the text processed over all passes passes MAX_WORK (so nesting cannot multiply the cost), the whole text is
+// returned escaped (inert).
+const MAX_WORK = 32 * 1024 * 1024;
+export function cleanSvg(text) {
+  const input = String(text);
+  if (input.length > MAX_SVG) return escapeAll(input);
+  let out = input;
+  let settled = false;
+  let work = 0;
+  for (let i = 0; i < 1000; i++) {
+    work += out.length;
+    if (work > MAX_WORK) return escapeAll(input);
+    const before = out;
+    out = stripElements(out);
+    if (out === before) {
+      out = out
+        .replace(/(?:(?<=[/"'])|\s)on[a-z0-9_:-]*\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+        .replace(new RegExp(`((?<=[/"'])|\\s)(${PREFIX}(?:href|src))\\s*=\\s*${ATTR}`, 'gi'), (m, sep, name, v) => {
+          const d = decode(unquote(v));
+          return SAFE_URL.test(d) && !isScript(d) ? m : `${sep}${name}="#"`;
+        })
+        .replace(new RegExp(`((?<=[/"'])|\\s)(to|from|values)\\s*=\\s*${ATTR}`, 'gi'), (m, sep, name, v) =>
+          isScript(unquote(v)) || /&#/.test(unquote(v)) ? `${sep}${name}=""` : m,
+        );
+      out = dropHrefAnimations(out);
+    }
+    if (out === before) {
+      settled = true;
+      break;
+    }
+  }
+  if (!settled || LIVE.test(out) || isScript(out)) return escapeAll(input);
+  return out;
+}
+
 export function stage(home, pick, now) {
   const pickId = newPickId(now);
   const root = picksRoot(home);
@@ -87,8 +227,14 @@ export function stage(home, pick, now) {
   else if (pick.image) {
     const bytes = Buffer.from(pick.image.base64, 'base64');
     files.original = `original.${EXT[pick.image.mime.toLowerCase()] ?? 'bin'}`;
-    // Inline svg is page markup: mark it like element.html. A fetched svg stays verbatim (it may start with <?xml).
-    const out = pick.image.url === 'inline svg' ? Buffer.concat([Buffer.from(untrusted), bytes]) : bytes;
+    // An svg (inline or fetched) is markup a reader may open: cleaned, and marked like element.html, after an XML
+    // declaration when there is one. Raster images and .bin stay verbatim.
+    let out = bytes;
+    if (files.original === 'original.svg') {
+      const text = cleanSvg(bytes.toString('utf8'));
+      const decl = text.match(/^\uFEFF?<\?xml[^>]*\?>/);
+      out = Buffer.from(decl ? `${decl[0]}\n${untrusted}${text.slice(decl[0].length)}` : `${untrusted}${text}`);
+    }
     put(files.original, out);
     image = { url: pick.image.url, mime: pick.image.mime, bytes: out.length };
   }

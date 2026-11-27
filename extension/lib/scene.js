@@ -13,8 +13,10 @@
   };
   // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point
   const CONTROL = /[\x00-\x1F\x7F-\x9F]/;
-  // Bidi controls, zero-width characters and the BOM are removed; U+2028/2029 are line breaks (the bridge refuses them).
-  const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+  // The bridge's INVISIBLE (bridge/message.mjs); tests/unit/scene.test.mjs checks they are the same.
+  const INVISIBLE =
+    // biome-ignore lint/suspicious/noMisleadingCharacterClass: every listed code point is removed on its own
+    /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}]/gu;
 
   // The value of an own data property (never a getter), or undefined.
   function own(obj, key) {
@@ -56,7 +58,7 @@
     }
   }
 
-  const api = { cleanScene };
+  const api = { cleanScene, INVISIBLE };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else globalThis.P2C = Object.assign(globalThis.P2C || {}, api);
 })();

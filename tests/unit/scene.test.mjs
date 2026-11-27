@@ -4,11 +4,11 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { bracketed, buildMessage } from '../../bridge/message.mjs';
+import { bracketed, buildMessage, INVISIBLE } from '../../bridge/message.mjs';
 import { stage } from '../../bridge/store.mjs';
 import { validateRequest } from '../../bridge/validate.mjs';
 
-const { cleanScene } = createRequire(import.meta.url)('../../extension/lib/scene.js');
+const { cleanScene, INVISIBLE: SCENE_INVISIBLE } = createRequire(import.meta.url)('../../extension/lib/scene.js');
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(8)]);
 const pick = (over = {}) => ({
@@ -246,4 +246,12 @@ test('scene-q: a double quote in a name cannot close its quotes and forge a fiel
     objectLine({ lib: 'lottie', name: 'n"m', frame: 1, totalFrames: 2 }),
     `lottie animation "n'm", frame 1 of 2`,
   );
+});
+
+test('inv-e: cleanScene removes invisible characters, its output passes validate, and both sides share one class', () => {
+  const scene = cleanScene({ lib: 'konva', node: 'a\u{E0041}\u00ADb' });
+  assert.equal(scene.node, 'ab');
+  assert.ok(bridgeAccepts(scene));
+  assert.equal(SCENE_INVISIBLE.source, INVISIBLE.source);
+  assert.equal(SCENE_INVISIBLE.flags, INVISIBLE.flags);
 });
