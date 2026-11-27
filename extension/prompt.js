@@ -111,14 +111,14 @@ function renderTargets() {
 }
 
 // A new session ignores "Press Enter after pasting" (the prompt is Claude's first message), so the box is hidden.
-function onTargetChange() {
+function onTargetChange({ focus = false } = {}) {
   const isNew = select.value.startsWith('new:') || select.value === OTHER;
   submitBox.parentElement.hidden = isNew || select.value === targetKey(DESKTOP);
   optsBox.hidden = !isNew;
   sendBtn.textContent = isNew ? 'Start session' : 'Send';
   folderBox.hidden = select.value !== OTHER;
   select.title = select.value.startsWith('mod:') ? MOD_NOTE : '';
-  if (!folderBox.hidden) folderBox.focus();
+  if (focus && !folderBox.hidden) folderBox.focus();
 }
 
 // What the bridge gets for the chosen option; null when "another folder" has no path yet.
@@ -349,7 +349,7 @@ promptBox.addEventListener('paste', (e) => {
   e.preventDefault();
   addFiles(e.clipboardData.files);
 });
-select.addEventListener('change', onTargetChange);
+select.addEventListener('change', () => onTargetChange({ focus: true }));
 sendBtn.addEventListener('click', send);
 $('close').addEventListener('click', cancel);
 $('history').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('history.html') }));

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Scan the tracked files and the whole history (git log -p --all) for secret-shaped strings.
 #
-#   scripts/secrets-scan.sh     run in a repo; prints the hits and exits 1, or prints
+#   scripts/secrets-scan.sh     run in a repo; prints the hits as file:line (never the matched text) and exits 1, or prints
 #                               `secrets-scan: clean` and exits 0 (2 when git itself fails)
 set -u
 
@@ -21,7 +21,7 @@ tree=$(git grep -nIE "${PATTERNS[@]}" 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then
   found=1
   echo "secrets-scan: hits in tracked files"
-  printf '%s\n' "$tree"
+  printf '%s\n' "$tree" | awk -F: '{print $1 ":" $2 ": (match hidden)"}'
 elif [ "$rc" -ne 1 ]; then
   echo "secrets-scan: git grep failed" >&2
   exit 2
@@ -36,8 +36,8 @@ if git rev-parse --verify -q HEAD >/dev/null; then
   hist=$(grep -nE "${PATTERNS[@]}" "$log"); rc=$?
   if [ "$rc" -eq 0 ]; then
     found=1
-    echo "secrets-scan: hits in history (git log -p --all, output line: text)"
-    printf '%s\n' "$hist"
+    echo "secrets-scan: hits in history (git log -p --all output line numbers)"
+    printf '%s\n' "$hist" | awk -F: '{print "history line " $1 ": (match hidden)"}'
   elif [ "$rc" -ne 1 ]; then
     echo "secrets-scan: history scan failed" >&2
     exit 2
