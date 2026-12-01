@@ -10,13 +10,15 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, posix } from 'node:path';
+import { basename, dirname, join, posix, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BROWSERS, hostDirs, onlyFromArgv, registeredLine } from './browsers.mjs';
-import { APP_DIR, MIN_CLAUDE, NAME } from './config.mjs';
+import { APP_DIR, DEFAULT_APP_DIRS, MIN_CLAUDE, NAME } from './config.mjs';
 import { allowedIds, extensionId, STORE_IDS } from './extension-id.mjs';
 import { platformPaths } from './platform.mjs';
 import { run } from './run.mjs';
+import { findTerminals } from './targets/terminals.mjs';
+import { terminalBins } from './terminal-list.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
 
@@ -313,6 +315,51 @@ export function whichArgs(platform, shell, name) {
   return [shell || '/bin/sh', ['-lc', `command -v ${name}`]];
 }
 
+// names come only from terminalBins(); nothing else enters this string.
+export function whichAllArgs(platform, shell, names) {
+  for (const name of names) {
+    if (typeof name !== 'string' || !/^[A-Za-z0-9._-]+$/.test(name)) throw new Error('program name is invalid');
+  }
+  if (platform === 'win32') return ['where.exe', names];
+  if (platform === 'darwin') return ['/bin/zsh', ['-lc', `command -v ${names.join(' ')}`]];
+  return [shell || '/bin/sh', ['-lc', `command -v ${names.join(' ')}`]];
+}
+
+export function parseWhichAll(stdout, names, platform = process.platform) {
+  const allow = new Set(names);
+  const out = {};
+  const win = platform === 'win32';
+  for (const raw of String(stdout ?? '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (win ? !/^[A-Za-z]:[\\/]/.test(line) : !line.startsWith('/')) continue;
+    const name = win
+      ? win32
+          .basename(line)
+          .toLowerCase()
+          .replace(/\.exe$/, '')
+      : posix.basename(line);
+    if (allow.has(name) && !(name in out)) out[name] = line;
+  }
+  return out;
+}
+
+async function whichAll(names) {
+  if (!names.length) return {};
+  try {
+    const [file, args] = whichAllArgs(process.platform, process.env.SHELL, names);
+    const r = await run(file, args);
+    return parseWhichAll(r.stdout, names, process.platform);
+  } catch {
+    return {};
+  }
+}
+
+export function terminalsLine(names) {
+  if (!names.length) return 'Warning: no terminal found for new sessions. Install one, then run "just install" again.';
+  return `New sessions can start in: ${names.join(', ')}.`;
+}
+
 async function which(name) {
   const win = process.platform === 'win32';
   const [file, args] = whichArgs(process.platform, process.env.SHELL, name);
@@ -344,6 +391,7 @@ async function main() {
   const manifest = JSON.parse(readFileSync(join(REPO, 'extension', 'manifest.json'), 'utf8'));
   const id = extensionId(manifest.key);
   const rex = win ? null : await which('rex'); // Rex is macOS-only
+  const terms = await whichAll(terminalBins(process.platform));
   let claude = await which('claude');
   const scriptWarning = claudeScriptWarning(claude);
   if (scriptWarning) claude = null;
@@ -366,7 +414,7 @@ async function main() {
     version: manifest.version,
     home,
     retentionDays: 7,
-    bins: { ...(rex && { rex }), ...(claude && { claude }) },
+    bins: { ...terms, ...(rex && { rex }), ...(claude && { claude }) },
   };
   const { dest, manifestFile } = installHost({
     src: join(REPO, 'bridge'),
@@ -382,6 +430,12 @@ async function main() {
   mkdirSync(join(home, 'mod', 'inbox'), { recursive: true, mode: 0o700 });
   console.log(installedLine(id, config.storeIds));
   console.log(registered);
+  console.log(
+    terminalsLine([
+      ...(rex ? ['Rex'] : []),
+      ...findTerminals(process.platform, { appDirs: DEFAULT_APP_DIRS, bins: terms }).map((t) => t.name),
+    ]),
+  );
   console.log(installNote(dest));
   if (protectedNode(node, homedir())) console.log(nodeWarning(node));
   if (claude) for (const line of await installMod({ claude, repo: REPO })) console.log(line);
