@@ -146,11 +146,13 @@ const RUNTIME = [
   'config.mjs',
   'extension-id.mjs',
   'host.mjs',
+  'launch-file.mjs',
   'log.mjs',
   'message.mjs',
   'platform.mjs',
   'protocol.mjs',
   'run.mjs',
+  'session.mjs',
   'store.mjs',
   'targets/desktop.mjs',
   'targets/index.mjs',
@@ -181,7 +183,7 @@ test('runtimeFiles lists host.mjs and its imports only', () => {
 test('installHost copies the runtime files, writes config.json, host.sh and the host manifest', () => {
   const f = fixture();
   const { dest, hostSh, manifestFile } = installHost(f.args);
-  assert.deepEqual(listing(dest).sort(), [...RUNTIME, 'config.json', 'host.sh'].sort());
+  assert.deepEqual(listing(dest).sort(), [...RUNTIME, 'launch.mjs', 'config.json', 'host.sh'].sort());
   for (const file of RUNTIME) assert.deepEqual(readFileSync(join(dest, file)), readFileSync(join(SRC, file)));
   assert.deepEqual(JSON.parse(readFileSync(join(dest, 'config.json'), 'utf8')), f.config);
   assert.equal(readFileSync(hostSh, 'utf8'), hostScript(process.execPath, dest));
@@ -524,4 +526,12 @@ test('inst-rollback: a failed swap puts the old bridge back', () => {
   assert.throws(() => installHost({ ...f.args, rename }), /rename failed/);
   assert.equal(readFileSync(join(f.base, 'bridge', 'host.mjs'), 'utf8'), 'OLD');
   assert.equal(existsSync(join(f.base, 'bridge.new')), false);
+});
+
+test("inst-l: runtimeFiles(SRC, 'launch.mjs') is copied by installHost, launch.mjs included", () => {
+  const f = fixture();
+  const want = runtimeFiles(SRC, 'launch.mjs');
+  assert.ok(want.includes('launch.mjs'));
+  installHost(f.args);
+  for (const rel of want) assert.equal(existsSync(join(f.base, 'bridge', rel)), true, rel);
 });

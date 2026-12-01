@@ -24,6 +24,14 @@ test('L2: no shell option and no exec( anywhere in bridge/', () => {
   }
 });
 
+test('L2: spawn, execFile, spawnSync, execFileSync and fork calls appear only in bridge/run.mjs', () => {
+  for (const f of files(BRIDGE)) {
+    if (f.endsWith('/bridge/run.mjs')) continue;
+    const src = readFileSync(f, 'utf8');
+    assert.ok(!/\b(spawn|execFile|spawnSync|execFileSync|fork)\s*\(/.test(src), `${f} calls a child_process spawner`);
+  }
+});
+
 const MOD = new URL('../../mod/', import.meta.url).pathname;
 
 test('L1: the mod reaches only $.fs, $.clock, $.env, $.session, $.prompt', () => {

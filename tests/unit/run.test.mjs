@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { run } from '../../bridge/run.mjs';
+import { run, runAttached, spawnDetached } from '../../bridge/run.mjs';
 
 test('run-a: a child that ignores SIGTERM is killed at the timeout', { timeout: 5000 }, async () => {
   const t0 = Date.now();
@@ -21,4 +24,25 @@ test("run-c: without input the child's stdin ends", async () => {
     timeoutMs: 2000,
   });
   assert.equal(r.code, 0);
+});
+
+test('run-e: spawnDetached resolves once the child started, without waiting for it to exit', async () => {
+  const t0 = Date.now();
+  await spawnDetached(process.execPath, ['-e', 'setTimeout(()=>{},3000)']);
+  assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
+});
+
+test('run-f: spawnDetached of a missing file rejects with "could not run"', async () => {
+  await assert.rejects(spawnDetached(join(tmpdir(), 'p2c-no-such-bin-xyz'), []), /could not run/);
+});
+
+test('run-g: runAttached passes the exit code on and runs in cwd', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p2c-att-'));
+  const real = realpathSync(dir);
+  const r = await runAttached(
+    process.execPath,
+    ['-e', `process.exit(require('fs').realpathSync(process.cwd())===${JSON.stringify(real)}?7:1)`],
+    { cwd: dir },
+  );
+  assert.deepEqual(r, { code: 7 });
 });

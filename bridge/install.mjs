@@ -89,7 +89,7 @@ export function installHost({
 }) {
   const win = platform === 'win32';
   ownDir(base);
-  const files = runtimeFiles(src);
+  const files = [...new Set([...runtimeFiles(src), ...runtimeFiles(src, 'launch.mjs')])].sort(); // launch.mjs is the second entry point (a terminal runs it)
   const dest = join(base, 'bridge');
   const next = join(base, 'bridge.new');
   const old = join(base, 'bridge.old');

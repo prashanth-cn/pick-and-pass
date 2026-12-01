@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { realpath, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { claudeUsable } from '../claude-bin.mjs';
-import { bracketed, field, stripControl } from '../message.mjs';
+import { bracketed, field } from '../message.mjs';
+import { promptArg, resolveCwd, sessionFlags } from '../session.mjs';
 import { ensureDir } from '../store.mjs';
-import { EFFORTS, MODELS } from '../validate.mjs';
+
+export { sessionFlags };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const CALL_MS = 5000; // run's default per call
@@ -245,30 +245,13 @@ export async function send(ctx, target, { text, submit, requireClaude = true }) 
   return { detail: queued ? `Queued in ${label} (Claude is working)` : `Sent to ${label}`, queued };
 }
 
-// --model and --effort for claude, only from the fixed lists: a free string never reaches argv (the bridge checks again).
-export function sessionFlags(target) {
-  const { model, effort } = target;
-  if (model && !MODELS.includes(model)) throw new Error('target.model is not supported');
-  if (effort && !EFFORTS.includes(effort)) throw new Error('target.effort is not supported');
-  return [...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])];
-}
-
 // A new Claude in the target's folder: a window in an existing session, or a new session when Rex has none.
 // text goes to claude as one argv element (no terminal paste); it is stripped again so no control byte survives.
 export async function newSession(ctx, target, { text }) {
   const claudeBin = ctx.config.bins.claude;
   if (!claudeUsable(claudeBin)) throw new Error('claude not found');
-  const cwd = target.cwd === '~' || target.cwd.startsWith('~/') ? homedir() + target.cwd.slice(1) : target.cwd;
-  let realCwd;
-  try {
-    realCwd = await realpath(cwd);
-    if (!(await stat(realCwd)).isDirectory()) throw new Error('not a directory');
-  } catch {
-    throw new Error(`Folder not found: ${target.cwd}`);
-  }
-  // A leading space keeps claude from reading a prompt that starts with - as a flag.
-  const stripped = stripControl(text);
-  const prompt = stripped.startsWith('-') ? ` ${stripped}` : stripped;
+  const { cwd, realCwd } = await resolveCwd(target.cwd);
+  const prompt = promptArg(text);
   const flags = sessionFlags(target);
   const { sessions = [] } = await rexJson(ctx, ['ls', '--json']);
   const sid = sessions.find((s) => s.session_id === target.sessionId)?.session_id ?? sessions[0]?.session_id;
