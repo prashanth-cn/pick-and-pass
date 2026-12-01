@@ -16,6 +16,7 @@ const {
   MOD_NOTE,
   modQueuedText,
   sessionOptions,
+  pickTerminal,
 } = globalThis.P2C;
 const { toBase64 } = globalThis.P2C;
 const OTHER = 'new-other';
@@ -31,6 +32,7 @@ const submitBox = $('submit');
 const sendBtn = $('send');
 const folderBox = $('folder');
 const optsBox = $('session-opts');
+const termSel = $('terminal');
 const modelSel = $('model');
 const effortSel = $('effort');
 const status = $('status');
@@ -43,6 +45,8 @@ let mods = [];
 let panes = [];
 let rexError = '';
 let sessions = [];
+let terminals = [];
+let savedTerminal = '';
 let desktop = false; // the bridge found Claude desktop
 const DESKTOP = { kind: 'desktop' };
 let newTargets = [];
@@ -77,6 +81,9 @@ function option(group, value, text) {
 }
 
 function renderTargets() {
+  termSel.textContent = '';
+  for (const t of terminals) option(termSel, t.id, t.name);
+  termSel.value = pickTerminal(terminals, savedTerminal);
   select.textContent = '';
   if (mods.length) {
     const modGroup = document.createElement('optgroup');
@@ -87,27 +94,41 @@ function renderTargets() {
   const running = document.createElement('optgroup');
   running.label = 'Claude in Rex panes';
   for (const t of orderTargets(panes, recent)) option(running, targetKey(t), optionText(t, home));
-  const fresh = document.createElement('optgroup');
-  fresh.label = 'New session';
-  newTargets = newSessionTargets({ panes: [...mods.map(modAsPane), ...panes], sessions, recent, home });
-  for (const t of newTargets) option(fresh, targetKey(t), `New session in ${tildePath(t.cwd, home)}`);
-  option(fresh, OTHER, 'New session in another folder…');
-  select.append(running, fresh);
+  if (terminals.length) {
+    const fresh = document.createElement('optgroup');
+    fresh.label = 'New session';
+    newTargets = newSessionTargets({ panes: [...mods.map(modAsPane), ...panes], sessions, recent, home });
+    for (const t of newTargets) option(fresh, targetKey(t), `New session in ${tildePath(t.cwd, home)}`);
+    option(fresh, OTHER, 'New session in another folder…');
+    select.append(running, fresh);
+  } else {
+    newTargets = [];
+    select.append(running);
+  }
   if (desktop) {
     const app = document.createElement('optgroup');
     app.label = 'Claude desktop';
     option(app, targetKey(DESKTOP), 'Claude desktop (copy, then paste with Cmd+V)');
     select.append(app);
   }
+  if (select.options.length === 0) {
+    select.disabled = true;
+    onTargetChange();
+    setStatus(
+      'No running Claude sessions and no terminal found. Install a terminal or Rex, then run "just install" again.',
+    );
+    return;
+  }
   // The newest used entry, else the first running pane, else the first new-session entry.
   // The desktop entry only counts when it was used before.
   const used = desktop && recent[targetKey(DESKTOP)] !== undefined ? [DESKTOP] : [];
   const first = preselect([...mods, ...panes, ...used], newTargets, recent);
-  select.value = first ? targetKey(first) : OTHER;
+  select.value = first ? targetKey(first) : terminals.length ? OTHER : select.options[0].value;
   select.disabled = false;
   onTargetChange();
-  if (mods.length === 0 && panes.length === 0) setStatus('No running Claude sessions found. You can start a new one.');
-  else if (rexError) setStatus(`Rex panes not listed: ${rexError}`);
+  if (rexError) setStatus(`Rex panes not listed: ${rexError}`);
+  else if (mods.length === 0 && panes.length === 0)
+    setStatus('No running Claude sessions found. You can start a new one.');
 }
 
 // A new session ignores "Press Enter after pasting" (the prompt is Claude's first message), so the box is hidden.
@@ -276,7 +297,7 @@ async function send() {
         sessionId: target.sessionId,
         cwd: target.cwd,
         label: cutLabel(isNew ? basename(target.cwd) : targetLabel(target)),
-        ...(isNew && sessionOptions(modelSel.value, effortSel.value)),
+        ...(isNew && { terminal: termSel.value, ...sessionOptions(modelSel.value, effortSel.value) }),
       },
     });
     if (!reply?.ok) throw new Error(reply?.error ?? 'No answer from the extension');
@@ -290,7 +311,7 @@ async function send() {
     await chrome.storage.local.set({
       recent: Object.fromEntries(keep),
       submit: submitBox.checked,
-      ...(isNew && { sessionModel: modelSel.value, sessionEffort: effortSel.value }),
+      ...(isNew && { sessionModel: modelSel.value, sessionEffort: effortSel.value, sessionTerminal: termSel.value }),
     });
     setTimeout(() => ask({ type: 'close', pickId: pick.pickId }), 1200);
   } catch (err) {
@@ -369,11 +390,18 @@ submitBox.addEventListener('change', () => {
 async function init() {
   refresh();
   promptBox.focus();
-  const saved = await chrome.storage.local.get({ submit: true, recent: {}, sessionModel: '', sessionEffort: '' });
+  const saved = await chrome.storage.local.get({
+    submit: true,
+    recent: {},
+    sessionModel: '',
+    sessionEffort: '',
+    sessionTerminal: '',
+  });
   submitBox.checked = saved.submit;
   // A stored value outside the lists (an edited store) falls back to default.
   modelSel.value = sessionOptions(saved.sessionModel, '').model ?? '';
   effortSel.value = sessionOptions('', saved.sessionEffort).effort ?? '';
+  savedTerminal = saved.sessionTerminal;
   recent = saved.recent;
   const gotPick = ask({ type: 'getPick' }).then((r) => {
     if (!r?.ok) throw new Error(r?.error ?? 'No answer from the extension');
@@ -387,6 +415,7 @@ async function init() {
     panes = r.panes;
     rexError = r.rexError ?? '';
     sessions = r.sessions ?? [];
+    terminals = r.terminals ?? [];
     desktop = r.desktop === true;
     home = r.home ?? '';
     renderTargets();

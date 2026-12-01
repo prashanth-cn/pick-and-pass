@@ -188,15 +188,14 @@ test('c: a session that does not answer gives a timeout that does not claim non-
 
 test('e: a Rex failure with a live mod still lists the mod and says why the panes are missing', async () => {
   setRex('not json');
-  const frame = await pickCard(page);
-  assert.deepEqual(await optionTexts(frame), [
-    'p2c-a — /tmp/p2c-a',
-    'New session in /tmp/p2c-a',
-    'New session in another folder…',
-  ]);
-  assert.match(await statusText(frame), /^Rex panes not listed: rex ls failed/);
-  await closePrompt(frame);
-  setRex(JSON.stringify(fake.state));
+  try {
+    const frame = await pickCard(page);
+    assert.deepEqual(await optionTexts(frame), ['p2c-a — /tmp/p2c-a']);
+    assert.match(await statusText(frame), /^Rex panes not listed: rex ls failed/);
+    await closePrompt(frame);
+  } finally {
+    setRex(JSON.stringify(fake.state));
+  }
 });
 
 test('f: with no mod session live the Rex panes behave as before', async () => {

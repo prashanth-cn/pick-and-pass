@@ -1,6 +1,6 @@
 // Options page: Press Enter default, name chart objects, keep-picks days, shortcut, bridge status.
 const $ = (id) => document.getElementById(id);
-const { pingText } = globalThis.P2C;
+const { pingText, terminalsText } = globalThis.P2C;
 
 const submitBox = $('submit');
 const sceneBox = $('scene');
@@ -9,6 +9,8 @@ const daysNote = $('days-note');
 const historyBox = $('history');
 const historyDays = $('history-days');
 const historyNote = $('history-note');
+const termSel = $('terminal');
+const terminalsNote = $('terminals');
 const bridge = $('bridge');
 
 async function checkBridge() {
@@ -17,6 +19,21 @@ async function checkBridge() {
   const r = await chrome.runtime.sendMessage({ type: 'ping' });
   if (r?.ok) {
     bridge.textContent = pingText(r);
+    const list = r.terminals ?? [];
+    const { sessionTerminal } = await chrome.storage.local.get({ sessionTerminal: '' });
+    termSel.textContent = '';
+    const auto = document.createElement('option');
+    auto.value = '';
+    auto.textContent = 'Automatic';
+    termSel.append(auto);
+    for (const t of list) {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = t.name;
+      termSel.append(opt);
+    }
+    termSel.value = list.some((t) => t.id === sessionTerminal) ? sessionTerminal : '';
+    terminalsNote.textContent = terminalsText(list);
   } else {
     bridge.className = 'error';
     bridge.textContent = r?.error ?? 'No answer from the extension';
@@ -62,6 +79,12 @@ historyDays.addEventListener('change', async () => {
 $('open-history').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('history.html') }));
 
 $('change-shortcut').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
+
+termSel.addEventListener('change', () =>
+  termSel.value
+    ? chrome.storage.local.set({ sessionTerminal: termSel.value })
+    : chrome.storage.local.remove('sessionTerminal'),
+);
 
 async function init() {
   const saved = await chrome.storage.local.get({
