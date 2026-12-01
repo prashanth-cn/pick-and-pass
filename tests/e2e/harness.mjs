@@ -13,7 +13,8 @@ const SRC = new URL('../../extension/', import.meta.url).pathname;
 export async function launchWithExtension({ env: extraEnv = {}, headless = true, nmhDir } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'p2c-e2e-'));
   // A Mac with Claude desktop installed must not add the desktop entry to the other tests.
-  const env = { P2C_DESKTOP_APP: '/nonexistent/Claude.app', ...extraEnv };
+  // A Mac's own Terminal and iTerm2 must not show up in tests.
+  const env = { P2C_DESKTOP_APP: '/nonexistent/Claude.app', P2C_APP_DIRS: '', ...extraEnv };
   const extDir = join(root, 'extension');
   const userDataDir = join(root, 'profile');
   cpSync(SRC, extDir, { recursive: true });
