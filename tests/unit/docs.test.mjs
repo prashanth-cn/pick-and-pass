@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { BROWSERS } from '../../bridge/browsers.mjs';
 import { MIN_CLAUDE } from '../../bridge/config.mjs';
+import { TERMINALS } from '../../bridge/terminal-list.mjs';
 import { EFFORTS, MODELS } from '../../bridge/validate.mjs';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
@@ -75,4 +76,22 @@ test('docs-f: the README model and effort lists equal MODELS and EFFORTS', () =>
   const readme = read('README.md');
   assert.deepEqual(listAfter(readme, 'The model list is: '), MODELS);
   assert.deepEqual(listAfter(readme, 'The effort list is: '), EFFORTS);
+});
+
+test('docs-t: the README terminal list equals TERMINALS names', () => {
+  assert.deepEqual(
+    listAfter(read('README.md'), 'Terminals for new sessions: '),
+    TERMINALS.map((t) => t.name),
+  );
+});
+
+test('docs-u: every TERMINALS name except Rex appears in a "| New session in" table row', () => {
+  const rows = read('README.md')
+    .split('\n')
+    .filter((l) => l.startsWith('| New session in '))
+    .join('\n');
+  for (const t of TERMINALS) {
+    if (t.id === 'rex') continue;
+    assert.ok(rows.includes(t.name), t.name);
+  }
 });

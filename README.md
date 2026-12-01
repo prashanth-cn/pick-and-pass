@@ -8,7 +8,7 @@ Pick an element on any web page, type what you want, and send it with a screensh
 
 - **Pick.** Press a shortcut, then click an element or drag a region on the page.
 - **Prompt.** Type what you want in a small frame the page cannot read.
-- **Targets.** Send the prompt, a screenshot and the element context to a Claude Code session, a Rex pane, a new Rex session, or Claude desktop. See [Targets](#targets) for what each OS supports.
+- **Targets.** Send the prompt, a screenshot and the element context to a running Claude Code session, a Rex pane, a new session in Rex or a terminal, or Claude desktop. See [Targets](#targets) for what each OS supports.
 - **Files stay local.** Each pick is saved in a private folder on your computer. The bridge deletes it after 7 days by default.
 - **Claude Code mod.** A small mod delivers the pick to a running Claude Code session as a message.
 
@@ -49,7 +49,7 @@ After you change bridge code, run `just install` again.
 
 ### Linux
 
-Linux is in beta. The owner has not run it on a real machine. The Claude Code mod target is the supported one.
+Linux is in beta. The owner has not run it on a real machine. The Claude Code mod and new sessions in a terminal are the supported targets.
 
 1. Run `node bridge/install.mjs`. It copies the bridge to `~/.local/share/pick-to-claude` and registers the host in `~/.config/<browser>/NativeMessagingHosts`, where `<browser>` is `google-chrome`, `chromium`, `microsoft-edge`, `BraveSoftware/Brave-Browser` or `vivaldi`. The bridge follows `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_CONFIG_HOME` when they are absolute paths.
 2. Open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick the `extension` folder.
@@ -57,7 +57,7 @@ Linux is in beta. The owner has not run it on a real machine. The Claude Code mo
 
 ### Windows
 
-Windows is experimental. The owner has not run it on a real machine. Only the Claude Code mod target works; Rex and Claude desktop are not available. You need the native `claude.exe`, not a `.cmd` script.
+Windows is experimental. The owner has not run it on a real machine. Only the Claude Code mod and new sessions in Windows Terminal or WezTerm work; Rex and Claude desktop are not available. You need the native `claude.exe`, not a `.cmd` script.
 
 1. In PowerShell, run `node bridge/install.mjs`. It copies the bridge to `%LOCALAPPDATA%\pick-to-claude` and registers the host under `HKCU` for Chrome, Chromium, Edge and Brave.
 2. Open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick the `extension` folder.
@@ -78,8 +78,14 @@ Windows is experimental. The owner has not run it on a real machine. Only the Cl
 
 - **Claude Code session.** Needs the Claude Code mod. The pick arrives as a message in a session that is running.
 - **Rex pane.** Sends to a Rex pane where Claude is the foreground program.
-- **New session.** Starts a new Claude session in Rex with your prompt. You can choose a model and an effort for it.
+- **New session.** Starts a new Claude session with your prompt in the folder you choose, in Rex or a terminal. Choose the terminal in "Start in", next to the model and effort. The options page sets the first choice, and the prompt remembers the last one you used.
 - **Claude desktop.** Copies the message to the clipboard and brings Claude desktop to the front. Paste it with `Cmd+V`.
+
+pick-to-claude never types into a terminal window. To reach a Claude session that already runs outside Rex, use the Claude Code mod.
+
+Terminals for new sessions: Rex, iTerm2, Ghostty, kitty, WezTerm, tmux, GNOME Terminal, Konsole, Terminal, x-terminal-emulator, Windows Terminal.
+
+The bridge lists the ones it finds. macOS apps are found in /Applications, /System/Applications/Utilities and ~/Applications; a command-line terminal is found by `just install`, so run it again after you install one. tmux is listed while a tmux server runs, and the session opens in a new tmux window. x-terminal-emulator is listed only when no other Linux terminal is found.
 
 The model list is: `best`, `opus`, `sonnet`, `haiku`, `fable`, `opus[1m]`, `sonnet[1m]`, `opusplan`.
 The effort list is: `low`, `medium`, `high`, `xhigh`, `max`.
@@ -88,7 +94,13 @@ The effort list is: `low`, `medium`, `high`, `xhigh`, `max`.
 |---|---|---|---|
 | Claude Code session (mod) | yes | yes (beta) | yes (experimental) |
 | Rex pane | yes | untested; the bridge tries it, and if `rex` is missing you get `rex not found` | no |
-| New Rex session | yes | untested; the bridge tries it, and if `rex` is missing you get `rex not found` | no |
+| New session in Rex | yes | untested; the bridge tries it, and if `rex` is missing you get `rex not found` | no |
+| New session in Terminal, iTerm2 | yes (untested) | no | no |
+| New session in Ghostty, kitty | yes (untested) | yes (beta) | no |
+| New session in WezTerm | yes (untested) | yes (beta) | yes (experimental) |
+| New session in tmux | yes (untested) | yes (beta) | no |
+| New session in GNOME Terminal, Konsole, x-terminal-emulator | no | yes (beta) | no |
+| New session in Windows Terminal | no | no | yes (experimental) |
 | Claude desktop | yes | no | no |
 
 ## Privacy and security
@@ -125,6 +137,8 @@ On every OS, remove the extension at `chrome://extensions` at the end.
 - **Claude cannot read the pick.** Add the Read rule for your OS to `~/.claude/settings.json`: `Read(~/Library/Caches/pick-to-claude/**)` on macOS, `Read(~/.cache/pick-to-claude/**)` on Linux, the rule the installer prints on Windows.
 - **`rex not found`.** Install Rex so that it is on your PATH, then run `just install` (or `node bridge/install.mjs`) again.
 - **macOS protects the host folder.** Chrome cannot start programs in `~/Documents`, `~/Desktop` or `~/Downloads`. The installer copies the bridge to `~/Library/Application Support/pick-to-claude` for this reason. If the install output warns that Node.js is in a protected folder, install Node.js somewhere else, such as Homebrew, and run `just install` again.
+- **A terminal is missing from Start in.** Run `just install` (or `node bridge/install.mjs`) again after you install it. tmux shows only while a tmux server runs.
+- **"… did not start Claude within 20 s".** The terminal opened but did not run the launcher. On macOS, allow your browser in System Settings > Privacy & Security > Automation, then send again.
 
 ## Contributing
 
