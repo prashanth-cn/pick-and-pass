@@ -117,6 +117,16 @@
     return `Bridge OK (v${r.version}), ${part('rex', r.rex)}, ${part('claude', r.claude)}`;
   }
 
+  function pickTerminal(terminals, saved) {
+    if (saved && terminals.some((t) => t.id === saved)) return saved;
+    return terminals[0]?.id ?? '';
+  }
+
+  function terminalsText(terminals) {
+    if (!terminals?.length) return 'No terminal found. Install one (or Rex), then run "just install" again.';
+    return `Found: ${terminals.map((t) => t.name).join(', ')}.`;
+  }
+
   // The same lists as the bridge (bridge/validate.mjs); the bridge checks them again.
   const MODELS = ['best', 'opus', 'sonnet', 'haiku', 'fable', 'opus[1m]', 'sonnet[1m]', 'opusplan'];
   const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -133,6 +143,8 @@
     MODELS,
     EFFORTS,
     sessionOptions,
+    pickTerminal,
+    terminalsText,
     basename,
     targetKey,
     targetLabel,

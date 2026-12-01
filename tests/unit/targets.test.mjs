@@ -12,11 +12,13 @@ const {
   newSessionTargets,
   optionText,
   orderTargets,
+  pickTerminal,
   pingText,
   preselect,
   recentOf,
   targetKey,
   targetLabel,
+  terminalsText,
   tildePath,
 } = createRequire(import.meta.url)('../../extension/lib/targets.js');
 
@@ -246,4 +248,27 @@ test('optionText: label, folder, session and state, as the prompt list shows the
   assert.equal(optionText({ ...pane, state: 'working' }, '/Users/x'), 'Plan tool — ~/p · main · working');
   assert.equal(optionText({ ...pane, state: 'blocked' }, ''), 'Plan tool — /Users/x/p · main · waiting for you');
   assert.equal(optionText({ kind: 'mod', cwd: '/Users/x/q' }, '/Users/x'), 'q — ~/q');
+});
+
+test('pickTerminal keeps saved when listed, else falls back to the first or empty string', () => {
+  const list = [
+    { id: 'rex', name: 'Rex' },
+    { id: 'tmux', name: 'tmux' },
+  ];
+  assert.equal(pickTerminal(list, 'tmux'), 'tmux');
+  assert.equal(pickTerminal(list, 'kitty'), 'rex');
+  assert.equal(pickTerminal(list, ''), 'rex');
+  assert.equal(pickTerminal(list, undefined), 'rex');
+  assert.equal(pickTerminal([], 'tmux'), '');
+});
+
+test('terminalsText lists found terminal names or explains none found', () => {
+  assert.equal(
+    terminalsText([
+      { id: 'rex', name: 'Rex' },
+      { id: 'tmux', name: 'tmux' },
+    ]),
+    'Found: Rex, tmux.',
+  );
+  assert.equal(terminalsText([]), 'No terminal found. Install one (or Rex), then run "just install" again.');
 });

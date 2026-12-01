@@ -12,6 +12,7 @@ const {
   modAsPane,
   newSessionTargets,
   sessionOptions,
+  pickTerminal,
   modQueuedText,
   MODELS,
   EFFORTS,
@@ -175,7 +176,11 @@ const OPTION_LABELS = { model: 'Model', effort: 'Effort' };
 
 // {key, text, target}[] in groups: the row's own target first, then Claude Code sessions, Rex panes, new sessions, desktop.
 // The lists and the model and effort values are the prompt's (lib/targets.js), and the bridge checks them again.
-function resendChoices(s, { mods = [], panes = [], sessions = [], desktop = false, home = '' }, recent) {
+function resendChoices(
+  s,
+  { mods = [], panes = [], sessions = [], desktop = false, terminals = [], home = '' },
+  recent,
+) {
   const out = [];
   const seen = new Set();
   const add = (target, text) => {
@@ -186,7 +191,7 @@ function resendChoices(s, { mods = [], panes = [], sessions = [], desktop = fals
   };
   const own = s.target ?? {};
   const live = [...mods, ...panes].find((t) => own.kind && targetKey(t) === targetKey(own));
-  if (own.kind === 'new-session' && own.cwd) {
+  if (own.kind === 'new-session' && own.cwd && terminals.length) {
     add(
       { kind: 'new-session', cwd: own.cwd, ...(own.sessionId && { sessionId: own.sessionId }) },
       `New session in ${tildePath(own.cwd, home)}`,
@@ -196,8 +201,10 @@ function resendChoices(s, { mods = [], panes = [], sessions = [], desktop = fals
   else if (live) add(live, optionText(live, home));
   for (const t of orderTargets(mods, recent)) add(t, optionText(t, home));
   for (const t of orderTargets(panes, recent)) add(t, optionText(t, home));
-  for (const t of newSessionTargets({ panes: [...mods.map(modAsPane), ...panes], sessions, recent, home }))
-    add(t, `New session in ${tildePath(t.cwd, home)}`);
+  if (terminals.length) {
+    for (const t of newSessionTargets({ panes: [...mods.map(modAsPane), ...panes], sessions, recent, home }))
+      add(t, `New session in ${tildePath(t.cwd, home)}`);
+  }
   if (desktop) add({ kind: 'desktop' }, 'Claude desktop (copy, then paste with Cmd+V)');
   return out;
 }
@@ -214,20 +221,21 @@ async function toggleResend(s, box) {
   box.textContent = 'Loading targets…';
   let reply;
   let recent = {};
+  let savedTerminal = '';
   try {
     reply = await chrome.runtime.sendMessage({ type: 'targets' });
     if (!reply?.ok) throw new Error(reply?.error ?? 'No answer from the extension');
-    recent = (await chrome.storage.local.get({ recent: {} })).recent;
+    ({ recent, sessionTerminal: savedTerminal } = await chrome.storage.local.get({ recent: {}, sessionTerminal: '' }));
   } catch (err) {
     box.textContent = `Failed: ${err.message}`;
     box.className = 'resend error';
     return;
   }
   box.className = 'resend';
-  buildResend(s, box, resendChoices(s, reply, recent));
+  buildResend(s, box, resendChoices(s, reply, recent), reply.terminals ?? [], savedTerminal);
 }
 
-function buildResend(s, box, choices) {
+function buildResend(s, box, choices, terminals = [], savedTerminal = '') {
   box.textContent = '';
   const select = el('select', { attrs: { 'aria-label': 'Target', class: 'resend-target' } });
   for (const c of choices) select.append(el('option', { text: c.text, attrs: { value: c.key } }));
@@ -239,9 +247,12 @@ function buildResend(s, box, choices) {
     return sel;
   };
   const stored = sessionOptions(s.target?.model, s.target?.effort);
+  const terminal = el('select', { attrs: { 'aria-label': 'Start in' } });
+  for (const t of terminals) terminal.append(el('option', { text: t.name, attrs: { value: t.id } }));
+  terminal.value = pickTerminal(terminals, s.target?.terminal ?? savedTerminal);
   const model = optionSelect('model', MODELS, stored.model);
   const effort = optionSelect('effort', EFFORTS, stored.effort);
-  const opts = el('span', { cls: 'resend-opts' }, model, effort);
+  const opts = el('span', { cls: 'resend-opts' }, terminal, model, effort);
   const submit = el('input', { attrs: { type: 'checkbox' } });
   submit.checked = s.submit !== false;
   const submitLabel = el('label', { cls: 'check' }, submit, ' Press Enter after pasting');
@@ -256,7 +267,7 @@ function buildResend(s, box, choices) {
   };
   select.addEventListener('change', onChange);
   if (choices.length === 0) {
-    result.textContent = 'No target is available. Start Claude in a Rex pane, then try again.';
+    result.textContent = 'No target is available. Start a Claude Code session or install a terminal, then try again.';
     send.disabled = true;
   }
   onChange();
@@ -280,7 +291,7 @@ function buildResend(s, box, choices) {
           sessionId: t.sessionId,
           cwd: t.cwd,
           label: cutLabel(isNew ? basename(t.cwd) : targetLabel(t)),
-          ...(isNew && sessionOptions(model.value, effort.value)),
+          ...(isNew && { terminal: terminal.value, ...sessionOptions(model.value, effort.value) }),
         },
       });
       if (!r?.ok) throw new Error(r?.error ?? 'No answer from the extension');
