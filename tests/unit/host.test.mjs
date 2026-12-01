@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -136,13 +136,33 @@ test('handle never throws and the log holds no prompt text or URL path', async (
   assert.ok(logText.includes('"op":"send"'));
 });
 
-test('targets with rex missing answers "rex not found", not an empty list', async () => {
+test('targets with rex missing answers empty lists, no Rex terminal', async () => {
   const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
   const { ctx } = ctxWith(home);
   ctx.run = async (file) => {
     throw Object.assign(new Error(`${file} could not run: spawn ${file} ENOENT`), { code: 'ENOENT' });
   };
-  assert.deepEqual(await handle({ op: 'targets' }, ctx), { ok: false, error: 'rex not found' });
+  assert.deepEqual(await handle({ op: 'targets' }, ctx), {
+    ok: true,
+    mods: [],
+    panes: [],
+    sessions: [],
+    desktop: false,
+    terminals: [],
+    home: homedir(),
+  });
+});
+
+test('td-l: ping carries terminals', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const { ctx } = ctxWith(home);
+  const apps = mkdtempSync(join(tmpdir(), 'p2c-apps-'));
+  mkdirSync(join(apps, 'Terminal.app'));
+  ctx.platform = 'darwin';
+  ctx.config.appDirs = [apps];
+  const r = await handle({ op: 'ping' }, ctx);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.terminals, [{ id: 'terminal', name: 'Terminal' }]);
 });
 
 test('a request cannot switch off the Claude check (requireClaude is ignored)', async () => {

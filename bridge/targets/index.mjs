@@ -1,8 +1,9 @@
 import * as desktop from './desktop.mjs';
 import * as mod from './mod.mjs';
 import * as rex from './rex.mjs';
+import { detectTerminals, terminalList } from './terminals.mjs';
 
-// Rex, the new-session target and Claude desktop are macOS-only here; on Windows only the mod targets exist.
+// Rex is optional; only Rex and Claude desktop are macOS/Linux-only here.
 const isWin = (ctx) => (ctx.platform ?? process.platform) === 'win32';
 
 export async function listTargets(ctx) {
@@ -12,13 +13,18 @@ export async function listTargets(ctx) {
   } catch {}
   let panes = [];
   let sessions = [];
+  let rexOk = false;
   let rexError;
-  try {
-    if (!isWin(ctx)) ({ panes, sessions } = await rex.list(ctx));
-  } catch (err) {
-    if (mods.length === 0) throw err;
-    rexError = err.message;
-  }
+  const rexPart = async () => {
+    if (isWin(ctx)) return;
+    try {
+      ({ panes, sessions } = await rex.list(ctx));
+      rexOk = true;
+    } catch (err) {
+      if (err.message !== 'rex not found') rexError = err.message;
+    }
+  };
+  const [, others] = await Promise.all([rexPart(), detectTerminals(ctx)]);
   // One entry per Claude: a mod session inside a Rex pane takes the pane's title and session, and the pane is dropped.
   const byBlock = new Map(mods.filter((m) => m.rexBlock).map((m) => [m.rexBlock, m]));
   for (const p of panes) {
@@ -32,6 +38,7 @@ export async function listTargets(ctx) {
     panes: panes.filter((p) => !byBlock.has(p.blockId)),
     sessions,
     desktop: desktop.available(ctx),
+    terminals: [...(rexOk ? [{ id: 'rex', name: 'Rex' }] : []), ...terminalList(others)],
     ...(rexError && { rexError }),
   };
 }

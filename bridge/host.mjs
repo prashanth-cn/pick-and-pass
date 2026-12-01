@@ -11,6 +11,7 @@ import { run } from './run.mjs';
 import { addAttachment, discard, loadPick, pickDir, removeAttachment, stage, sweep, touch } from './store.mjs';
 import { listTargets, sendTo } from './targets/index.mjs';
 import { sweepMod } from './targets/mod.mjs';
+import { detectTerminals, terminalList } from './targets/terminals.mjs';
 import { KINDS, OPS, validateRequest } from './validate.mjs';
 
 // L6: a logged error is a validation message (fixed texts that never echo a value) or one of these classes; a message
@@ -53,6 +54,10 @@ async function dispatch(req, ctx) {
         rex: existsSync(config.bins.rex),
         claude: claudeUsable(config.bins.claude),
         home: config.home,
+        terminals: [
+          ...(existsSync(config.bins.rex) ? [{ id: 'rex', name: 'Rex' }] : []),
+          ...terminalList(await detectTerminals(ctx)),
+        ],
       };
     case 'stage': {
       const { pickId, dir } = stage(config.home, req.pick, ctx.now());

@@ -1,13 +1,17 @@
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { allowedIds, extensionId, STORE_IDS } from './extension-id.mjs';
 import { platformPaths } from './platform.mjs';
+import { binEnv, TERMINALS } from './terminal-list.mjs';
 
 export const NAME = 'com.pick_to_claude.bridge';
 
 // The oldest Claude Code the mod and its install command work with.
 export const MIN_CLAUDE = '2.1.292';
+
+export const DEFAULT_APP_DIRS = ['/Applications', '/System/Applications/Utilities', join(homedir(), 'Applications')];
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -43,8 +47,11 @@ export function loadConfig(env = process.env, dir = HERE) {
     home: env.P2C_HOME || file.home || PATHS.cacheDir,
     retentionDays: file.retentionDays ?? 7,
     desktopApp: env.P2C_DESKTOP_APP ?? '/Applications/Claude.app',
+    appDirs:
+      env.P2C_APP_DIRS !== undefined ? env.P2C_APP_DIRS.split(':').filter(Boolean) : (file.appDirs ?? DEFAULT_APP_DIRS),
     ackTimeoutMs: Number(env.P2C_ACK_TIMEOUT_MS) || 8000,
     bins: {
+      ...Object.fromEntries(TERMINALS.filter((t) => t.bin).map((t) => [t.id, env[binEnv(t.id)] ?? bins[t.id]])),
       rex: env.P2C_REX_BIN ?? bins.rex ?? 'rex',
       claude: env.P2C_CLAUDE_BIN ?? bins.claude ?? 'claude',
       osascript: env.P2C_OSASCRIPT_BIN ?? bins.osascript ?? '/usr/bin/osascript',
