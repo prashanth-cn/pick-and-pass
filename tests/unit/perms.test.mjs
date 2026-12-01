@@ -53,9 +53,17 @@ test('perm-a: after stage, attach, desktop message.txt and a mod send in a temp 
   addAttachment(home, pickId, 'note.txt', Buffer.from('hello'));
   addAttachment(home, pickId, 'shot.png', PNG);
 
-  const run = async () => ({ code: 0, stdout: 'ok', stderr: '' });
+  let duringDesktop = [];
+  const run = async (file) => {
+    if (file === 'osascript') duringDesktop = walk(home);
+    return { code: 0, stdout: 'ok', stderr: '' };
+  };
   const config = { home, ackTimeoutMs: 300, bins: { osascript: 'osascript', open: 'open' }, desktopApp: tmpdir() };
   await sendTo({ run, config }, { kind: 'desktop' }, { text: 'hi', dir });
+  assert.ok(
+    duringDesktop.some(([rel]) => rel === `picks/${pickId}/message.txt`),
+    'desktop message.txt was seen during osascript',
+  );
 
   // The mod target: a heartbeat the mod would write (default mode), then a send answered by the mod's ack.
   const sessions = join(home, 'mod', 'sessions');
@@ -89,12 +97,14 @@ test('perm-a: after stage, attach, desktop message.txt and a mod send in a temp 
   log(home, { t: NOW.toISOString(), op: 'ping', ms: 1, ok: true });
   const rows = walk(home);
   assert.equal(rows.find(([rel]) => rel === 'bridge.log')?.[2], 0o600, 'bridge.log is 0600');
-  for (const want of ['picks', `picks/${pickId}/attachments`, `picks/${pickId}/message.txt`, 'mod/inbox']) {
+  for (const want of ['picks', `picks/${pickId}/attachments`, 'mod/inbox']) {
     assert.ok(
       rows.some(([rel]) => rel === want),
       `${want} exists`,
     );
   }
+  assert.ok(!rows.some(([rel]) => rel === `picks/${pickId}/message.txt`), 'desktop message.txt was deleted');
+  check(home, duringDesktop, 'during the desktop send');
   check(home, during, 'during the mod send');
   check(home, rows, 'after');
 });

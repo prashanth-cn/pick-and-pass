@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -8,18 +8,26 @@ import { sendTo } from '../../bridge/targets/index.mjs';
 
 const bins = { osascript: '/usr/bin/osascript', open: '/usr/bin/open' };
 
-function setup(results = []) {
+function setup(results = [], onCall) {
   const calls = [];
   const run = async (file, args) => {
     calls.push({ file, args });
+    onCall?.(file, args);
     return results[calls.length - 1] ?? { code: 0, stdout: 'ok', stderr: '' };
   };
   const dir = mkdtempSync(join(tmpdir(), 'p2c-desk-'));
   return { calls, dir, ctx: { run, config: { bins, desktopApp: tmpdir() } } };
 }
 
-test('desk-a: exact osascript and open argv; message.txt is 0600', async () => {
-  const { ctx, calls, dir } = setup();
+test('desk-a: exact osascript and open argv; message.txt is 0600 and deleted after send', async () => {
+  let seenText;
+  let seenMode;
+  const { ctx, calls, dir } = setup([], (file, args) => {
+    if (file === bins.osascript) {
+      seenText = readFileSync(args[4], 'utf8');
+      seenMode = statSync(args[4]).mode & 0o777;
+    }
+  });
   const text = 'make it blue\x1b[201~ ok';
   const r = await sendTo(ctx, { kind: 'desktop' }, { text, dir });
   assert.equal(r.detail, 'Copied. Paste in Claude with Cmd+V');
@@ -31,17 +39,19 @@ test('desk-a: exact osascript and open argv; message.txt is 0600', async () => {
   assert.ok(!calls[0].args[3].includes('make it blue'));
   assert.deepEqual(calls[0].args.slice(4), [`${dir}/message.txt`]);
   assert.deepEqual(calls[1], { file: bins.open, args: ['-b', 'com.anthropic.claudefordesktop'] });
-  assert.equal(readFileSync(`${dir}/message.txt`, 'utf8'), text);
-  assert.equal(statSync(`${dir}/message.txt`).mode & 0o777, 0o600);
+  assert.equal(seenText, text);
+  assert.equal(seenMode, 0o600);
+  assert.equal(existsSync(`${dir}/message.txt`), false);
 });
 
-test('desk-b: an osascript failure gives the exact text; open failure too', async () => {
+test('desk-b: an osascript failure gives the exact text; open failure too; message.txt is deleted either way', async () => {
   const long = 'x'.repeat(400);
   const a = setup([{ code: 1, stdout: '', stderr: ` ${long}\n` }]);
   await assert.rejects(send(a.ctx, {}, { text: 't', dir: a.dir }), {
     message: `Could not copy to the clipboard: ${'x'.repeat(300)}`,
   });
   assert.equal(a.calls.length, 1);
+  assert.equal(existsSync(`${a.dir}/message.txt`), false);
   const b = setup([
     { code: 0, stdout: '', stderr: '' },
     { code: 1, stdout: '', stderr: 'no' },
@@ -49,6 +59,7 @@ test('desk-b: an osascript failure gives the exact text; open failure too', asyn
   await assert.rejects(send(b.ctx, {}, { text: 't', dir: b.dir }), {
     message: 'Claude desktop did not open. Is it installed?',
   });
+  assert.equal(existsSync(`${b.dir}/message.txt`), false);
 });
 
 test('desk-c: available is false off darwin or without the app', () => {
