@@ -869,6 +869,7 @@ test('sr6-targets: a page-framed prompt.html without a pick nonce cannot call ta
   const tabId = await tabIdOf(server.url);
   await h.sw.evaluate(() => {
     const orig = chrome.runtime.sendNativeMessage.bind(chrome.runtime);
+    globalThis.__sr6OrigNative = chrome.runtime.sendNativeMessage;
     globalThis.__sr6NativeCalls = [];
     chrome.runtime.sendNativeMessage = (host, msg, cb) => {
       globalThis.__sr6NativeCalls.push(msg?.op);
@@ -891,6 +892,8 @@ test('sr6-targets: a page-framed prompt.html without a pick nonce cannot call ta
     assert.deepEqual(disabled, { history: true, submit: true, attach: true, send: true });
   } finally {
     await h.sw.evaluate(() => {
+      if (globalThis.__sr6OrigNative) chrome.runtime.sendNativeMessage = globalThis.__sr6OrigNative;
+      delete globalThis.__sr6OrigNative;
       delete globalThis.__sr6NativeCalls;
     });
   }
