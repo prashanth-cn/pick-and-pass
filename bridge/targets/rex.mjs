@@ -1,16 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { claudeUsable } from '../claude-bin.mjs';
 import { bracketed, field, stripControl } from '../message.mjs';
+import { ensureDir } from '../store.mjs';
 import { EFFORTS, MODELS } from '../validate.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const CALL_MS = 5000; // run's default per call
 const NEW_TIMEOUT_MS = 10000; // starting a window and claude takes longer than a block call
 const PREFLIGHT_MS = 10000; // the three checks before a paste, together
+const RECHECK_MS = 3000; // inside-lock re-verification after waiting for another send (3 s + 10.15 s < 15 s stale)
 const LOCK_WAIT_MS = 5000;
 const LOCK_STALE_MS = 15000; // above the paste phase: PASTE_MS
 const TAKE_STALE_MS = 5000;
@@ -33,27 +35,42 @@ function mkLock(dir) {
   }
 }
 
-const ageMs = (dir) => Date.now() - statSync(dir).mtimeMs;
+const ageMs = (dir) => Date.now() - lstatSync(dir).mtimeMs;
+
+function writeLockToken(dir) {
+  const token = randomUUID();
+  try {
+    writeFileSync(join(dir, 'token'), token, { mode: 0o600 });
+    return token;
+  } catch (err) {
+    rmSync(dir, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+function releaseLock(dir, token) {
+  try {
+    if (readFileSync(join(dir, 'token'), 'utf8') === token) rmSync(dir, { recursive: true, force: true });
+  } catch {}
+}
 
 // Takes the lock folder; returns the token written in it, or null when someone else holds it. A stale lock is removed
 // only while holding a second lock (<dir>.take), so two senders cannot both remove it and both win.
 function tryLock(dir) {
-  const take = (token = randomUUID()) => {
-    writeFileSync(join(dir, 'token'), token, { mode: 0o600 });
-    return token;
-  };
-  if (mkLock(dir)) return take();
+  if (mkLock(dir)) return writeLockToken(dir);
   try {
     if (ageMs(dir) <= LOCK_STALE_MS) return null;
-    if (!mkLock(`${dir}.take`)) {
-      if (ageMs(`${dir}.take`) > TAKE_STALE_MS) rmSync(`${dir}.take`, { recursive: true, force: true });
+    const takeDir = `${dir}.take`;
+    if (!mkLock(takeDir)) {
+      if (ageMs(takeDir) > TAKE_STALE_MS) rmSync(takeDir, { recursive: true, force: true });
       return null;
     }
+    const takeToken = writeLockToken(takeDir);
     try {
       if (ageMs(dir) > LOCK_STALE_MS) rmSync(dir, { recursive: true, force: true });
-      return mkLock(dir) ? take() : null;
+      return mkLock(dir) ? writeLockToken(dir) : null;
     } finally {
-      rmSync(`${dir}.take`, { recursive: true, force: true });
+      releaseLock(takeDir, takeToken);
     }
   } catch {
     return null; // a folder vanished while looking: look again
@@ -65,25 +82,26 @@ function tryLock(dir) {
 // phase its time before the host deadline; a lock taken over by another sender is not removed by the old holder.
 async function withPaneLock(ctx, blockId, fn) {
   if (!/^block:[0-9a-f-]{36}$/.test(blockId)) throw new Error('That pane id is not valid.');
+  ensureDir(ctx.config.home);
   const root = join(ctx.config.home, 'picks');
-  mkdirSync(root, { recursive: true, mode: 0o700 });
+  ensureDir(root);
   const dir = join(root, `.lock-rex-${blockId.slice('block:'.length)}`);
   const waitMs = Math.min(LOCK_WAIT_MS, remaining(ctx) - PASTE_NEED_MS);
   if (waitMs < 0) throw new Error(TIMEOUT_MSG);
   let token = null;
+  let waited = false;
   for (const t0 = Date.now(); ; ) {
     token = tryLock(dir);
     if (token) break;
     if (Date.now() - t0 > waitMs) throw new Error('Another send to that pane is still running. Try again in a moment.');
+    waited = true;
     await sleep(50);
   }
   try {
     if (remaining(ctx) < PASTE_NEED_MS) throw new Error(TIMEOUT_MSG);
-    return await fn();
+    return await fn(waited);
   } finally {
-    try {
-      if (readFileSync(join(dir, 'token'), 'utf8') === token) rmSync(dir, { recursive: true, force: true });
-    } catch {}
+    releaseLock(dir, token);
   }
 }
 
@@ -178,28 +196,40 @@ export async function list(ctx) {
   return { panes: panes.filter(Boolean), sessions };
 }
 
+async function checkPane(ctx, sid, bid) {
+  const proc = await call(ctx, sid, bid, 'process');
+  if (!isClaude(proc.foreground)) {
+    throw new Error(`That pane is no longer running Claude Code (now: ${proc.foreground?.name ?? 'nothing'})`);
+  }
+  const status = await call(ctx, sid, bid, 'program_status');
+  const state = rootState(status.records);
+  if (state === 'blocked') {
+    throw new Error(
+      'Claude in that pane is waiting for your answer (permission or question). Answer it, then send again.',
+    );
+  }
+  const modes = await call(ctx, sid, bid, 'modes');
+  if (!(modes.modes ?? []).some((m) => m.name === 'bracketed_paste' && m.set)) {
+    throw new Error('That pane is not accepting pastes right now.');
+  }
+  return state;
+}
+
 export async function send(ctx, target, { text, submit, requireClaude = true }) {
   const { sessionId: sid, blockId: bid } = target;
   let state = 'unknown';
   if (requireClaude) {
     const pre = { ...ctx, deadline: Math.min(ctx.deadline ?? Infinity, nowMs(ctx) + PREFLIGHT_MS) };
-    const proc = await call(pre, sid, bid, 'process');
-    if (!isClaude(proc.foreground)) {
-      throw new Error(`That pane is no longer running Claude Code (now: ${proc.foreground?.name ?? 'nothing'})`);
-    }
-    const status = await call(pre, sid, bid, 'program_status');
-    state = rootState(status.records);
-    if (state === 'blocked') {
-      throw new Error(
-        'Claude in that pane is waiting for your answer (permission or question). Answer it, then send again.',
-      );
-    }
-    const modes = await call(pre, sid, bid, 'modes');
-    if (!(modes.modes ?? []).some((m) => m.name === 'bracketed_paste' && m.set)) {
-      throw new Error('That pane is not accepting pastes right now.');
-    }
+    state = await checkPane(pre, sid, bid);
   }
-  await withPaneLock(ctx, bid, async () => {
+  await withPaneLock(ctx, bid, async (waited) => {
+    // Another send held the pane while we waited: re-verify Claude is still running, unblocked and accepting pastes.
+    if (requireClaude && waited) {
+      const budget = Math.min(RECHECK_MS, remaining(ctx) - PASTE_NEED_MS);
+      if (budget <= 0) throw new Error(TIMEOUT_MSG);
+      state = await checkPane({ ...ctx, deadline: nowMs(ctx) + budget }, sid, bid);
+      if (remaining(ctx) < PASTE_NEED_MS) throw new Error(TIMEOUT_MSG);
+    }
     // Once the paste has begun it finishes (at most PASTE_MS), whatever the host deadline says.
     await rexRaw(
       ctx,

@@ -9,7 +9,14 @@ const FILE_MODE = (0o100644 << 16) >>> 0;
 
 // The name must be a relative POSIX path with no empty, "." or ".." parts.
 function checkName(name) {
-  if (typeof name !== 'string' || name === '' || name.startsWith('/') || name.includes('\\') || name.includes('\0'))
+  if (
+    typeof name !== 'string' ||
+    name === '' ||
+    name.startsWith('/') ||
+    /^[A-Za-z]:/.test(name) ||
+    name.includes('\\') ||
+    name.includes('\0')
+  )
     throw new Error(`bad zip entry name: ${JSON.stringify(name)}`);
   if (name.split('/').some((part) => part === '' || part === '.' || part === '..'))
     throw new Error(`bad zip entry name: ${JSON.stringify(name)}`);

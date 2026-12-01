@@ -2,11 +2,11 @@ import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
 import { INVISIBLE } from './message.mjs';
 
-const OPS = ['ping', 'stage', 'targets', 'send', 'discard', 'attach', 'detach'];
+export const OPS = ['ping', 'stage', 'targets', 'send', 'discard', 'attach', 'detach'];
 const ATTACH_FILE = /^[1-5]-[A-Za-z0-9._-]{1,80}$/;
 export const MODELS = ['best', 'opus', 'sonnet', 'haiku', 'fable', 'opus[1m]', 'sonnet[1m]', 'opusplan'];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const KINDS = ['rex-pane', 'new-session', 'desktop', 'mod'];
+export const KINDS = ['rex-pane', 'new-session', 'desktop', 'mod'];
 const PICK_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
 const BLOCK_ID = /^block:[0-9a-f-]{36}$/;
 const SESSION_ID = /^session:[0-9a-f-]{36}$/;
@@ -144,8 +144,15 @@ function validatePick(p) {
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(png)) throw new Error('pick.shotPng is not base64');
   if (!Buffer.from(png.slice(0, 12), 'base64').subarray(0, 8).equals(PNG)) throw new Error('pick.shotPng is not a PNG');
   if (p.html !== undefined) str(p, 'html', 60000);
-  if (p.styles !== undefined && (!isObject(p.styles) || Object.keys(p.styles).length > 40)) {
-    throw new Error('pick.styles must be an object with at most 40 keys');
+  if (p.styles !== undefined) {
+    if (!isObject(p.styles) || Object.keys(p.styles).length > 40) {
+      throw new Error('pick.styles must be an object with at most 40 keys');
+    }
+    for (const [k, v] of Object.entries(p.styles)) {
+      if (k.length > 100 || typeof v !== 'string' || v.length > 1000) {
+        throw new Error('pick.styles values must be strings');
+      }
+    }
   }
   if (p.text !== undefined) str(p, 'text', 4000);
   if (p.image !== undefined) validateImage(p.image);

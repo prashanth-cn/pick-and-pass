@@ -138,7 +138,12 @@ function chosenTarget() {
 }
 
 function refresh() {
-  sendBtn.disabled = sending || uploads > 0 || !pick || select.disabled;
+  const busy = sending || sent;
+  sendBtn.disabled = busy || uploads > 0 || !pick || select.disabled;
+  $('attach').disabled = busy || !pick;
+  $('history').disabled = !pick;
+  submitBox.disabled = !pick;
+  for (const b of chipsBox.querySelectorAll('button')) b.disabled = busy;
 }
 
 const kbText = (bytes) => `${Math.ceil(bytes / 1024)} KB`;
@@ -213,7 +218,7 @@ async function attachOne(file) {
 // One file after the other; a refused file does not stop the rest, and the first refusal is what the status shows.
 async function addFiles(fileList) {
   const files = [...fileList];
-  if (!files.length || !pick) return;
+  if (!files.length || !pick || sending || sent) return;
   await enqueue(async () => {
     const errors = [];
     for (const file of files) {
@@ -229,6 +234,7 @@ async function addFiles(fileList) {
 }
 
 async function removeFile(a) {
+  if (!pick || sending || sent) return;
   await enqueue(async () => {
     try {
       const reply = await ask({ type: 'detach', pickId: pick.pickId, file: a.file });
@@ -352,10 +358,17 @@ promptBox.addEventListener('paste', (e) => {
 select.addEventListener('change', () => onTargetChange({ focus: true }));
 sendBtn.addEventListener('click', send);
 $('close').addEventListener('click', cancel);
-$('history').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('history.html') }));
-submitBox.addEventListener('change', () => chrome.storage.local.set({ submit: submitBox.checked }));
+$('history').addEventListener('click', () => {
+  if (!pick) return;
+  chrome.tabs.create({ url: chrome.runtime.getURL('history.html') });
+});
+submitBox.addEventListener('change', () => {
+  if (!pick) return;
+  chrome.storage.local.set({ submit: submitBox.checked });
+});
 
 async function init() {
+  refresh();
   promptBox.focus();
   const saved = await chrome.storage.local.get({ submit: true, recent: {}, sessionModel: '', sessionEffort: '' });
   submitBox.checked = saved.submit;

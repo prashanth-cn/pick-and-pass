@@ -27,15 +27,19 @@ test('L2: no shell option and no exec( anywhere in bridge/', () => {
 const MOD = new URL('../../mod/', import.meta.url).pathname;
 
 test('L1: the mod reaches only $.fs, $.clock, $.env, $.session, $.prompt', () => {
+  const allowed = new Set(['fs', 'clock', 'env', 'session', 'prompt']);
   for (const f of files(MOD)) {
     const src = readFileSync(f, 'utf8');
+    for (const m of src.matchAll(/\$\.(\w+)/g)) {
+      assert.ok(allowed.has(m[1]), `${f} uses disallowed $.${m[1]}`);
+    }
     for (const bad of [
-      /\$\.http/,
-      /\$\.process/,
-      /\$\.mcp/,
       /\$\.session\.send/,
+      /^\s*import\b/m,
       /\bimport\s*\(/,
       /\brequire\s*\(/,
+      /\bfetch\s*\(/,
+      /\bWebSocket\b/,
       /node:/,
     ]) {
       assert.ok(!bad.test(src), `${f} matches ${bad}`);
