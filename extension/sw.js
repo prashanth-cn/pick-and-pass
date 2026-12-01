@@ -95,7 +95,9 @@ async function startFrom(tab) {
 }
 
 const DEFAULT_TITLE = 'Pick an element for Claude'; // manifest action.default_title
+const blockedTimers = new Map();
 function showBlocked(tabId) {
+  clearTimeout(blockedTimers.get(tabId));
   chrome.action.setBadgeBackgroundColor({ tabId, color: '#b91c1c' }).catch(() => {});
   chrome.action.setBadgeText({ tabId, text: '!' }).catch(() => {});
   chrome.action
@@ -104,9 +106,17 @@ function showBlocked(tabId) {
       title: "Pick to Claude can't run on this page (browser pages and the Chrome Web Store are off limits).",
     })
     .catch(() => {});
-  setTimeout(() => clearBadge(tabId), 5000);
+  blockedTimers.set(
+    tabId,
+    setTimeout(() => {
+      blockedTimers.delete(tabId);
+      clearBadge(tabId);
+    }, 5000),
+  );
 }
 function clearBadge(tabId) {
+  clearTimeout(blockedTimers.get(tabId));
+  blockedTimers.delete(tabId);
   chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {});
   chrome.action.setTitle({ tabId, title: DEFAULT_TITLE }).catch(() => {});
 }

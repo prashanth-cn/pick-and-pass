@@ -300,10 +300,9 @@ async function send() {
   }
 }
 
-// While a send is out, Esc and ✕ do nothing; after it went out they close the box (the pick stays for Claude).
+// Once a send has started (or finished), Esc and ✕ close the box while the send runs and keep the pick for Claude (D1).
 const cancel = () => {
-  if (sent) return ask({ type: 'close', pickId: pick.pickId });
-  if (sending) return;
+  if (sent || sending) return ask({ type: 'close', pickId: pick.pickId });
   return ask({ type: 'cancel', pickId: pick?.pickId ?? null });
 };
 
