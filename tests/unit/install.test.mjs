@@ -31,15 +31,18 @@ import {
   modNotRemovedText,
   modUninstallArgs,
   nodeWarning,
+  parseWhichAll,
   protectedNode,
   readRule,
   removeLegacy,
   runtimeFiles,
   stableNode,
+  terminalsLine,
   uninstallHost,
   uninstallMod,
   uninstallSummary,
   versionAtLeast,
+  whichAllArgs,
   whichArgs,
 } from '../../bridge/install.mjs';
 import { encode, readOne } from '../../bridge/protocol.mjs';
@@ -536,4 +539,48 @@ test("inst-l: runtimeFiles(SRC, 'launch.mjs') is copied by installHost, launch.m
   assert.ok(want.includes('launch.mjs'));
   installHost(f.args);
   for (const rel of want) assert.equal(existsSync(join(f.base, 'bridge', rel)), true, rel);
+});
+
+test('inst-t-a: whichAllArgs per platform, exactly', () => {
+  assert.deepEqual(whichAllArgs('darwin', '/bin/bash', ['tmux']), ['/bin/zsh', ['-lc', 'command -v tmux']]);
+  assert.deepEqual(whichAllArgs('linux', '/usr/bin/fish', ['kitty', 'tmux']), [
+    '/usr/bin/fish',
+    ['-lc', 'command -v kitty tmux'],
+  ]);
+  assert.deepEqual(whichAllArgs('linux', '', ['kitty']), ['/bin/sh', ['-lc', 'command -v kitty']]);
+  assert.deepEqual(whichAllArgs('win32', undefined, ['wezterm', 'wt']), ['where.exe', ['wezterm', 'wt']]);
+});
+
+test('inst-t-b: parseWhichAll keeps absolute paths by name, drops "kitty: aliased to …" and unlisted names, and strips .exe on win32', () => {
+  const posixOut = [
+    'kitty: aliased to /opt/homebrew/bin/kitty --single-instance',
+    '/usr/local/bin/tmux',
+    '/opt/homebrew/bin/tmux',
+    '/usr/bin/other',
+    'relative/kitty',
+    '/usr/bin/kitty',
+  ].join('\n');
+  assert.deepEqual(parseWhichAll(posixOut, ['kitty', 'tmux'], 'linux'), {
+    tmux: '/usr/local/bin/tmux',
+    kitty: '/usr/bin/kitty',
+  });
+  const winOut = [
+    'INFO: Could not find files for the given pattern(s).',
+    'C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe',
+    'C:\\Second\\wt.exe',
+    'C:\\Program Files\\WezTerm\\wezterm.EXE',
+    'C:\\Other\\extra.exe',
+  ].join('\r\n');
+  assert.deepEqual(parseWhichAll(winOut, ['wezterm', 'wt'], 'win32'), {
+    wt: 'C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe',
+    wezterm: 'C:\\Program Files\\WezTerm\\wezterm.EXE',
+  });
+});
+
+test('inst-t-c: terminalsLine, both texts exactly', () => {
+  assert.equal(terminalsLine(['Rex', 'iTerm2', 'Terminal']), 'New sessions can start in: Rex, iTerm2, Terminal.');
+  assert.equal(
+    terminalsLine([]),
+    'Warning: no terminal found for new sessions. Install one, then run "just install" again.',
+  );
 });
