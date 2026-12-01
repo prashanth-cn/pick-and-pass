@@ -158,6 +158,8 @@ const RUNTIME = [
   'targets/index.mjs',
   'targets/mod.mjs',
   'targets/rex.mjs',
+  'targets/terminals.mjs',
+  'terminal-list.mjs',
   'validate.mjs',
 ];
 

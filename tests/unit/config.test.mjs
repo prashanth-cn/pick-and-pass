@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { loadConfig } from '../../bridge/config.mjs';
+import { DEFAULT_APP_DIRS, loadConfig } from '../../bridge/config.mjs';
 
 const SRC = fileURLToPath(new URL('../../bridge/', import.meta.url));
 const ID = 'abcdefghijklmnopabcdefghijklmnop';
@@ -13,7 +13,8 @@ function bridgeCopy() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'p2c inst-')));
   const dir = join(root, 'Application Support', 'bridge');
   mkdirSync(dir, { recursive: true });
-  for (const f of ['config.mjs', 'extension-id.mjs', 'platform.mjs']) copyFileSync(join(SRC, f), join(dir, f));
+  for (const f of ['config.mjs', 'extension-id.mjs', 'platform.mjs', 'terminal-list.mjs'])
+    copyFileSync(join(SRC, f), join(dir, f));
   writeFileSync(
     join(dir, 'config.json'),
     JSON.stringify({ extensionId: ID, version: '9.9.9', bins: { claude: '/x/claude' } }),
@@ -57,4 +58,19 @@ test('ids-e: extensionIds is the pinned ID plus valid store IDs from config.json
   assert.deepEqual(loadConfig({}, dir).extensionIds, [ID]);
   write('oops');
   assert.deepEqual(loadConfig({}, dir).extensionIds, [ID]);
+});
+
+test('td-m: terminal bins from P2C_<ID>_BIN, else config.json bins, else undefined; P2C_APP_DIRS empty gives []; defaults to DEFAULT_APP_DIRS', () => {
+  const dir = bridgeCopy();
+  writeFileSync(
+    join(dir, 'config.json'),
+    JSON.stringify({ extensionId: ID, bins: { tmux: '/file/tmux', kitty: '/file/kitty' } }),
+  );
+  const c1 = loadConfig({ P2C_TMUX_BIN: '/env/tmux', P2C_APP_DIRS: '' }, dir);
+  assert.equal(c1.bins.tmux, '/env/tmux');
+  assert.equal(c1.bins.kitty, '/file/kitty');
+  assert.equal(c1.bins.ghostty, undefined);
+  assert.deepEqual(c1.appDirs, []);
+  const c2 = loadConfig({}, dir);
+  assert.deepEqual(c2.appDirs, DEFAULT_APP_DIRS);
 });
