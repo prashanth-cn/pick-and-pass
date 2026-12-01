@@ -3,9 +3,87 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { binUsable } from '../claude-bin.mjs';
+import { LAUNCH_TOKEN } from '../launch-file.mjs';
 import { TERMINALS } from '../terminal-list.mjs';
+import { isPickId } from '../validate.mjs';
 
 const LINUX_GUI = new Set(['ghostty', 'kitty', 'wezterm', 'gnome-terminal', 'konsole']);
+
+const SAFE_POSIX = /^\/[\p{L}\p{M}\p{N} _./@+,=-]*$/u;
+const SAFE_WIN = /^[A-Za-z]:\\[\p{L}\p{M}\p{N} _.\\()@+,=-]*$/u;
+export const UNSAFE_PATH =
+  'Cannot start a terminal: the node or bridge path holds a character a terminal command cannot carry (a quote, $, `, \\, ;, a line break or similar). Install Node.js and pick-to-claude under plain folder names, then run "just install" again.';
+export const SPACE_PATH =
+  'Cannot start a terminal: x-terminal-emulator splits its command at spaces, and the node or bridge path has one. Choose another terminal.';
+
+export function checkPaths(platform, paths) {
+  const re = platform === 'win32' ? SAFE_WIN : SAFE_POSIX;
+  for (const p of paths) if (typeof p !== 'string' || !re.test(p)) throw new Error(UNSAFE_PATH);
+}
+
+// The one command string a terminal runs through a shell (Terminal's do script, iTerm2's command, tmux new-window):
+// two single-quoted SAFE_POSIX paths (no quote, backslash, $, ` or line break, so sh, bash, zsh and fish read it
+// alike), then the pick id and the token, which match fixed patterns. No prompt, folder or model text, ever.
+export function shellCommand({ node, launch, pickId, token }) {
+  checkPaths('posix', [node, launch]);
+  if (!isPickId(pickId) || !LAUNCH_TOKEN.test(token)) throw new Error('launch id is invalid');
+  return `'${node}' '${launch}' ${pickId} ${token}`;
+}
+
+export const TERMINAL_JXA =
+  "function run(argv){const t=Application('Terminal');t.activate();t.doScript(argv[0]);return 'ok'}";
+export const ITERM_JXA =
+  "function run(argv){const i=Application('iTerm');i.activate();i.createWindowWithDefaultProfile({command:argv[0]});return 'ok'}";
+
+export function commandFor(found, { platform, bins, node, launch, pickId, token }) {
+  if (found.id === 'rex') throw new Error('Rex starts through rex.newSession');
+  checkPaths(platform, [node, launch]);
+  if (!isPickId(pickId) || !LAUNCH_TOKEN.test(token)) throw new Error('launch id is invalid');
+  const argv = [node, launch, pickId, token];
+  if (found.id === 'terminal' && platform === 'darwin') {
+    return {
+      via: 'run',
+      file: bins.osascript,
+      args: ['-l', 'JavaScript', '-e', TERMINAL_JXA, shellCommand({ node, launch, pickId, token })],
+    };
+  }
+  if (found.id === 'iterm2' && platform === 'darwin') {
+    return {
+      via: 'run',
+      file: bins.osascript,
+      args: ['-l', 'JavaScript', '-e', ITERM_JXA, shellCommand({ node, launch, pickId, token })],
+    };
+  }
+  if (found.id === 'ghostty' && platform === 'darwin') {
+    return { via: 'run', file: bins.open, args: ['-na', found.app, '--args', '-e', ...argv] };
+  }
+  if (found.id === 'kitty' && platform === 'darwin') {
+    return { via: 'run', file: bins.open, args: ['-na', found.app, '--args', ...argv] };
+  }
+  if (found.id === 'wezterm' && platform === 'darwin') {
+    return { via: 'run', file: bins.open, args: ['-na', found.app, '--args', 'start', '--', ...argv] };
+  }
+  if (found.id === 'tmux' && (platform === 'darwin' || platform === 'linux')) {
+    return { via: 'run', file: found.bin, args: ['new-window', shellCommand({ node, launch, pickId, token })] };
+  }
+  if (found.id === 'ghostty' && platform === 'linux') return { via: 'detach', file: found.bin, args: ['-e', ...argv] };
+  if (found.id === 'kitty' && platform === 'linux') return { via: 'detach', file: found.bin, args: argv };
+  if (found.id === 'wezterm' && (platform === 'linux' || platform === 'win32')) {
+    return { via: 'detach', file: found.bin, args: ['start', '--', ...argv] };
+  }
+  if (found.id === 'gnome-terminal' && platform === 'linux') {
+    return { via: 'detach', file: found.bin, args: ['--', ...argv] };
+  }
+  if (found.id === 'konsole' && platform === 'linux') return { via: 'detach', file: found.bin, args: ['-e', ...argv] };
+  if (found.id === 'x-terminal-emulator' && platform === 'linux') {
+    if (node.includes(' ') || launch.includes(' ')) throw new Error(SPACE_PATH);
+    return { via: 'detach', file: found.bin, args: ['-e', ...argv] };
+  }
+  if (found.id === 'wt' && platform === 'win32') {
+    return { via: 'detach', file: found.bin, args: ['-w', 'new', 'new-tab', ...argv] };
+  }
+  throw new Error(`Unsupported terminal ${found.id} on ${platform}`);
+}
 
 export function findTerminals(platform, config) {
   const found = [];
