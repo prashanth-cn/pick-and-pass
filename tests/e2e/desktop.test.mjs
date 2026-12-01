@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -51,19 +51,20 @@ before(async () => {
   mkdirSync(p2cHome, { recursive: true });
   const claude = join(dir, 'claude');
   writeFileSync(claude, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  const fakeBin = (name) => {
+  const fakeBin = (name, extra = '') => {
     const f = join(dir, name);
-    writeFileSync(f, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${join(dir, `${name}.log`)}"\nexit 0\n`);
+    writeFileSync(f, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${join(dir, `${name}.log`)}"\n${extra}exit 0\n`);
     chmodSync(f, 0o755);
     return f;
   };
+  const snapScript = `"${process.execPath}" -e 'const fs=require("fs");const f=process.argv[1];fs.copyFileSync(f,process.argv[2]);fs.writeFileSync(process.argv[3],String(fs.statSync(f).mode&0o777));' "$5" "${join(dir, 'seen-message.txt')}" "${join(dir, 'seen-mode.txt')}"\n`;
   const fake = makeFakeRex();
   server = await startServer();
   h = await launchWithExtension({
     env: {
       P2C_HOME: p2cHome,
       P2C_CLAUDE_BIN: claude,
-      P2C_OSASCRIPT_BIN: fakeBin('osascript'),
+      P2C_OSASCRIPT_BIN: fakeBin('osascript', snapScript),
       P2C_OPEN_BIN: fakeBin('open'),
       P2C_DESKTOP_APP: dir,
       ...fake.env,
@@ -101,8 +102,9 @@ test('desk-d: choosing desktop logs both calls and shows "Copied. Paste in Claud
   assert.match(osa, /^-l JavaScript -e ObjC\.import\('AppKit'\);/);
   assert.ok(!osa.includes('make this blue'));
   const msg = /(\S+\/message\.txt)$/.exec(osa)[1];
-  assert.ok(readFileSync(msg, 'utf8').startsWith('make this blue\n\n<picked-element'));
-  assert.equal(statSync(msg).mode & 0o777, 0o600);
+  assert.ok(readFileSync(join(dir, 'seen-message.txt'), 'utf8').startsWith('make this blue\n\n<picked-element'));
+  assert.equal(Number(readFileSync(join(dir, 'seen-mode.txt'), 'utf8')), 0o600);
+  assert.equal(existsSync(msg), false, 'message.txt was deleted after send');
   assert.deepEqual(logOf('open.log'), ['-b com.anthropic.claudefordesktop']);
   await waitFor(() => !promptFrame(page), { timeout: 3000, what: 'iframe to close' });
   const log = readFileSync(join(p2cHome, 'bridge.log'), 'utf8');

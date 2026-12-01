@@ -354,6 +354,33 @@ test('d7: a slow cancel that matched does not forget the next pick', async () =>
   await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
 });
 
+// After a service worker restart, staging is empty while the saved pick is still in chrome.storage.session.
+// Starting a new picker cancels the old one (naming its token); pressing Esc while hovering must not wipe
+// pending:<tab> before the old cancel reads and discards the pick.
+test('d8: hover Esc after a service worker restart does not forget an earlier pick before it is discarded', async () => {
+  await page.reload();
+  const known = pickDirs();
+  const { frame } = await pickCard(page, server.url);
+  const fresh = pickDirs().filter((n) => !known.includes(n));
+  assert.equal(fresh.length, 1);
+  await restartSw(() => frame.evaluate(() => chrome.runtime.sendMessage({ tabId, type: 'getPick' })));
+  await h.sw.evaluate(() => {
+    const store = chrome.storage.session;
+    const orig = store.get.bind(store);
+    store.get = async (...args) => {
+      if (typeof args[0] !== 'string' || !args[0].startsWith('pending:')) return orig(...args);
+      store.get = orig; // slows only the old picker's cancel lookup; hover-Esc arrives meanwhile
+      await new Promise((r) => setTimeout(r, 1000));
+      return orig(...args);
+    };
+  });
+  await startPicker(server.url);
+  await hoverCard(page);
+  await page.keyboard.press('Escape');
+  await waitFor(() => page.evaluate(() => !document.querySelector('[data-p2c-rect]')), { what: 'overlay removal' });
+  await waitFor(() => !pickDirs().includes(fresh[0]), { timeout: 5000, what: 'earlier pick folder deletion' });
+});
+
 // Stale-pick tests (security-fix-1). "slowNative" delays the first native message with the given op.
 const slowNative = (op, ms) =>
   h.sw.evaluate(
