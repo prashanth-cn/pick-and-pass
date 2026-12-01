@@ -69,6 +69,10 @@ smoke-mod *args:
 smoke-desktop:
     node tests/smoke/desktop.mjs
 
+# Print a command that starts Claude through bridge/launch.mjs; paste it in a terminal (owner only)
+smoke-launch:
+    node tests/smoke/launch.mjs
+
 # Remove test output (the land step calls this with --all after a lock file change)
 clean *args:
     rm -rf test-results

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { claudeUsable } from './claude-bin.mjs';
 import { loadConfig, VERSION } from './config.mjs';
+import { sweepLaunches } from './launch-file.mjs';
 import { log } from './log.mjs';
 import { buildMessage } from './message.mjs';
 import { readOne, writeOne } from './protocol.mjs';
@@ -98,6 +99,9 @@ export async function handle(req, ctx) {
     } catch {}
     try {
       sweepMod(ctx.config.home, ctx.now());
+    } catch {}
+    try {
+      sweepLaunches(ctx.config.home, ctx.now().getTime());
     } catch {}
     reply = await dispatch(req, ctx);
   } catch (err) {
