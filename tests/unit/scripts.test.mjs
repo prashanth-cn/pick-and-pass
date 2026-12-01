@@ -342,3 +342,52 @@ test('sec-b: hits are printed as file and line, never the matched text', async (
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('sr6-secrets: secrets-scan catches staged-only secrets, merge-commit secrets, and modern formats', async () => {
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const script = join(import.meta.dirname, '..', '..', 'scripts', 'secrets-scan.sh');
+  const dir = mkdtempSync(join(tmpdir(), 'secrets-scan-sr6-'));
+  try {
+    const g = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+    g('init', '-q', '-b', 'main');
+    g('config', 'user.email', 't@example.com');
+    g('config', 'user.name', 't');
+    g('config', 'commit.gpgsign', 'false');
+    writeFileSync(join(dir, 'base.txt'), 'clean\n');
+    g('add', '-A');
+    g('commit', '-q', '-m', 'init');
+    // Staged-only secret (working tree reverted to clean)
+    const pat = `${'github'}_${'pat'}_${'a'.repeat(30)}`;
+    writeFileSync(join(dir, 'base.txt'), `${pat}\n`);
+    g('add', 'base.txt');
+    writeFileSync(join(dir, 'base.txt'), 'clean\n');
+    const stagedRun = spawnSync('bash', [script], { cwd: dir, encoding: 'utf8' });
+    assert.equal(stagedRun.status, 1, 'staged-only secret missed');
+    assert.ok(!stagedRun.stdout.includes(pat));
+    g('checkout', '--', 'base.txt');
+    g('reset', '-q', 'HEAD');
+    // Merge-commit-only secret (added in a merge commit, then removed on main)
+    g('checkout', '-q', '-b', 'side');
+    writeFileSync(join(dir, 'side.txt'), 'ok\n');
+    g('add', '-A');
+    g('commit', '-q', '-m', 'side');
+    g('checkout', '-q', 'main');
+    writeFileSync(join(dir, 'main.txt'), 'ok\n');
+    g('add', '-A');
+    g('commit', '-q', '-m', 'main');
+    g('merge', '--no-ff', '--no-commit', 'side');
+    const pgp = `${'-----BEGIN'} PGP ${'PRIVATE KEY BLOCK-----'}`;
+    writeFileSync(join(dir, 'merge.txt'), `${pgp}\n`);
+    g('add', 'merge.txt');
+    g('commit', '-q', '-m', 'merge with secret');
+    rmSync(join(dir, 'merge.txt'));
+    g('add', '-A');
+    g('commit', '-q', '-m', 'remove secret');
+    const mergeRun = spawnSync('bash', [script], { cwd: dir, encoding: 'utf8' });
+    assert.equal(mergeRun.status, 1, 'merge-commit secret missed');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

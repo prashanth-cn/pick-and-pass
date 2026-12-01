@@ -5,3 +5,5 @@ bridge/host.sh
 test-results/
 mod/.claude-plugin/types/
 dist/
+.DS_Store
+Thumbs.db

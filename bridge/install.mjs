@@ -307,6 +307,7 @@ export function versionAtLeast(v, min) {
 // Absolute path of a program as the login shell sees it, or null.
 // darwin keeps zsh; linux uses the user's shell; win32 uses where.exe. Returns [file, args].
 export function whichArgs(platform, shell, name) {
+  if (typeof name !== 'string' || !/^[A-Za-z0-9._-]+$/.test(name)) throw new Error('program name is invalid');
   if (platform === 'win32') return ['where.exe', [name]];
   if (platform === 'darwin') return ['/bin/zsh', ['-lc', `command -v ${name}`]];
   return [shell || '/bin/sh', ['-lc', `command -v ${name}`]];

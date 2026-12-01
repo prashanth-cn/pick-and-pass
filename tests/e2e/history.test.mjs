@@ -645,14 +645,16 @@ test('guard-a: a message from the picker content script, or from the prompt page
   const ops = (await nativeCalls()).map((c) => c.op);
   assert.equal(ops.includes('discard'), false);
   assert.equal(ops.includes('targets'), false);
-  // the prompt page may ask for targets but not discard
+  // a bare prompt page (no pick nonce) may ask for neither discard nor targets (SR6 Ext-B1); history.html may ask for targets
   const pp = await h.context.newPage();
   await pp.goto(`chrome-extension://${h.extensionId}/prompt.html`);
   const viaPrompt = (type) =>
     pp.evaluate((type) => chrome.runtime.sendMessage({ type, pickId: '20260101-000000-abcdef' }), type);
   assert.equal((await viaPrompt('discard')).ok, false);
-  assert.equal((await viaPrompt('targets')).ok, true);
+  assert.equal((await viaPrompt('targets')).ok, false);
   await pp.close();
+  await openHistory();
+  assert.equal((await hp.evaluate(() => chrome.runtime.sendMessage({ type: 'targets' }))).ok, true);
 });
 
 test("page-j: Delete discards the send's own resend copy; the shared pick goes only with its last send", async () => {

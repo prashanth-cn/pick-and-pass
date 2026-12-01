@@ -309,3 +309,32 @@ test('mod-ended: a tick after session end does not revive the heartbeat', async 
     Date.now = realNow;
   }
 });
+
+test('sr6-mod-limits: oversized inbox file is refused without reading; tags/bidi rejected; macOS Library/Caches detected', async () => {
+  const { MAX_FILE_BYTES, parseMessage } = await import('../../mod/hooks/register.mjs');
+  // Unicode tags and bidi overrides are rejected by parseMessage
+  for (const bad of ['hi\u{E0041}there', 'hi\u202Ethere', 'hi\u2066there']) {
+    assert.equal(
+      parseMessage(M1, JSON.stringify({ v: 1, id: M1, text: bad, submit: true, expiresAt: Date.now() + 5000 })),
+      null,
+    );
+  }
+  // Oversized inbox file rejected via entry.size before reading
+  const { s, inbox, ack } = setup();
+  await s.start();
+  writeFileSync(join(inbox, `${M1}.json`), 'x'.repeat(MAX_FILE_BYTES + 10));
+  await s.fire();
+  assert.deepEqual(ack(M1), { v: 1, id: M1, ok: false, error: 'the message was malformed' });
+  // macOS detection uses ~/Library/Caches even when pick-to-claude was removed; relative P2C_HOME/HOME ignored
+  const home = mkdtempSync(join(tmpdir(), 'p2c-macroot-'));
+  const mk = (env, caches) => ({
+    env: { get: async (n) => env[n] },
+    fs: { exists: async (p) => caches && p === `${home}/Library/Caches` },
+  });
+  assert.equal(await modRoot(mk({}, true), home), `${home}/Library/Caches/pick-to-claude/mod`);
+  assert.equal(
+    await modRoot(mk({ P2C_HOME: 'relative/path' }, true), home),
+    `${home}/Library/Caches/pick-to-claude/mod`,
+  );
+  assert.equal(await modRoot(mk({}, false), 'relative/home'), '');
+});

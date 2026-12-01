@@ -11,12 +11,12 @@ Pick to Claude is a Chrome extension with a small helper program (the bridge) on
 ## What is stored, and where
 
 1. Browser storage (`chrome.storage.local`, in your browser profile): your settings (submit option, chart-library option, history on or off, history days, pick retention days, the last Rex model and effort), the time of your 20 most recent targets, and the position of the prompt frame. `chrome.storage.session` keeps the pick in progress until the browser closes.
-2. History (IndexedDB in the extension's own storage, in your browser profile; page scripts cannot read it): each send with its prompt, target, the site's origin, the time and the status, and each picked page's full address, screenshot thumbnail, screenshot, HTML, text, styles and image (an image over 2 MB is not kept). It is kept for 30 days by default (you can set 1 to 365), at most 500 sends and 200 MB. You can turn history off or clear it on the options page and the history page.
+2. History (IndexedDB in the extension's own storage, in your browser profile; page scripts cannot read it): each send with its prompt, target, the site's origin, attachment names and sizes, the time, status and any status note, and each picked page's full address, frame and chart metadata, screenshot thumbnail, screenshot, HTML, text, styles and image (an image over 2 MB is not kept). It is kept for 30 days by default (you can set 1 to 365), at most 500 sends and 200 MB. You can turn history off on the options page and delete entries on the history page.
 3. Bridge files, in one private folder on your computer (`~/Library/Caches/pick-to-claude` on macOS; the XDG cache folder on Linux; a folder under your local app data on Windows):
    - `picks/`: one folder per pick with the screenshot, the page data, the original image and any files you attached (at most 5 files, 20 MB in total). Folders are deleted after 7 days by default (you can set 1 to 30), and when you cancel.
-   - `mod/`: the Claude Code mod's session files and the message inbox. A message and its confirmation are deleted when the send ends; session files are deleted when the session ends or after a day; inbox files after an hour.
+   - `mod/`: the Claude Code mod's session files and the message inbox. A message and its confirmation are deleted when the send ends; ended or day-old session files are removed on the bridge's next sweep; inbox files after an hour.
    - `bridge.log`: time, operation, duration, success, target kind, the site's origin and an error text. It never holds your prompt, page text or HTML, or a page address beyond its origin.
-   Folders are private to your user account (mode 0700); files the bridge writes are 0600.
+   Folders are private to your user account (mode 0700); files the bridge writes are 0600 (on Windows those modes are not applied; the folder sits under your own user profile).
 
 ## Control and removal
 

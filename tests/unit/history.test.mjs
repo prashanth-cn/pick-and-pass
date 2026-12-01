@@ -76,6 +76,13 @@ test('hist-c: pruneSelect by days, by count, by bytes, and orphan picks', () => 
     pruneSelect([send(1, 2 * H, 'a')], [pick('a', 2 * H, 60), pick('fresh', H / 2, 60)], { ...opts, maxBytes: 100 }),
     { sendIds: [1], pickIds: ['a'] },
   );
+  // SR6 (Ext-M1): fresh sends (< 1 h) exceeding maxBytes evict only the oldest sends and their picks, not all history
+  const freshSends = [send(1, 30 * 60e3, 'a'), send(2, 20 * 60e3, 'b'), send(3, 10 * 60e3, 'c')];
+  const freshPicks = [pick('a', 30 * 60e3, 60), pick('b', 20 * 60e3, 60), pick('c', 10 * 60e3, 60)];
+  assert.deepEqual(pruneSelect(freshSends, freshPicks, { ...opts, maxBytes: 100 }), {
+    sendIds: [1, 2],
+    pickIds: ['a', 'b'],
+  });
 });
 
 test('hist-h: README states what history keeps', () => {
