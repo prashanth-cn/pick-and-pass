@@ -496,11 +496,16 @@ test('inj-g: the desktop message.txt holds the built message: one block, no esca
     const dir = mkdtempSync(join(tmpdir(), 'p2c-injdesk-'));
     const prompt = `before ${evil} after`;
     const text = build(base({ url: `https://e.com/${evil}` }), prompt);
+    let seen;
     const ctx = {
-      run: async () => ({ code: 0, stdout: 'ok', stderr: '' }),
+      run: async (file) => {
+        if (file === 'osascript') seen = readFileSync(join(dir, 'message.txt'), 'utf8');
+        return { code: 0, stdout: 'ok', stderr: '' };
+      },
       config: { bins: { osascript: 'osascript', open: 'open' } },
     };
     await desktopSend(ctx, { kind: 'desktop' }, { text, dir });
-    assertSafe(readFileSync(join(dir, 'message.txt'), 'utf8'), prompt);
+    assert.equal(typeof seen, 'string');
+    assertSafe(seen, prompt);
   }
 });

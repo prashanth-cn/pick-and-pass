@@ -27,8 +27,8 @@ export async function launchWithExtension({ env: extraEnv = {}, headless = true,
   const id = idFromKey(manifest.key);
   const hostSh = join(root, 'host.sh');
   const exports = Object.entries(env).map(([k, v]) => `export ${k}='${String(v).replaceAll("'", "'\\''")}'\n`);
-  writeFileSync(hostSh, `#!/bin/sh\n${exports.join('')}exec "${process.execPath}" "${BRIDGE}" "$@"\n`);
-  chmodSync(hostSh, 0o755);
+  writeFileSync(hostSh, `#!/bin/sh\n${exports.join('')}exec "${process.execPath}" "${BRIDGE}" "$@"\n`, { mode: 0o700 });
+  chmodSync(hostSh, 0o700);
   const hostDir = nmhDir ?? join(userDataDir, 'NativeMessagingHosts');
   mkdirSync(hostDir, { recursive: true });
   const hostManifest = join(hostDir, `${NAME}.json`);
