@@ -1,9 +1,21 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { detectTerminals, findTerminals, terminalList } from '../../bridge/targets/terminals.mjs';
+import {
+  checkPaths,
+  commandFor,
+  detectTerminals,
+  findTerminals,
+  ITERM_JXA,
+  SPACE_PATH,
+  shellCommand,
+  TERMINAL_JXA,
+  terminalList,
+  UNSAFE_PATH,
+} from '../../bridge/targets/terminals.mjs';
 import { binEnv, TERMINAL_IDS, TERMINALS, terminalBins } from '../../bridge/terminal-list.mjs';
 
 function makeBin(dir, name, mode = 0o755) {
@@ -152,4 +164,223 @@ test('td-i: nothing installed gives [] and no command runs', async () => {
   });
   assert.deepEqual(res, []);
   assert.equal(calls.length, 0);
+});
+
+const PICK_ID = '20261127-120000-abcdef';
+const TOKEN = '0123456789abcdef';
+
+test('tc-a: shellCommand is exactly the two quoted paths, the pick id and the token', () => {
+  const cmd = shellCommand({
+    node: '/opt/homebrew/bin/node',
+    launch: '/Users/me/Library/Application Support/pick-to-claude/bridge/launch.mjs',
+    pickId: PICK_ID,
+    token: TOKEN,
+  });
+  assert.equal(
+    cmd,
+    `'/opt/homebrew/bin/node' '/Users/me/Library/Application Support/pick-to-claude/bridge/launch.mjs' ${PICK_ID} ${TOKEN}`,
+  );
+});
+
+test('tc-b: checkPaths and shellCommand refuse unsafe characters, relative paths, and bad pickId/token', () => {
+  const badChars = [
+    "'",
+    '"',
+    '$',
+    '`',
+    '\\',
+    '\n',
+    '\t',
+    ';',
+    '&',
+    '|',
+    '*',
+    '?',
+    '~',
+    '!',
+    '#',
+    '(',
+    ')',
+    '<',
+    '>',
+    '{',
+    '}',
+    '[',
+    ']',
+    '%',
+    '\x1b',
+    '\u202e',
+  ];
+  for (const ch of badChars) {
+    assert.throws(() => checkPaths('posix', [`/a${ch}b`]), { message: UNSAFE_PATH }, JSON.stringify(ch));
+    assert.throws(
+      () => shellCommand({ node: `/a${ch}b`, launch: '/ok/launch.mjs', pickId: PICK_ID, token: TOKEN }),
+      { message: UNSAFE_PATH },
+      `node ${JSON.stringify(ch)}`,
+    );
+    assert.throws(
+      () => shellCommand({ node: '/ok/node', launch: `/a${ch}b`, pickId: PICK_ID, token: TOKEN }),
+      { message: UNSAFE_PATH },
+      `launch ${JSON.stringify(ch)}`,
+    );
+  }
+  assert.throws(() => checkPaths('posix', ['relative/node']), { message: UNSAFE_PATH });
+  assert.throws(() => shellCommand({ node: '/ok/node', launch: '/ok/launch.mjs', pickId: 'bad', token: TOKEN }), {
+    message: 'launch id is invalid',
+  });
+  assert.throws(() => shellCommand({ node: '/ok/node', launch: '/ok/launch.mjs', pickId: PICK_ID, token: 'bad' }), {
+    message: 'launch id is invalid',
+  });
+});
+
+test('tc-c: the command string parses to exactly [launch, pickId, token] in real shells', () => {
+  const base = mkdtempSync(join(tmpdir(), 'p2c-shell-'));
+  const tricky = join(base, 'p2c q é@+,=-x');
+  mkdirSync(tricky, { recursive: true });
+  const fakeNode = join(tricky, 'node');
+  writeFileSync(fakeNode, '#!/bin/sh\nprintf \'%s\\0\' "$@"\n');
+  chmodSync(fakeNode, 0o755);
+  const launch = join(tricky, 'Application Support', 'launch.mjs');
+  const cmd = shellCommand({ node: fakeNode, launch, pickId: PICK_ID, token: TOKEN });
+
+  assert.equal(existsSync('/bin/sh'), true, '/bin/sh must exist');
+  const shells = [
+    ['/bin/sh', ['-c', cmd]],
+    ['/bin/bash', ['--norc', '--noprofile', '-c', cmd]],
+    ['/bin/zsh', ['-f', '-c', cmd]],
+  ];
+  for (const dir of ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']) {
+    const fish = join(dir, 'fish');
+    if (existsSync(fish)) {
+      shells.push([fish, ['--no-config', '-c', cmd]]);
+      break;
+    }
+  }
+  for (const [sh, args] of shells) {
+    if (!existsSync(sh)) continue;
+    const out = execFileSync(sh, args, { encoding: 'utf8' });
+    assert.deepEqual(out.split('\0').slice(0, -1), [launch, PICK_ID, TOKEN], sh);
+  }
+});
+
+test('tc-d: commandFor gives the exact via, file and args for every row of the table, plus rex throws', () => {
+  const bins = { osascript: '/usr/bin/osascript', open: '/usr/bin/open' };
+  const node = '/opt/homebrew/bin/node';
+  const launch = '/Users/me/Application Support/launch.mjs';
+  const argv = [node, launch, PICK_ID, TOKEN];
+  const cmd = shellCommand({ node, launch, pickId: PICK_ID, token: TOKEN });
+  const base = { bins, node, launch, pickId: PICK_ID, token: TOKEN };
+
+  assert.deepEqual(
+    commandFor({ id: 'terminal', app: '/System/Applications/Utilities/Terminal.app' }, { ...base, platform: 'darwin' }),
+    {
+      via: 'run',
+      file: bins.osascript,
+      args: ['-l', 'JavaScript', '-e', TERMINAL_JXA, cmd],
+    },
+  );
+  assert.deepEqual(commandFor({ id: 'iterm2', app: '/Applications/iTerm.app' }, { ...base, platform: 'darwin' }), {
+    via: 'run',
+    file: bins.osascript,
+    args: ['-l', 'JavaScript', '-e', ITERM_JXA, cmd],
+  });
+  assert.deepEqual(commandFor({ id: 'ghostty', app: '/Applications/Ghostty.app' }, { ...base, platform: 'darwin' }), {
+    via: 'run',
+    file: bins.open,
+    args: ['-na', '/Applications/Ghostty.app', '--args', '-e', ...argv],
+  });
+  assert.deepEqual(commandFor({ id: 'kitty', app: '/Applications/kitty.app' }, { ...base, platform: 'darwin' }), {
+    via: 'run',
+    file: bins.open,
+    args: ['-na', '/Applications/kitty.app', '--args', ...argv],
+  });
+  assert.deepEqual(commandFor({ id: 'wezterm', app: '/Applications/WezTerm.app' }, { ...base, platform: 'darwin' }), {
+    via: 'run',
+    file: bins.open,
+    args: ['-na', '/Applications/WezTerm.app', '--args', 'start', '--', ...argv],
+  });
+  for (const platform of ['darwin', 'linux']) {
+    assert.deepEqual(commandFor({ id: 'tmux', bin: '/usr/bin/tmux' }, { ...base, platform }), {
+      via: 'run',
+      file: '/usr/bin/tmux',
+      args: ['new-window', cmd],
+    });
+  }
+  assert.deepEqual(commandFor({ id: 'ghostty', bin: '/usr/bin/ghostty' }, { ...base, platform: 'linux' }), {
+    via: 'detach',
+    file: '/usr/bin/ghostty',
+    args: ['-e', ...argv],
+  });
+  assert.deepEqual(commandFor({ id: 'kitty', bin: '/usr/bin/kitty' }, { ...base, platform: 'linux' }), {
+    via: 'detach',
+    file: '/usr/bin/kitty',
+    args: argv,
+  });
+  assert.deepEqual(commandFor({ id: 'wezterm', bin: '/usr/bin/wezterm' }, { ...base, platform: 'linux' }), {
+    via: 'detach',
+    file: '/usr/bin/wezterm',
+    args: ['start', '--', ...argv],
+  });
+  assert.deepEqual(
+    commandFor({ id: 'gnome-terminal', bin: '/usr/bin/gnome-terminal' }, { ...base, platform: 'linux' }),
+    {
+      via: 'detach',
+      file: '/usr/bin/gnome-terminal',
+      args: ['--', ...argv],
+    },
+  );
+  assert.deepEqual(commandFor({ id: 'konsole', bin: '/usr/bin/konsole' }, { ...base, platform: 'linux' }), {
+    via: 'detach',
+    file: '/usr/bin/konsole',
+    args: ['-e', ...argv],
+  });
+  const noSpace = { ...base, node: '/usr/bin/node', launch: '/opt/p2c/launch.mjs', platform: 'linux' };
+  assert.deepEqual(commandFor({ id: 'x-terminal-emulator', bin: '/usr/bin/x-terminal-emulator' }, noSpace), {
+    via: 'detach',
+    file: '/usr/bin/x-terminal-emulator',
+    args: ['-e', '/usr/bin/node', '/opt/p2c/launch.mjs', PICK_ID, TOKEN],
+  });
+  const winBase = {
+    bins,
+    platform: 'win32',
+    node: 'C:\\Program Files\\nodejs\\node.exe',
+    launch: 'C:\\Users\\me\\AppData\\Local\\pick-to-claude\\bridge\\launch.mjs',
+    pickId: PICK_ID,
+    token: TOKEN,
+  };
+  assert.deepEqual(commandFor({ id: 'wezterm', bin: 'C:\\WezTerm\\wezterm.exe' }, winBase), {
+    via: 'detach',
+    file: 'C:\\WezTerm\\wezterm.exe',
+    args: ['start', '--', winBase.node, winBase.launch, PICK_ID, TOKEN],
+  });
+  assert.deepEqual(commandFor({ id: 'wt', bin: 'C:\\WindowsApps\\wt.exe' }, winBase), {
+    via: 'detach',
+    file: 'C:\\WindowsApps\\wt.exe',
+    args: ['-w', 'new', 'new-tab', winBase.node, winBase.launch, PICK_ID, TOKEN],
+  });
+  assert.throws(() => commandFor({ id: 'rex' }, { ...base, platform: 'darwin' }), {
+    message: 'Rex starts through rex.newSession',
+  });
+});
+
+test('tc-e: x-terminal-emulator refuses a path with a space with SPACE_PATH; gnome-terminal accepts it', () => {
+  const opts = {
+    platform: 'linux',
+    bins: {},
+    node: '/usr/bin/node',
+    launch: '/home/me/my bridge/launch.mjs',
+    pickId: PICK_ID,
+    token: TOKEN,
+  };
+  assert.throws(() => commandFor({ id: 'x-terminal-emulator', bin: '/usr/bin/x-terminal-emulator' }, opts), {
+    message: SPACE_PATH,
+  });
+  assert.equal(commandFor({ id: 'gnome-terminal', bin: '/usr/bin/gnome-terminal' }, opts).via, 'detach');
+});
+
+test('tc-f: win32 accepts C:\\Program Files (x86)\\nodejs\\node.exe and refuses ; % & "', () => {
+  checkPaths('win32', ['C:\\Program Files (x86)\\nodejs\\node.exe', 'D:\\bridge\\launch.mjs']);
+  for (const ch of [';', '%', '&', '"']) {
+    assert.throws(() => checkPaths('win32', [`C:\\dir${ch}x\\node.exe`]), { message: UNSAFE_PATH }, ch);
+  }
 });
