@@ -7,7 +7,7 @@ import { sweepLaunches } from './launch-file.mjs';
 import { log } from './log.mjs';
 import { buildMessage } from './message.mjs';
 import { readOne, writeOne } from './protocol.mjs';
-import { run } from './run.mjs';
+import { run, spawnDetached } from './run.mjs';
 import { addAttachment, discard, loadPick, pickDir, removeAttachment, stage, sweep, touch } from './store.mjs';
 import { listTargets, sendTo } from './targets/index.mjs';
 import { sweepMod } from './targets/mod.mjs';
@@ -21,6 +21,11 @@ const ERROR_CLASSES = [
   [/^rex not found$/, 'rex not found'],
   [/^rex \S+ failed: /, 'rex failed'],
   [/^rex \S+ returned text that is not JSON$/, 'rex output is not JSON'],
+  [/ is not available on this computer\.$/, 'terminal not available'],
+  [/^Could not open /, 'terminal did not open'],
+  [/ did not start Claude within \d+ s/, 'terminal did not start claude'],
+  [/^macOS did not allow your browser to control /, 'automation not allowed'],
+  [/^Cannot start a terminal: /, 'unsafe bridge path'],
   [/ could not run: timed out$/, 'a program timed out'],
   [/ could not run: /, 'a program could not run'],
   [/^That pane is no longer running Claude Code/, 'pane not running Claude'],
@@ -69,7 +74,7 @@ async function dispatch(req, ctx) {
       const pick = loadPick(config.home, req.pickId);
       const dir = pickDir(config.home, req.pickId);
       const text = buildMessage({ prompt: req.prompt, ctx: pick, dir });
-      const out = await sendTo(ctx, req.target, { text, pick, dir, submit: req.submit });
+      const out = await sendTo(ctx, req.target, { text, pick, dir, pickId: req.pickId, submit: req.submit });
       touch(config.home, req.pickId, ctx.now());
       return { ok: true, ...out };
     }
@@ -134,7 +139,7 @@ export async function handle(req, ctx) {
 
 export async function main() {
   const config = loadConfig();
-  const ctx = { config, run, log, now: () => new Date() };
+  const ctx = { config, run, spawnDetached, log, now: () => new Date() };
   if (!config.extensionIds.some((id) => process.argv[2] === `chrome-extension://${id}/`)) {
     await writeOne(process.stdout, { ok: false, error: 'unknown caller' });
     return;

@@ -129,3 +129,39 @@ test('sendTo routes a mod target to the mod mailbox, not to rex', async () => {
   await assert.rejects(sendTo(ctx, { kind: 'mod', modId: MOD }, { text: 't', submit: true }), /no longer running/);
   assert.equal(f.calls.length, 0);
 });
+
+test('ts-i: sendTo sends terminal iterm2 to start, and no terminal or rex to rex.newSession; on win32 terminal wt goes to start and rex is refused', async () => {
+  const f = fakeRun();
+  const ctx = setup(f);
+  const home = ctx.config.home;
+  // iterm2 routes to terminals.start (fails with iTerm2 not available, never calls rex)
+  await assert.rejects(
+    sendTo(
+      ctx,
+      { kind: 'new-session', terminal: 'iterm2', cwd: home },
+      { text: 't', dir: home, pickId: '20261127-120000-abcdef' },
+    ),
+    /iTerm2 is not available on this computer\./,
+  );
+  assert.equal(f.calls.length, 0);
+  // no terminal or rex routes to rex.newSession (fails on claude not found before rex)
+  await assert.rejects(sendTo(ctx, { kind: 'new-session', cwd: home }, { text: 't', dir: home }), /claude not found/);
+  await assert.rejects(
+    sendTo(ctx, { kind: 'new-session', terminal: 'rex', cwd: home }, { text: 't', dir: home }),
+    /claude not found/,
+  );
+  // win32: terminal wt routes to terminals.start, while rex (or omitted) is refused on Windows
+  const winCtx = { ...ctx, platform: 'win32' };
+  await assert.rejects(
+    sendTo(
+      winCtx,
+      { kind: 'new-session', terminal: 'wt', cwd: home },
+      { text: 't', dir: home, pickId: '20261127-120000-abcdef' },
+    ),
+    /Windows Terminal is not available on this computer\./,
+  );
+  await assert.rejects(
+    sendTo(winCtx, { kind: 'new-session', terminal: 'rex', cwd: home }, { text: 't', dir: home }),
+    /not available on Windows/,
+  );
+});

@@ -1,11 +1,18 @@
 // Detecting terminals that can start a new Claude session (D6). No PATH search at run time: macOS apps are found
 // as bundles in config.appDirs, and CLIs only as absolute executable paths in config.bins (written by install or env).
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { binUsable } from '../claude-bin.mjs';
-import { LAUNCH_TOKEN } from '../launch-file.mjs';
+import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { binUsable, claudeUsable } from '../claude-bin.mjs';
+import { cancelLaunch, LAUNCH_TOKEN, LAUNCH_TTL_MS, launchPending, newToken, writeLaunch } from '../launch-file.mjs';
+import { field } from '../message.mjs';
+import { promptArg, resolveCwd, sessionFlags } from '../session.mjs';
 import { TERMINALS } from '../terminal-list.mjs';
 import { isPickId } from '../validate.mjs';
+
+const LAUNCH = fileURLToPath(new URL('../launch.mjs', import.meta.url));
+const POLL_MS = 100;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const LINUX_GUI = new Set(['ghostty', 'kitty', 'wezterm', 'gnome-terminal', 'konsole']);
 
@@ -115,3 +122,60 @@ export async function detectTerminals(ctx) {
 }
 
 export const terminalList = (found) => found.map(({ id, name }) => ({ id, name }));
+
+export async function start(ctx, target, { text, dir, pickId }) {
+  const platform = ctx.platform ?? process.platform;
+  const spec = TERMINALS.find((t) => t.id === target.terminal);
+  const found = spec ? (await detectTerminals(ctx)).find((t) => t.id === spec.id) : undefined;
+  if (!found) throw new Error(`${spec?.name ?? target.terminal} is not available on this computer.`);
+  if (!claudeUsable(ctx.config.bins.claude)) throw new Error('claude not found');
+  const { cwd, realCwd } = await resolveCwd(target.cwd);
+  sessionFlags(target);
+  const token = newToken();
+  const cmd = commandFor(found, {
+    platform,
+    bins: ctx.config.bins,
+    node: ctx.node ?? process.execPath,
+    launch: ctx.launch ?? LAUNCH,
+    pickId,
+    token,
+  });
+  const detail = `Started Claude in ${field(basename(cwd) || cwd, 200)} (${spec.name})`;
+  writeLaunch(dir, token, {
+    v: 1,
+    cwd: realCwd,
+    ...(target.model && { model: target.model }),
+    ...(target.effort && { effort: target.effort }),
+    text: promptArg(text),
+    expiresAt: (ctx.now ? ctx.now().getTime() : Date.now()) + LAUNCH_TTL_MS,
+  });
+  const wait = ctx.config.launchWaitMs ?? 20000;
+  try {
+    if (cmd.via === 'run') {
+      const r = await ctx.run(cmd.file, cmd.args, { timeoutMs: wait });
+      if (r.code !== 0 && launchPending(dir, token)) {
+        if (platform === 'darwin' && r.stderr.includes('-1743')) {
+          throw new Error(
+            `macOS did not allow your browser to control ${spec.name}. Allow it in System Settings > Privacy & Security > Automation, then send again.`,
+          );
+        }
+        throw new Error(`Could not open ${spec.name}: ${r.stderr.trim().slice(0, 300) || `exit code ${r.code}`}`);
+      }
+    } else {
+      await ctx.spawnDetached(cmd.file, cmd.args);
+    }
+    for (let waited = 0; waited < wait; waited += POLL_MS) {
+      if (!launchPending(dir, token)) return { detail };
+      await (ctx.sleep ?? sleep)(POLL_MS);
+    }
+    if (!launchPending(dir, token)) return { detail };
+    if (cancelLaunch(dir, token)) {
+      throw new Error(
+        `${spec.name} did not start Claude within ${Math.ceil(wait / 1000)} s, so the launch was cancelled. Check ${spec.name}, then send again.`,
+      );
+    }
+    return { detail };
+  } finally {
+    cancelLaunch(dir, token);
+  }
+}

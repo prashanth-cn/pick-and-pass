@@ -417,3 +417,38 @@ test('log-b: a validation error is still logged as is', async () => {
   await handle({ op: 'send', pickId: 'bad', prompt: 'p', target: { kind: 'desktop' }, submit: true }, ctx);
   assert.ok(readFileSync(join(home, 'bridge.log'), 'utf8').includes('"error":"pickId is invalid"'));
 });
+
+test('ts-k: a timed-out terminal send logs "terminal did not start claude", never the folder or stderr', async () => {
+  const { chmodSync } = await import('node:fs');
+  const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
+  const { ctx } = ctxWith(home);
+  const apps = mkdtempSync(join(tmpdir(), 'p2c-apps-'));
+  mkdirSync(join(apps, 'Terminal.app'));
+  const claude = join(home, 'claude');
+  writeFileSync(claude, '#!/bin/sh\nexit 0\n');
+  chmodSync(claude, 0o755);
+  const secretCwd = join(home, 'SECRET_FOLDER');
+  mkdirSync(secretCwd);
+  ctx.platform = 'darwin';
+  ctx.config.appDirs = [apps];
+  ctx.config.launchWaitMs = 200;
+  ctx.config.bins = { ...ctx.config.bins, claude, osascript: '/usr/bin/osascript', open: '/usr/bin/open' };
+  ctx.run = async () => ({ code: 0, stdout: 'ok', stderr: 'SECRET_STDERR' });
+  const staged = await handle({ op: 'stage', pick: stagePick() }, ctx);
+  const reply = await handle(
+    {
+      op: 'send',
+      pickId: staged.pickId,
+      prompt: 'hi',
+      target: { kind: 'new-session', terminal: 'terminal', cwd: secretCwd },
+      submit: true,
+    },
+    ctx,
+  );
+  assert.equal(reply.ok, false);
+  assert.match(reply.error, /Terminal did not start Claude within 1 s/);
+  const logText = readFileSync(join(home, 'bridge.log'), 'utf8');
+  assert.ok(logText.includes('"error":"terminal did not start claude"'), logText);
+  assert.ok(!logText.includes('SECRET_FOLDER'));
+  assert.ok(!logText.includes('SECRET_STDERR'));
+});

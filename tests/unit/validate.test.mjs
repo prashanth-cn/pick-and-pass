@@ -285,3 +285,16 @@ test('sr6-styles: pick.styles refuses non-string or oversized values and keys', 
   rejects({ op: 'stage', pick: pick({ styles: { color: 'x'.repeat(1001) } }) }, /pick\.styles values must be strings/);
   rejects({ op: 'stage', pick: pick({ styles: { ['k'.repeat(101)]: 'red' } }) }, /pick\.styles values must be strings/);
 });
+
+test('ts-j: target.terminal must be a listed id and only for a new session, with the exact texts', () => {
+  const ns = (terminal) => send({ target: { kind: 'new-session', cwd: '/tmp', terminal } });
+  validateRequest(ns('iterm2'));
+  validateRequest(ns('tmux'));
+  rejects(ns('bogus'), /target\.terminal is not supported/);
+  rejects(ns(123), /target\.terminal is not supported/);
+  rejects(send({ target: { kind: 'desktop', terminal: 'terminal' } }), /target\.terminal is only for a new session/);
+  rejects(
+    send({ target: { kind: 'rex-pane', blockId: BLOCK, sessionId: SESSION, terminal: 'rex' } }),
+    /target\.terminal is only for a new session/,
+  );
+});
