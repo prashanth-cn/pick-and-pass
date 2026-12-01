@@ -112,6 +112,27 @@ if ! $dry; then
     trap 'rm -f "$state/lock"' EXIT
     # A refused run leaves the old summary alone; this one drops it and the text verdicts before any check.
     rm -f "$summary" "$state/text-verdicts.txt"
+    # Keep a pre-commit hook that refuses commits on release/* in the main folder (lessons.md).
+    hook_dir=$(git config --path core.hooksPath 2>/dev/null || echo "$common/hooks")
+    hook="$hook_dir/pre-commit"
+    marker="# flow-review-release-guard"
+    if [ ! -e "$hook" ] || grep -qF "$marker" "$hook" 2>/dev/null; then
+        mkdir -p "$hook_dir"
+        cat >"$hook" <<'EOF'
+#!/usr/bin/env bash
+# flow-review-release-guard: installed by scripts/review.sh
+branch=$(git symbolic-ref -q --short HEAD 2>/dev/null || true)
+case "$branch" in
+release/*)
+    if [ "$(cd "$(git rev-parse --git-dir)" && pwd)" = "$(cd "$(git rev-parse --git-common-dir)" && pwd)" ]; then
+        echo "pre-commit: refusing to commit on $branch in the main folder (a review is using it)" >&2
+        exit 1
+    fi
+    ;;
+esac
+EOF
+        chmod +x "$hook"
+    fi
 fi
 
 # --- 1. preconditions ---

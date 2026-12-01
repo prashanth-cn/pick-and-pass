@@ -482,7 +482,7 @@ test('stale-c: a picker removed during a slow capture leaves no pick behind', as
   await p.close();
 });
 
-test('esc-a: Esc while a send is out is ignored; the pick is sent and kept', async () => {
+test('esc-a: Esc while a send is out closes the prompt at once while the send finishes and keeps the pick', async () => {
   await page.reload();
   await slowNative('send', 1500);
   const known = pickDirs();
@@ -493,14 +493,12 @@ test('esc-a: Esc while a send is out is ignored; the pick is sent and kept', asy
   const writes = writeCalls().length;
   await frame.locator('#prompt').fill('esc during send');
   await frame.locator('#prompt').press('Enter');
+  await frame.waitForFunction(() => document.querySelector('#status').textContent === 'Sending…');
   await frame.locator('#prompt').press('Escape');
-  await waitFor(() => frame.evaluate(() => document.querySelector('#status').textContent === 'Sent to Plan tool'), {
-    what: 'sent status',
-  });
-  assert.equal(writeCalls().length, writes + 1);
-  await sleep(2000);
+  await waitFor(() => !promptFrame(page), { timeout: 1000, what: 'iframe to close immediately' });
+  await waitFor(() => writeCalls().length === writes + 1, { timeout: 5000, what: 'in-flight send to finish' });
+  await sleep(300);
   assert.ok(pickDirs().includes(fresh[0]), 'the pick folder was discarded');
-  await waitFor(() => !promptFrame(page), { what: 'iframe to close' });
 });
 
 test('esc-b: Esc after a send closes the box at once and keeps the pick', async () => {
@@ -2324,6 +2322,62 @@ test('adj-e: a drag that starts outside the box starts a new region', async () =
   }
 });
 
+test('adj-f: Shift+arrow, Alt+arrow shrink, 8 px minimum, viewport edge clamp, tiny-box handles, and scroll mid-adjust', async () => {
+  const p = await canvasPage();
+  try {
+    await p.evaluate(() => {
+      document.body.style.minHeight = '2000px';
+    });
+    const vp = await p.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+    await clickAt(p, BLUE_AT, 'object');
+    const [x0, y0, w0, h0] = await rectNums(p);
+    // Shift+Arrow moves by 10 px
+    await p.keyboard.press('Shift+ArrowRight');
+    await p.keyboard.press('Shift+ArrowDown');
+    await waitFor(async () => near(await rectNums(p), [x0 + 10, y0 + 10, w0, h0], 0.6), { what: 'Shift+Arrow 10 px' });
+    // Alt+ArrowLeft / Alt+ArrowUp shrinks by 1 px (Shift+Alt by 10 px)
+    await p.keyboard.press('Alt+ArrowLeft');
+    await p.keyboard.press('Alt+ArrowUp');
+    await waitFor(async () => near(await rectNums(p), [x0 + 10, y0 + 10, w0 - 1, h0 - 1], 0.6), {
+      what: 'Alt+Arrow shrink',
+    });
+    // Shrink down to 8 px minimum via SE drag past NW
+    const [x1, y1, w1, h1] = await rectNums(p);
+    await drag(p, { x: x1 + w1, y: y1 + h1 }, { x: x1 - 50, y: y1 - 50 });
+    await waitFor(async () => near(await rectNums(p), [x1, y1, 8, 8], 1), { what: '8 px minimum' });
+    // Alt+ArrowLeft cannot shrink below 8 px
+    await p.keyboard.press('Alt+ArrowLeft');
+    await waitFor(async () => near(await rectNums(p), [x1, y1, 8, 8], 1), { what: 'still 8 px' });
+    // On an 8x8 box, dragging the SE handle (shifted outward so it does not overlap NW) grows width & height from SE
+    await drag(p, { x: x1 + 9, y: y1 + 9 }, { x: x1 + 39, y: y1 + 29 });
+    await waitFor(async () => near(await rectNums(p), [x1, y1, 38, 28], 2), { what: 'SE handle on tiny box' });
+    // Clamp at right/bottom viewport edge: moving and resizing never extends past innerWidth/innerHeight
+    const [x2, y2, w2, h2] = await rectNums(p);
+    await drag(p, { x: x2 + w2 / 2, y: y2 + h2 / 2 }, { x: vp.w + 200, y: vp.h + 200 });
+    await waitFor(
+      async () => {
+        const [rx, ry, rw, rh] = await rectNums(p);
+        return rx + rw <= vp.w && ry + rh <= vp.h && rx >= 0 && ry >= 0;
+      },
+      { what: 'edge clamp move' },
+    );
+    const [ex, ey, ew, eh] = await rectNums(p);
+    await drag(p, { x: ex + ew, y: ey + eh }, { x: vp.w + 100, y: vp.h + 100 });
+    const [cx, cy, cw, ch] = await rectNums(p);
+    assert.ok(cx >= 0 && cy >= 0 && cx + cw <= vp.w && cy + ch <= vp.h && cw >= 8 && ch >= 8);
+    // Scroll mid-adjust ends the smart box and returns to hovering
+    await p.mouse.move(cx + cw / 2, cy + ch / 2);
+    await p.mouse.down();
+    await p.mouse.move(cx + cw / 2 - 10, cy + ch / 2 - 10);
+    await p.evaluate(() => window.scrollBy(0, 100));
+    await p.mouse.up();
+    await waitFor(async () => !(await labelOf(p))?.startsWith('object'), { what: 'scroll ends smart adjust' });
+    await p.keyboard.press('Escape');
+  } finally {
+    await p.close().catch(() => {});
+  }
+});
+
 test('frame-g: a frame that goes cross-origin mid-pick does not break the cancel', async () => {
   const p = await framesPage();
   const errors = [];
@@ -2542,4 +2596,43 @@ test('badge-a: a page the picker cannot run on gets a badge and a title', async 
   });
   assert.equal(badge, '!');
   assert.equal(title, "Pick to Claude can't run on this page (browser pages and the Chrome Web Store are off limits).");
+});
+
+test('badge-b: a second blocked start resets the badge clear timer instead of clearing early', async () => {
+  const stayed = await h.sw.evaluate(async () => {
+    const origSet = globalThis.setTimeout;
+    const origClear = globalThis.clearTimeout;
+    const timers = new Map();
+    let next = 1;
+    globalThis.setTimeout = (fn, ms) => {
+      if (ms !== 5000) return origSet(fn, ms);
+      const id = next++;
+      timers.set(id, origSet(fn, 250));
+      return id;
+    };
+    globalThis.clearTimeout = (id) => {
+      if (timers.has(id)) {
+        origClear(timers.get(id));
+        timers.delete(id);
+        return;
+      }
+      return origClear(id);
+    };
+    const tab = await chrome.tabs.create({ url: 'chrome://version' });
+    try {
+      await startFrom(tab);
+      await new Promise((r) => origSet(r, 150));
+      await startFrom(tab);
+      await new Promise((r) => origSet(r, 150)); // 300 ms after first (> 250), 150 ms after second (< 250)
+      const mid = await chrome.action.getBadgeText({ tabId: tab.id });
+      await new Promise((r) => origSet(r, 200)); // 350 ms after second (> 250)
+      const end = await chrome.action.getBadgeText({ tabId: tab.id });
+      return { mid, end };
+    } finally {
+      globalThis.setTimeout = origSet;
+      globalThis.clearTimeout = origClear;
+      await chrome.tabs.remove(tab.id);
+    }
+  });
+  assert.deepEqual(stayed, { mid: '!', end: '' });
 });

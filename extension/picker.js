@@ -320,13 +320,18 @@
     };
   }
 
+  // Top-left of a corner handle: centered on the corner normally, shifted slightly outward on boxes under HANDLE px so
+  // the four handles never overlap.
+  const handleOrigin = (edge, size, high) =>
+    high ? edge + Math.max(size - HANDLE / 2, size / 2) : edge + Math.min(-HANDLE / 2, size / 2 - HANDLE);
+
   function placeHandles(r) {
     for (const [k, [cx, cy]] of Object.entries(CORNERS)) {
       const h = handles[k].style;
       h.display = r ? 'block' : 'none';
       if (r) {
-        h.left = `${r.left + cx * r.width - HANDLE / 2}px`;
-        h.top = `${r.top + cy * r.height - HANDLE / 2}px`;
+        h.left = `${handleOrigin(r.left, r.width, cx)}px`;
+        h.top = `${handleOrigin(r.top, r.height, cy)}px`;
       }
     }
   }
@@ -629,16 +634,22 @@
     e.clientY >= region.y &&
     e.clientY <= region.y + region.height;
 
-  // The corner of the smart box under a point, if any.
+  // The corner of the smart box under a point, if any; when corners are close, picks the nearest handle.
   function handleAt(x, y) {
+    let best = null;
+    let bestDist = Infinity;
     for (const [k, [cx, cy]] of Object.entries(CORNERS)) {
-      if (
-        Math.abs(x - (region.x + cx * region.width)) <= HANDLE / 2 &&
-        Math.abs(y - (region.y + cy * region.height)) <= HANDLE / 2
-      )
-        return k;
+      const hx = handleOrigin(region.x, region.width, cx) + HANDLE / 2;
+      const hy = handleOrigin(region.y, region.height, cy) + HANDLE / 2;
+      if (Math.abs(x - hx) <= HANDLE / 2 && Math.abs(y - hy) <= HANDLE / 2) {
+        const d = (x - hx) ** 2 + (y - hy) ** 2;
+        if (d < bestDist) {
+          bestDist = d;
+          best = k;
+        }
+      }
     }
-    return null;
+    return best;
   }
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -654,11 +665,10 @@
       };
     }
     const axis = (start, size, moveHigh, d, max) => {
-      const fixed = moveHigh ? start : start + size;
+      const min = Math.min(MIN_REGION, max);
+      const fixed = moveHigh ? clamp(start, 0, max - min) : clamp(start + size, min, max);
       const moving = moveHigh ? start + size + d : start + d;
-      const m = moveHigh
-        ? clamp(moving, fixed + MIN_REGION, Math.max(fixed + MIN_REGION, max))
-        : clamp(moving, 0, fixed - MIN_REGION);
+      const m = moveHigh ? clamp(moving, fixed + min, max) : clamp(moving, 0, fixed - min);
       return [Math.min(fixed, m), Math.abs(m - fixed)];
     };
     const [x, width] = axis(from.x, from.width, mode.endsWith('e'), dx, innerWidth);
