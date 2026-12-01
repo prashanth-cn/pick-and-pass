@@ -667,3 +667,29 @@ test('lock-g: a stale lock is not taken over while another sender holds the take
   assert.equal(existsSync(dir), false);
   assert.equal(existsSync(`${dir}.take`), false);
 });
+
+test('sr6-lock-toctou: a send that waited for the pane lock re-checks Claude state inside the lock before pasting', async () => {
+  const f = fakeRun();
+  const inner = f.run;
+  let writes = 0;
+  f.run = async (file, args, opts) => {
+    if (args.includes('write')) {
+      writes++;
+      await realSleep(120);
+      // While send #1 pastes, Claude becomes blocked before send #2 acquires the lock.
+      f.state.replies[f.state.ids.A].program_status = { records: [{ effective_app: 'claude-code', state: 'blocked' }] };
+    }
+    return inner(file, args, opts);
+  };
+  const ctx = ctxFor(f);
+  const results = await Promise.allSettled([
+    send(ctx, target(f, 'A'), { text: 'first', submit: true }),
+    send(ctx, target(f, 'A'), { text: 'second', submit: true }),
+  ]);
+  const ok = results.filter((r) => r.status === 'fulfilled');
+  const bad = results.filter((r) => r.status === 'rejected');
+  assert.equal(ok.length, 1);
+  assert.equal(bad.length, 1);
+  assert.match(bad[0].reason.message, /waiting for your answer/);
+  assert.equal(writes, 1, 'second send pasted after pane became blocked');
+});

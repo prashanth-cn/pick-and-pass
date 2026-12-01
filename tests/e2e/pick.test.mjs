@@ -862,6 +862,40 @@ test('nonce-d: a page-framed prompt cannot close or cancel a pick while its scre
   await waitFor(() => !pickDirs().includes(fresh[0]), { what: 'pick folder deletion' });
 });
 
+// SR6 (Ext-B1): a webpage embedding chrome-extension://<id>/prompt.html with no pick (or wrong nonce) must not
+// be able to invoke the native bridge via `targets`, and its interactive buttons stay disabled.
+test('sr6-targets: a page-framed prompt.html without a pick nonce cannot call targets or run the bridge', async () => {
+  await page.reload();
+  const tabId = await tabIdOf(server.url);
+  await h.sw.evaluate(() => {
+    const orig = chrome.runtime.sendNativeMessage.bind(chrome.runtime);
+    globalThis.__sr6NativeCalls = [];
+    chrome.runtime.sendNativeMessage = (host, msg, cb) => {
+      globalThis.__sr6NativeCalls.push(msg?.op);
+      return orig(host, msg, cb);
+    };
+  });
+  try {
+    const rogue = await addPromptFrame(page, tabId, 'rogue', '');
+    await rogue.waitForFunction(() => document.querySelector('#status').textContent.includes('Failed:'));
+    const reply = await rogue.evaluate((id) => chrome.runtime.sendMessage({ type: 'targets', tabId: id }), tabId);
+    assert.deepEqual(reply, { ok: false, error: NOT_ALLOWED });
+    const nativeCalls = await h.sw.evaluate(() => globalThis.__sr6NativeCalls);
+    assert.deepEqual(nativeCalls, []);
+    const disabled = await rogue.evaluate(() => ({
+      history: document.querySelector('#history').disabled,
+      submit: document.querySelector('#submit').disabled,
+      attach: document.querySelector('#attach').disabled,
+      send: document.querySelector('#send').disabled,
+    }));
+    assert.deepEqual(disabled, { history: true, submit: true, attach: true, send: true });
+  } finally {
+    await h.sw.evaluate(() => {
+      delete globalThis.__sr6NativeCalls;
+    });
+  }
+});
+
 test('nonce-b: after a worker restart the real prompt still sends', async () => {
   await page.reload();
   const known = pickDirs();

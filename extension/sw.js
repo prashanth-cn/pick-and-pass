@@ -205,8 +205,16 @@ async function openPickIds() {
 
 // Only these extension pages may send a message type that acts on the history or the bridge's copies.
 // (The history page and the prompt iframe are extension pages, but both can sit in a tab, so check the url, not sender.tab.)
-const fromPage = (sender, ...pages) =>
-  sender?.id === chrome.runtime.id && pages.some((p) => sender.url?.startsWith(chrome.runtime.getURL(p)));
+const fromPage = (sender, ...pages) => {
+  if (sender?.id !== chrome.runtime.id || typeof sender.url !== 'string') return false;
+  try {
+    const u = new URL(sender.url);
+    const base = new URL(chrome.runtime.getURL(''));
+    return u.origin === base.origin && pages.some((p) => u.pathname === `/${p}`);
+  } catch {
+    return false;
+  }
+};
 const NOT_ALLOWED = 'This message is not allowed from here';
 const NOT_ACTIVE = 'Bring this tab to the front, then pick again.';
 // The picker: this extension's content script in the top frame of a tab (never an extension page).
@@ -312,9 +320,16 @@ pruneHistory();
 async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
   const scenePromise = sceneFor(tabId, sceneAt);
   const bitmap = await createImageBitmap(await (await fetch(shotUrl)).blob());
-  const crop = cropRect({ rect: info.rect, viewport: info.viewport, image: bitmap });
-  const png = await canvasBlob(bitmap, crop, fitWithin(crop.sw, crop.sh, 2000), 'image/png');
-  const thumbBlob = await canvasBlob(bitmap, crop, fitWithin(crop.sw, crop.sh, 320), 'image/jpeg');
+  let crop;
+  let png;
+  let thumbBlob;
+  try {
+    crop = cropRect({ rect: info.rect, viewport: info.viewport, image: bitmap });
+    png = await canvasBlob(bitmap, crop, fitWithin(crop.sw, crop.sh, 2000), 'image/png');
+    thumbBlob = await canvasBlob(bitmap, crop, fitWithin(crop.sw, crop.sh, 320), 'image/jpeg');
+  } finally {
+    bitmap.close();
+  }
   const shotPng = toBase64(await png.arrayBuffer());
   const rest = (info.html?.length ?? 0) + (info.text?.length ?? 0) + JSON.stringify(info.styles ?? {}).length;
   const image = await imagePromise;
@@ -380,17 +395,27 @@ async function onProbe(msg, sender) {
   const tabId = sender.tab.id;
   const shotUrl = await captureTab(sender.tab.windowId);
   const bitmap = await createImageBitmap(await (await fetch(shotUrl)).blob());
-  const crop = cropRect({ rect: msg.rect, viewport: msg.viewport, image: bitmap });
-  const canvas = new OffscreenCanvas(crop.sw, crop.sh);
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(bitmap, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.sw, crop.sh);
-  const img = ctx.getImageData(0, 0, crop.sw, crop.sh);
+  let crop;
+  let img;
+  try {
+    crop = cropRect({ rect: msg.rect, viewport: msg.viewport, image: bitmap });
+    const canvas = new OffscreenCanvas(crop.sw, crop.sh);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(bitmap, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.sw, crop.sh);
+    img = ctx.getImageData(0, 0, crop.sw, crop.sh);
+  } finally {
+    bitmap.close();
+  }
   const seed = {
     x: (msg.point.x - Math.max(0, msg.rect.x)) * crop.scale,
     y: (msg.point.y - Math.max(0, msg.rect.y)) * crop.scale,
   };
   const box = smartBox(img, seed);
-  probes.set(tabId, { token: msg.token, shotUrl });
+  const alive = await chrome.tabs.get(tabId).then(
+    () => true,
+    () => false,
+  );
+  if (alive) probes.set(tabId, { token: msg.token, shotUrl });
   if (!box) return { ok: true, box: null };
   return {
     ok: true,
@@ -416,10 +441,13 @@ async function onPicked(msg, sender) {
   try {
     shotUrl = msg.probeToken && probe?.token === msg.probeToken ? probe.shotUrl : await captureTab(sender.tab.windowId);
   } catch (err) {
-    imageWaits.drop(tabId);
-    stagingNonces.delete(tabId);
+    if (stagingNonces.get(tabId) === msg.nonce) {
+      imageWaits.drop(tabId);
+      stagingNonces.delete(tabId);
+    }
     return { type: 'error', error: err.message };
   }
+  if (stagingNonces.get(tabId) !== msg.nonce) return { type: 'error', error: 'This pick was replaced by a newer one' };
   const staged = stagePick(tabId, msg, shotUrl, imagePromise, sender.frameId === 0 ? msg.sceneAt : undefined);
   staged.catch(() => {});
   staging.set(tabId, staged);
@@ -539,8 +567,13 @@ const handlers = {
     return { ok: true, pick };
   }),
   ping: only(['options.html'], async () => ({ ok: true, ...(await native({ op: 'ping' })) })),
-  targets: only(['prompt.html', 'history.html'], async () => ({ ok: true, ...(await native({ op: 'targets' })) })),
+  // history.html is not web-accessible; prompt.html is, so it must present the tab's per-pick nonce.
+  targets: async (msg, sender) => {
+    if (!fromPage(sender, 'history.html') && !(await fromPrompt(msg, sender))) throw new Error(NOT_ALLOWED);
+    return { ok: true, ...(await native({ op: 'targets' })) };
+  },
   send: promptOnly(async (msg) => {
+    if ((await currentPick(msg.tabId)).pickId !== msg.pickId) throw new Error(NOT_ALLOWED);
     await markSent(msg.tabId, msg.pickId);
     let reply;
     let failure;
@@ -562,6 +595,7 @@ const handlers = {
   }),
   // The file bytes go to the bridge only; the reply is {file, type, bytes} for the chip.
   attach: promptOnly(async (msg) => {
+    if ((await currentPick(msg.tabId)).pickId !== msg.pickId) throw new Error(NOT_ALLOWED);
     const { ok, file, type, bytes } = await native({
       op: 'attach',
       pickId: msg.pickId,
@@ -607,6 +641,7 @@ const handlers = {
     return { ok, detail, queued };
   }),
   detach: promptOnly(async (msg) => {
+    if ((await currentPick(msg.tabId)).pickId !== msg.pickId) throw new Error(NOT_ALLOWED);
     const { ok } = await native({ op: 'detach', pickId: msg.pickId, file: msg.file });
     return { ok };
   }),
@@ -638,7 +673,7 @@ const handlers = {
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  const handler = handlers[msg?.type];
+  const handler = Object.hasOwn(handlers, msg?.type) ? handlers[msg.type] : undefined;
   if (!handler) return false;
   handler(msg, sender).then(sendResponse, (err) => sendResponse({ ok: false, error: err.message }));
   return true;
@@ -648,6 +683,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   dropTab(tabId).catch(() => {});
 });
 chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.status === 'loading') probes.delete(tabId);
   if (info.status) checkTab(tabId).catch(() => {});
 });
 checkAllTabs().catch(() => {});

@@ -20,7 +20,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const millis = (now) => (now instanceof Date ? now.getTime() : now);
 
 export function ensureModDirs(home) {
-  for (const dir of [join(home, 'mod'), join(home, 'mod', 'sessions'), join(home, 'mod', 'inbox')]) {
+  for (const dir of [home, join(home, 'mod'), join(home, 'mod', 'sessions'), join(home, 'mod', 'inbox')]) {
     ensureDir(dir);
   }
 }
@@ -80,12 +80,14 @@ export async function send(ctx, target, { text, submit }) {
   try {
     writeFileSync(join(dir, `${id}.tmp`), JSON.stringify({ v: 1, id, text, submit, expiresAt: nowMs + timeout }), {
       mode: 0o600,
+      flag: 'wx',
     });
     renameSync(join(dir, `${id}.tmp`), msgPath);
     for (let waited = 0; waited <= timeout; waited += POLL_MS) {
       let ack = null;
       try {
-        ack = JSON.parse(readFileSync(ackPath, 'utf8'));
+        const st = lstatSync(ackPath);
+        if (st.isFile() && st.size <= 4096) ack = JSON.parse(readFileSync(ackPath, 'utf8'));
       } catch {}
       if (ack && ack.v === 1 && ack.id === id && typeof ack.ok === 'boolean') {
         if (!ack.ok) throw new Error(`Claude Code refused the message: ${field(ack.error ?? 'no reason given', 300)}`);
@@ -104,15 +106,27 @@ export async function send(ctx, target, { text, submit }) {
   }
 }
 
+function isRealDir(path) {
+  try {
+    const st = lstatSync(path);
+    return !st.isSymbolicLink() && st.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 // Remove ended or day-old heartbeats, hour-old inbox files, and the empty inbox folder of a gone session.
 export function sweepMod(home, now) {
   const nowMs = millis(now);
+  if (!isRealDir(join(home, 'mod'))) return;
   const sessions = join(home, 'mod', 'sessions');
   const inbox = join(home, 'mod', 'inbox');
   let heartbeats = [];
-  try {
-    heartbeats = readdirSync(sessions);
-  } catch {}
+  if (isRealDir(sessions)) {
+    try {
+      heartbeats = readdirSync(sessions);
+    } catch {}
+  }
   for (const name of heartbeats) {
     const uuid = name.match(HEARTBEAT)?.[1];
     if (!isModId(uuid)) continue;
@@ -120,19 +134,24 @@ export function sweepMod(home, now) {
     try {
       const st = lstatSync(path);
       let ended = false;
-      try {
-        ended = JSON.parse(readFileSync(path, 'utf8'))?.ended === true;
-      } catch {}
+      if (st.isFile() && st.size <= 4096) {
+        try {
+          ended = JSON.parse(readFileSync(path, 'utf8'))?.ended === true;
+        } catch {}
+      }
       if (st.mtimeMs < nowMs - 86400000 || ended) rmSync(path, { force: true });
     } catch {}
   }
   let dirs = [];
-  try {
-    dirs = readdirSync(inbox);
-  } catch {}
+  if (isRealDir(inbox)) {
+    try {
+      dirs = readdirSync(inbox);
+    } catch {}
+  }
   for (const uuid of dirs) {
     if (!isModId(uuid)) continue;
     const dir = join(inbox, uuid);
+    if (!isRealDir(dir)) continue;
     try {
       for (const name of readdirSync(dir)) {
         if (MSG_FILE.test(name) && lstatSync(join(dir, name)).mtimeMs < nowMs - 3600000)

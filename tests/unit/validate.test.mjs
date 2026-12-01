@@ -279,3 +279,9 @@ test('cwd-a: a mod, rex-pane or desktop target with a cwd that is not a string i
   ])
     rejects(send({ target: { ...t, cwd: 5 } }), /cwd must be a string/);
 });
+
+test('sr6-styles: pick.styles refuses non-string or oversized values and keys', () => {
+  rejects({ op: 'stage', pick: pick({ styles: { color: 123 } }) }, /pick\.styles values must be strings/);
+  rejects({ op: 'stage', pick: pick({ styles: { color: 'x'.repeat(1001) } }) }, /pick\.styles values must be strings/);
+  rejects({ op: 'stage', pick: pick({ styles: { ['k'.repeat(101)]: 'red' } }) }, /pick\.styles values must be strings/);
+});

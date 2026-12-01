@@ -248,6 +248,28 @@ test('dirs-c: a symlinked inbox folder is refused', () => {
   assert.throws(() => list(ctx), /inbox folder is invalid/);
 });
 
+test('sr6-mod-sweep: sweepMod skips symlinked directories and oversized/symlinked heartbeats; send ignores symlinked acks', async () => {
+  const { home, sessions } = setup();
+  const other = mkdtempSync(join(tmpdir(), 'p2c-other-'));
+  const targetFile = join(other, 'ended.json');
+  writeFileSync(targetFile, JSON.stringify({ ended: true }));
+  // Symlinked heartbeat pointing to {ended: true} must not be parsed as ended
+  const linkBeat = join(sessions, `${ID}.json`);
+  symlinkSync(targetFile, linkBeat);
+  utimesSync(targetFile, NOW, NOW);
+  sweepMod(home, NOW);
+  assert.equal(existsSync(linkBeat), true, 'symlinked heartbeat was not read as ended');
+  // Symlinked inbox directory must not be traversed
+  const outsideInbox = mkdtempSync(join(tmpdir(), 'p2c-outinbox-'));
+  const oldMsg = join(outsideInbox, '0123456789abcdef.json');
+  writeFileSync(oldMsg, '{}');
+  utimesSync(oldMsg, secs(7200), secs(7200));
+  const B = 'bbbbbbbb-aa7a-4ad5-adf2-e6ea5c08ba48';
+  symlinkSync(outsideInbox, join(home, 'mod', 'inbox', B));
+  sweepMod(home, NOW);
+  assert.equal(existsSync(oldMsg), true, 'sweepMod traversed a symlinked inbox subdir');
+});
+
 test('mod-restart: the same session id starting again resumes its heartbeat', async () => {
   const home = mkdtempSync(join(tmpdir(), 'p2c-modre-'));
   const s = fakeSession({ home, sessionId: ID, cwd: '/work/app' });

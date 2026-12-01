@@ -599,6 +599,60 @@ test('sweep-b: an entry that vanishes mid-sweep does not stop it', () => {
   assert.equal(readdirSync(root).length, 1);
 });
 
+test('sr6-svg: cleanSvg blocks non-ASCII prefixes, DTD/ENTITY, xml-stylesheet/XSLT, decoy attributeName and meta/link/base', () => {
+  const attacks = [
+    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:α="http://www.w3.org/2000/svg"><α:script>alert(1)</α:script></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:α="http://www.w3.org/2000/svg"><α:foreignObject><b>x</b></α:foreignObject></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:α="http://www.w3.org/1999/xlink"><a α:href="data:text/html;base64,PHNjcmlwdD4=">x</a></svg>',
+    '<!DOCTYPE svg [<!ENTITY x "&#60;script&#62;alert(1)&#60;/script&#62;">]><svg>&x;</svg>',
+    '<?xml version="1.0"?><?xml-stylesheet type="text/xsl" href="#x"?><svg><xsl:stylesheet id="x" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"/></svg>',
+    '<svg><a href="#"><set data-attributeName="fill" attributeName="href" to="data:text/html;base64,PHNjcmlwdD4=" begin="0s"/></a></svg>',
+    '<svg><meta xmlns="http://www.w3.org/1999/xhtml" http-equiv="refresh" content="0;url=data:text/html;base64,PHNjcmlwdD4="/></svg>',
+    '<svg><link rel="stylesheet" href="https://evil.example/x.css"/><base href="https://evil.example/"/></svg>',
+  ];
+  for (const raw of attacks) {
+    const out = cleanSvg(raw);
+    assert.ok(!/<[^\s>]*script\b/i.test(out), `script survived: ${out}`);
+    assert.ok(!/<[^\s>]*foreignObject\b/i.test(out), `foreignObject survived: ${out}`);
+    assert.ok(!/data:text\/html/i.test(out) || out.includes('&lt;'), `data:text/html survived live: ${out}`);
+    assert.ok(!/<!(?:DOCTYPE|ENTITY)/i.test(out), `DTD survived: ${out}`);
+    assert.ok(!/<\?xml-stylesheet/i.test(out), `PI survived: ${out}`);
+    assert.ok(!/<(?:meta|link|base)\b/i.test(out), `XHTML active element survived: ${out}`);
+  }
+  // stage escapes -- inside the XML untrusted comment for IDN/double-hyphen origins
+  const h = home();
+  const { dir } = stage(
+    h,
+    pick({
+      url: 'https://xn--test.example/p',
+      image: {
+        url: 'https://xn--test.example/a.svg',
+        mime: 'image/svg+xml',
+        base64: Buffer.from('<svg/>').toString('base64'),
+      },
+    }),
+    NOW,
+  );
+  const saved = readFileSync(join(dir, 'original.svg'), 'utf8');
+  const comment = saved.match(/^<!--([\s\S]*?)-->/)?.[1] ?? '';
+  assert.ok(!comment.includes('--'), `XML comment contains --: ${comment}`);
+});
+
+test('sr6-log: log refuses a symlinked bridge.log and sets 0700/0600 modes', async () => {
+  const { log } = await import('../../bridge/log.mjs');
+  const h = home();
+  const victim = join(mkdtempSync(join(tmpdir(), 'p2c-vic-')), 'target.txt');
+  writeFileSync(victim, 'x'.repeat(1_100_000));
+  symlinkSync(victim, join(h, 'bridge.log'));
+  assert.throws(() => log(h, { t: NOW.toISOString(), op: 'ping', ms: 1, ok: true }), /bridge\.log is invalid/);
+  assert.equal(readFileSync(victim, 'utf8').length, 1_100_000);
+  const h2 = home();
+  chmodSync(h2, 0o755);
+  log(h2, { t: NOW.toISOString(), op: 'ping', ms: 1, ok: true });
+  assert.equal(mode(h2), 0o700);
+  assert.equal(mode(join(h2, 'bridge.log')), 0o600);
+});
+
 test('sweep-c: a lock folder that vanishes mid-sweep does not stop it', () => {
   const h = home();
   const old = new Date(NOW.getTime() - 30 * 86_400_000);

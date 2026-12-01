@@ -10,7 +10,7 @@ import { run } from './run.mjs';
 import { addAttachment, discard, loadPick, pickDir, removeAttachment, stage, sweep, touch } from './store.mjs';
 import { listTargets, sendTo } from './targets/index.mjs';
 import { sweepMod } from './targets/mod.mjs';
-import { validateRequest } from './validate.mjs';
+import { KINDS, OPS, validateRequest } from './validate.mjs';
 
 // L6: a logged error is a validation message (fixed texts that never echo a value) or one of these classes; a message
 // can carry a folder path, a file name, a process name or another program's output.
@@ -106,11 +106,11 @@ export async function handle(req, ctx) {
   try {
     const fields = {
       t: ctx.now().toISOString(),
-      op: typeof req?.op === 'string' ? req.op.slice(0, 20) : '?',
+      op: OPS.includes(req?.op) ? req.op : '?',
       ms: Date.now() - t0,
       ok: reply.ok,
     };
-    if (req?.target?.kind) fields.kind = String(req.target.kind).slice(0, 20);
+    if (KINDS.includes(req?.target?.kind)) fields.kind = req.target.kind;
     if (req?.op === 'stage' && typeof req.pick?.url === 'string') {
       try {
         fields.origin = new URL(req.pick.url).origin;

@@ -77,19 +77,31 @@
   function pruneSelect(sends, picks, { now, days, max = LIMITS.max, maxBytes = LIMITS.maxBytes, pinned = [] }) {
     const byAge = [...sends].sort((a, b) => a.t - b.t || a.id - b.id);
     const cutoff = now - days * DAY;
-    const sendIds = byAge.filter((s) => s.t < cutoff).map((s) => s.id);
-    const kept = byAge.filter((s) => s.t >= cutoff);
-    while (kept.length > max) sendIds.push(kept.shift().id);
+    const evicted = new Set();
+    const sendIds = [];
+    const kept = [];
+    for (const s of byAge) {
+      if (s.t < cutoff) {
+        sendIds.push(s.id);
+        evicted.add(s.pickId);
+      } else kept.push(s);
+    }
+    while (kept.length > max) {
+      const s = kept.shift();
+      sendIds.push(s.id);
+      evicted.add(s.pickId);
+    }
 
     const refs = new Map();
     for (const s of kept) refs.set(s.pickId, (refs.get(s.pickId) ?? 0) + 1);
     const pickOf = new Map(picks.map((p) => [p.pickId, p]));
     const open = new Set(pinned);
-    const orphan = (p) => !refs.get(p.pickId) && p.t < now - HOUR && !open.has(p.pickId);
+    const orphan = (p) => !refs.get(p.pickId) && (evicted.has(p.pickId) || p.t < now - HOUR) && !open.has(p.pickId);
     let total = picks.reduce((n, p) => n + (orphan(p) ? 0 : p.bytes), 0);
     while (total > maxBytes && kept.length) {
       const s = kept.shift();
       sendIds.push(s.id);
+      evicted.add(s.pickId);
       refs.set(s.pickId, refs.get(s.pickId) - 1);
       const p = pickOf.get(s.pickId);
       if (p && orphan(p)) total -= p.bytes; // its last send is gone, so the pick goes too
