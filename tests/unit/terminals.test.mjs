@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { takeLaunch } from '../../bridge/launch-file.mjs';
 import {
   checkPaths,
   commandFor,
@@ -12,6 +22,7 @@ import {
   ITERM_JXA,
   SPACE_PATH,
   shellCommand,
+  start,
   TERMINAL_JXA,
   terminalList,
   UNSAFE_PATH,
@@ -383,4 +394,253 @@ test('tc-f: win32 accepts C:\\Program Files (x86)\\nodejs\\node.exe and refuses 
   for (const ch of [';', '%', '&', '"']) {
     assert.throws(() => checkPaths('win32', [`C:\\dir${ch}x\\node.exe`]), { message: UNSAFE_PATH }, ch);
   }
+});
+
+// Extract the 16-hex launch token from either argv (last arg) or a single command string (last space-delimited word).
+const tokenFromArgs = (args) => {
+  const last = args.at(-1) ?? '';
+  return last.trim().split(/\s+/).at(-1);
+};
+
+function startSetup({ platform = 'darwin', apps = ['iTerm.app', 'Terminal.app'], cliNames = [], claude = true } = {}) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'p2c-ts-')));
+  const dir = join(root, 'pick');
+  const cwd = join(root, 'proj');
+  const appDir = join(root, 'apps');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  mkdirSync(cwd, { recursive: true });
+  mkdirSync(appDir, { recursive: true });
+  for (const a of apps) mkdirSync(join(appDir, a));
+  const bins = { osascript: '/usr/bin/osascript', open: '/usr/bin/open' };
+  if (claude) bins.claude = makeBin(root, 'claude');
+  for (const n of cliNames) bins[n] = makeBin(root, n);
+  const calls = [];
+  const ctx = {
+    platform,
+    config: { appDirs: [appDir], bins, launchWaitMs: 300 },
+    now: () => new Date(10000),
+    sleep: async () => {},
+    run: async (file, args, opts) => {
+      calls.push({ via: 'run', file, args, opts });
+      if (args[0] === 'list-sessions') return { code: 0, stdout: '$1\n', stderr: '' };
+      return { code: 0, stdout: 'ok', stderr: '' };
+    },
+    spawnDetached: async (file, args) => {
+      calls.push({ via: 'detach', file, args });
+    },
+  };
+  return { root, dir, cwd, appDir, bins, calls, ctx };
+}
+
+test('ts-a: iTerm2 on darwin: the file is written 0600 before osascript runs, taken, and the detail is "Started Claude in proj (iTerm2)"', async () => {
+  const s = startSetup();
+  let seenMode;
+  let taken;
+  s.ctx.run = async (file, args, opts) => {
+    s.calls.push({ via: 'run', file, args, opts });
+    const tok = tokenFromArgs(args);
+    seenMode = lstatSync(join(s.dir, `launch-${tok}.json`)).mode & 0o777;
+    taken = takeLaunch(s.dir, tok, 10000);
+    return { code: 0, stdout: 'ok', stderr: '' };
+  };
+  const r = await start(
+    s.ctx,
+    { kind: 'new-session', terminal: 'iterm2', cwd: s.cwd },
+    { text: 'hello', dir: s.dir, pickId: PICK_ID },
+  );
+  assert.deepEqual(r, { detail: 'Started Claude in proj (iTerm2)' });
+  assert.equal(seenMode, 0o600);
+  assert.equal(taken.text, 'hello');
+  assert.equal(taken.cwd, s.cwd);
+  assert.deepEqual(readdirSync(s.dir), []);
+});
+
+test('ts-b: nobody takes it: after launchWaitMs the file is gone and the exact timeout text is thrown', async () => {
+  const s = startSetup({ apps: ['Terminal.app'] });
+  s.ctx.config.launchWaitMs = 200;
+  await assert.rejects(
+    start(
+      s.ctx,
+      { kind: 'new-session', terminal: 'terminal', cwd: s.cwd },
+      { text: 'hi', dir: s.dir, pickId: PICK_ID },
+    ),
+    {
+      message:
+        'Terminal did not start Claude within 1 s, so the launch was cancelled. Check Terminal, then send again.',
+    },
+  );
+  assert.deepEqual(readdirSync(s.dir), []);
+});
+
+test('ts-c: osascript exit 1 with -1743 gives the automation text; other stderr gives "Could not open Terminal: …"; no file is left', async () => {
+  const s = startSetup({ apps: ['Terminal.app'] });
+  s.ctx.run = async () => ({ code: 1, stdout: '', stderr: 'execution error: Not authorized (-1743)\n' });
+  await assert.rejects(
+    start(
+      s.ctx,
+      { kind: 'new-session', terminal: 'terminal', cwd: s.cwd },
+      { text: 'hi', dir: s.dir, pickId: PICK_ID },
+    ),
+    {
+      message:
+        'macOS did not allow your browser to control Terminal. Allow it in System Settings > Privacy & Security > Automation, then send again.',
+    },
+  );
+  assert.deepEqual(readdirSync(s.dir), []);
+
+  s.ctx.run = async () => ({ code: 1, stdout: '', stderr: 'something broke\n' });
+  await assert.rejects(
+    start(
+      s.ctx,
+      { kind: 'new-session', terminal: 'terminal', cwd: s.cwd },
+      { text: 'hi', dir: s.dir, pickId: PICK_ID },
+    ),
+    { message: 'Could not open Terminal: something broke' },
+  );
+  assert.deepEqual(readdirSync(s.dir), []);
+});
+
+test('ts-d: a non-zero exit after the file was taken still reports Started', async () => {
+  const s = startSetup({ apps: ['Terminal.app'] });
+  s.ctx.run = async (_file, args) => {
+    takeLaunch(s.dir, tokenFromArgs(args), 10000);
+    return { code: 1, stdout: '', stderr: 'late error' };
+  };
+  const r = await start(
+    s.ctx,
+    { kind: 'new-session', terminal: 'terminal', cwd: s.cwd },
+    { text: 'hi', dir: s.dir, pickId: PICK_ID },
+  );
+  assert.deepEqual(r, { detail: 'Started Claude in proj (Terminal)' });
+});
+
+test('ts-e: a spawnDetached ENOENT rejects with "could not run" and leaves no file', async () => {
+  const s = startSetup({ platform: 'linux', apps: [], cliNames: ['kitty'] });
+  s.ctx.spawnDetached = async (file) => {
+    throw Object.assign(new Error(`${file} could not run: ENOENT`), { code: 'ENOENT' });
+  };
+  await assert.rejects(
+    start(s.ctx, { kind: 'new-session', terminal: 'kitty', cwd: s.cwd }, { text: 'hi', dir: s.dir, pickId: PICK_ID }),
+    /could not run/,
+  );
+  assert.deepEqual(readdirSync(s.dir), []);
+});
+
+test('ts-f: for every row of the table, hostile cwd and prompt never appear in any recorded file or arg; launch file has stripped text', async () => {
+  const rows = [
+    ['darwin', 'terminal', { apps: ['Terminal.app'] }],
+    ['darwin', 'iterm2', { apps: ['iTerm.app'] }],
+    ['darwin', 'ghostty', { apps: ['Ghostty.app'] }],
+    ['darwin', 'kitty', { apps: ['kitty.app'] }],
+    ['darwin', 'wezterm', { apps: ['WezTerm.app'] }],
+    ['darwin', 'tmux', { apps: [], cliNames: ['tmux'] }],
+    ['linux', 'tmux', { apps: [], cliNames: ['tmux'] }],
+    ['linux', 'ghostty', { apps: [], cliNames: ['ghostty'] }],
+    ['linux', 'kitty', { apps: [], cliNames: ['kitty'] }],
+    ['linux', 'wezterm', { apps: [], cliNames: ['wezterm'] }],
+    ['linux', 'gnome-terminal', { apps: [], cliNames: ['gnome-terminal'] }],
+    ['linux', 'konsole', { apps: [], cliNames: ['konsole'] }],
+    ['linux', 'x-terminal-emulator', { apps: [], cliNames: ['x-terminal-emulator'] }],
+    ['win32', 'wezterm', { apps: [], cliNames: ['wezterm'] }],
+    ['win32', 'wt', { apps: [], cliNames: ['wt'] }],
+  ];
+  for (const [platform, id, opts] of rows) {
+    const s = startSetup({ platform, ...opts });
+    if (platform === 'win32') {
+      s.ctx.node = 'C:\\Program Files\\nodejs\\node.exe';
+      s.ctx.launch = 'C:\\bridge\\launch.mjs';
+    } else if (id === 'x-terminal-emulator') {
+      s.ctx.node = '/usr/bin/node';
+      s.ctx.launch = '/opt/p2c/launch.mjs';
+    }
+    const evilFolder = join(s.root, "a' $(touch PWNED) `b`\nc");
+    mkdirSync(evilFolder);
+    const evilPrompt = 'hello \x1b[201~ $(id) world';
+    let taken;
+    s.ctx.run = async (file, args) => {
+      if (args[0] === 'list-sessions') return { code: 0, stdout: '$1\n', stderr: '' };
+      s.calls.push({ file, args });
+      taken = takeLaunch(s.dir, tokenFromArgs(args), 10000);
+      return { code: 0, stdout: 'ok', stderr: '' };
+    };
+    s.ctx.spawnDetached = async (file, args) => {
+      s.calls.push({ file, args });
+      taken = takeLaunch(s.dir, tokenFromArgs(args), 10000);
+    };
+    await start(
+      s.ctx,
+      { kind: 'new-session', terminal: id, cwd: evilFolder },
+      { text: evilPrompt, dir: s.dir, pickId: PICK_ID },
+    );
+    assert.equal(s.calls.length, 1, `${platform}/${id}`);
+    const flat = [s.calls[0].file, ...s.calls[0].args].join(' ');
+    for (const bad of ['PWNED', '$(id)', 'hello', '\x1b']) {
+      assert.ok(!flat.includes(bad), `${platform}/${id} leaked ${bad} in ${flat}`);
+    }
+    assert.equal(taken.text, 'hello [201~ $(id) world');
+    assert.ok(!taken.text.includes('\x1b'));
+    assert.equal(taken.cwd, evilFolder);
+  }
+});
+
+test('ts-g: undetected terminal, unusable claude, and missing folder give exact texts and write nothing', async () => {
+  const s = startSetup({ apps: [] });
+  await assert.rejects(
+    start(s.ctx, { kind: 'new-session', terminal: 'iterm2', cwd: s.cwd }, { text: 'hi', dir: s.dir, pickId: PICK_ID }),
+    { message: 'iTerm2 is not available on this computer.' },
+  );
+  assert.equal(s.calls.length, 0);
+  assert.deepEqual(readdirSync(s.dir), []);
+
+  const s2 = startSetup({ apps: ['Terminal.app'], claude: false });
+  await assert.rejects(
+    start(
+      s2.ctx,
+      { kind: 'new-session', terminal: 'terminal', cwd: s2.cwd },
+      { text: 'hi', dir: s2.dir, pickId: PICK_ID },
+    ),
+    { message: 'claude not found' },
+  );
+  assert.deepEqual(readdirSync(s2.dir), []);
+
+  const s3 = startSetup({ apps: ['Terminal.app'] });
+  const missing = join(s3.root, 'nope');
+  await assert.rejects(
+    start(
+      s3.ctx,
+      { kind: 'new-session', terminal: 'terminal', cwd: missing },
+      { text: 'hi', dir: s3.dir, pickId: PICK_ID },
+    ),
+    { message: `Folder not found: ${missing}` },
+  );
+  assert.deepEqual(readdirSync(s3.dir), []);
+});
+
+test('ts-h: model and effort reach the launch file; an unknown model is refused before anything runs', async () => {
+  const s = startSetup({ apps: ['Terminal.app'] });
+  let taken;
+  s.ctx.run = async (_file, args) => {
+    s.calls.push(args);
+    taken = takeLaunch(s.dir, tokenFromArgs(args), 10000);
+    return { code: 0, stdout: 'ok', stderr: '' };
+  };
+  await start(
+    s.ctx,
+    { kind: 'new-session', terminal: 'terminal', cwd: s.cwd, model: 'sonnet', effort: 'high' },
+    { text: 'hi', dir: s.dir, pickId: PICK_ID },
+  );
+  assert.equal(taken.model, 'sonnet');
+  assert.equal(taken.effort, 'high');
+
+  s.calls.length = 0;
+  await assert.rejects(
+    start(
+      s.ctx,
+      { kind: 'new-session', terminal: 'terminal', cwd: s.cwd, model: 'evil' },
+      { text: 'hi', dir: s.dir, pickId: PICK_ID },
+    ),
+    /target\.model is not supported/,
+  );
+  assert.equal(s.calls.length, 0);
+  assert.deepEqual(readdirSync(s.dir), []);
 });

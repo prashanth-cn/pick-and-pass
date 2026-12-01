@@ -509,3 +509,49 @@ test('inj-g: the desktop message.txt holds the built message: one block, no esca
     assertSafe(seen, prompt);
   }
 });
+
+// ---- inj-h: a non-Rex terminal puts built text only in the launch file, after stripControl ----
+
+test('inj-h: a staged pick with the ATTACKS strings, sent to a fake tmux, puts them only in the launch file, after stripControl', async () => {
+  const { chmodSync, mkdirSync, realpathSync } = await import('node:fs');
+  const { takeLaunch } = await import('../../bridge/launch-file.mjs');
+  const { start: startTerminal } = await import('../../bridge/targets/terminals.mjs');
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'p2c-injterm-')));
+  const claude = join(root, 'claude');
+  const tmux = join(root, 'tmux');
+  for (const b of [claude, tmux]) {
+    writeFileSync(b, '#!/bin/sh\nexit 0\n');
+    chmodSync(b, 0o755);
+  }
+  const cwd = join(root, 'proj');
+  mkdirSync(cwd);
+  for (const evil of ATTACKS) {
+    const dir = mkdtempSync(join(root, 'pick-'));
+    const prompt = `before ${evil} after`;
+    const text = build(base({ url: `https://e.com/${evil}` }), prompt);
+    const recorded = [];
+    let taken;
+    const ctx = {
+      platform: 'darwin',
+      config: { appDirs: [], bins: { claude, tmux }, launchWaitMs: 300 },
+      now: () => new Date(10000),
+      sleep: async () => {},
+      run: async (file, args) => {
+        if (args[0] === 'list-sessions') return { code: 0, stdout: '$1\n', stderr: '' };
+        recorded.push({ file, args });
+        const tok = args.at(-1).trim().split(/\s+/).at(-1);
+        taken = takeLaunch(dir, tok, 10000);
+        return { code: 0, stdout: 'ok', stderr: '' };
+      },
+    };
+    await startTerminal(
+      ctx,
+      { kind: 'new-session', terminal: 'tmux', cwd },
+      { text, dir, pickId: '20261127-120000-abcdef' },
+    );
+    assert.equal(recorded.length, 1);
+    assert.ok(!recorded[0].args.join(' ').includes('before'));
+    assert.equal(typeof taken?.text, 'string');
+    assertSafe(taken.text, prompt);
+  }
+});

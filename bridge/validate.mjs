@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
 import { INVISIBLE } from './message.mjs';
+import { TERMINAL_IDS } from './terminal-list.mjs';
 
 export const OPS = ['ping', 'stage', 'targets', 'send', 'discard', 'attach', 'detach'];
 const ATTACH_FILE = /^[1-5]-[A-Za-z0-9._-]{1,80}$/;
@@ -48,6 +49,7 @@ function validateTarget(t) {
   for (const [key, list] of [
     ['model', MODELS],
     ['effort', EFFORTS],
+    ['terminal', TERMINAL_IDS],
   ]) {
     if (t[key] === undefined) continue;
     if (typeof t[key] !== 'string' || !list.includes(t[key])) throw new Error(`target.${key} is not supported`);
