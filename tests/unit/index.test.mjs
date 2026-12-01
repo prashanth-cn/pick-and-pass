@@ -83,7 +83,7 @@ test('with no heartbeat, mods is empty and the panes are exactly the Rex panes',
   assert.equal(rexError, undefined);
 });
 
-test('a Rex failure with a live mod gives rexError; with no mod it throws', async () => {
+test('a missing rex is not an error: no rexError, no Rex terminal, and no throw without a mod', async () => {
   const run = async () => {
     throw Object.assign(new Error('spawn rex ENOENT'), { code: 'ENOENT' });
   };
@@ -93,8 +93,23 @@ test('a Rex failure with a live mod gives rexError; with no mod it throws', asyn
   assert.deepEqual(live.panes, []);
   assert.deepEqual(live.sessions, []);
   assert.equal(live.desktop, false);
-  assert.equal(live.rexError, 'rex not found');
-  await assert.rejects(listTargets(setup(f)), /rex not found/);
+  assert.equal(live.rexError, undefined);
+  assert.deepEqual(live.terminals, []);
+  const none = await listTargets(setup(f));
+  assert.deepEqual([none.mods, none.panes, none.terminals], [[], [], []]);
+});
+
+test('td-j: with rex working, terminals starts with Rex', async () => {
+  const f = fakeRun();
+  const { terminals } = await listTargets(setup(f));
+  assert.deepEqual(terminals, [{ id: 'rex', name: 'Rex' }]);
+});
+
+test('td-k: a rex failure other than not found sets rexError and never throws', async () => {
+  const run = async () => ({ code: 1, stdout: '', stderr: 'daemon down' });
+  const r = await listTargets(setup({ run }));
+  assert.match(r.rexError, /rex ls failed: daemon down/);
+  assert.deepEqual(r.terminals, []);
 });
 
 test('an unwritable home does not hide the Rex panes', async () => {
