@@ -391,3 +391,99 @@ test('sr6-secrets: secrets-scan catches staged-only secrets, merge-commit secret
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('flow-land-fix: land.sh detaches .worktrees/fix when feat/<f> was built there and deletes the branch', async () => {
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const { chmodSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const script = join(import.meta.dirname, '..', '..', 'scripts', 'land.sh');
+  const dir = mkdtempSync(join(tmpdir(), 'land-fix-'));
+  const bin = mkdtempSync(join(tmpdir(), 'land-fix-bin-'));
+  const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  writeFileSync(
+    join(bin, 'git'),
+    `#!/bin/sh\nargs=""\nfor a in "$@"; do [ "$a" = "-S" ] && continue; args="$args '$(printf %s "$a" | sed "s/'/'\\\\''/g")'"; done\neval exec "${realGit}" $args\n`,
+  );
+  chmodSync(join(bin, 'git'), 0o755);
+  writeFileSync(join(bin, 'just'), '#!/bin/sh\nexit 0\n');
+  chmodSync(join(bin, 'just'), 0o755);
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+  const g = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', env });
+  try {
+    g('init', '-q', '-b', 'main');
+    g('config', 'user.email', 't@example.com');
+    g('config', 'user.name', 't');
+    g('config', 'commit.gpgsign', 'false');
+    writeFileSync(join(dir, '.git', 'info', 'exclude'), '.worktrees/\n');
+    writeFileSync(join(dir, 'a.txt'), '1\n');
+    g('add', '-A');
+    g('commit', '-q', '-m', 'init');
+    const mainSha = g('rev-parse', 'main').trim();
+    g('worktree', 'add', '-q', '-b', 'feat/f', join(dir, '.worktrees', 'fix'), 'main');
+    writeFileSync(join(dir, '.worktrees', 'fix', 'a.txt'), '2\n');
+    g('-C', join(dir, '.worktrees', 'fix'), 'add', '-A');
+    g('-C', join(dir, '.worktrees', 'fix'), 'commit', '-q', '-m', 'feat');
+    const featSha = g('rev-parse', 'feat/f').trim();
+    g('checkout', '-q', '-b', 'release/f', 'main');
+    g('merge', '--no-ff', '-m', 'merge feat/f', 'feat/f');
+    const relSha = g('rev-parse', 'release/f').trim();
+    g('checkout', '-q', 'main');
+    const state = join(dir, '.git', 'flow-review', 'f');
+    mkdirSync(state, { recursive: true });
+    writeFileSync(
+      join(state, 'summary.txt'),
+      `flow-review-summary: 1\nfeature: f\nmain_sha: ${mainSha}\nfeat_sha: ${featSha}\nrelease_sha: ${relSha}\nfull_clean: no\noverall: PASS\n`,
+    );
+    const r = spawnSync('bash', [script, 'f'], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const head = spawnSync('git', ['-C', join(dir, '.worktrees', 'fix'), 'symbolic-ref', '-q', '--short', 'HEAD'], {
+      encoding: 'utf8',
+    });
+    assert.notEqual(head.status, 0, 'fix worktree should be detached');
+    const branches = g('branch', '--list', 'feat/f').trim();
+    assert.equal(branches, '', 'feat/f should be deleted');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  }
+});
+
+test('flow-review-hook: review.sh installs a pre-commit hook that refuses commits on release/* in the main folder', async () => {
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const script = join(import.meta.dirname, '..', '..', 'scripts', 'review.sh');
+  const dir = mkdtempSync(join(tmpdir(), 'review-hook-'));
+  const g = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  try {
+    g('init', '-q', '-b', 'main');
+    g('config', 'user.email', 't@example.com');
+    g('config', 'user.name', 't');
+    g('config', 'commit.gpgsign', 'false');
+    mkdirSync(join(dir, '.config'));
+    writeFileSync(join(dir, '.config', 'review-steps'), 'ok: true\n');
+    writeFileSync(join(dir, 'a.txt'), '1\n');
+    g('add', '-A');
+    g('commit', '-q', '-m', 'init');
+    // Calling review.sh on a missing feature still installs the pre-commit hook before failing preconditions.
+    spawnSync('bash', [script, 'missing'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(existsSync(join(dir, '.git', 'hooks', 'pre-commit')), true);
+    // Commits on release/* in the main folder are refused
+    g('checkout', '-q', '-b', 'release/demo');
+    writeFileSync(join(dir, 'a.txt'), '2\n');
+    g('add', 'a.txt');
+    const blocked = spawnSync('git', ['-C', dir, 'commit', '-q', '-m', 'oops'], { encoding: 'utf8' });
+    assert.notEqual(blocked.status, 0);
+    assert.match(blocked.stderr, /refusing to commit on release\/demo/);
+    // Commits on main still succeed
+    g('reset', '-q', 'HEAD');
+    g('checkout', '-q', '--', 'a.txt');
+    g('checkout', '-q', 'main');
+    writeFileSync(join(dir, 'a.txt'), '3\n');
+    g('add', 'a.txt');
+    const allowed = spawnSync('git', ['-C', dir, 'commit', '-q', '-m', 'ok'], { encoding: 'utf8' });
+    assert.equal(allowed.status, 0, allowed.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

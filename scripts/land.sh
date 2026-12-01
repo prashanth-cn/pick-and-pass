@@ -111,9 +111,15 @@ fi
 if [ -e "$own" ] && [ -n "$(git -C "$own" status --porcelain)" ]; then
     die "$own has uncommitted changes"
 fi
-if [ -e .worktrees/build ] && [ "$(git -C .worktrees/build symbolic-ref -q --short HEAD || true)" = "feat/$feature" ] &&
-    [ -n "$(git -C .worktrees/build status --porcelain)" ]; then
-    die ".worktrees/build has uncommitted changes"
+if [ -d .worktrees ]; then
+    for wt in .worktrees/*; do
+        [ -e "$wt" ] || continue
+        [ "$wt" = "$own" ] && continue
+        if [ "$(git -C "$wt" symbolic-ref -q --short HEAD 2>/dev/null || true)" = "feat/$feature" ] &&
+            [ -n "$(git -C "$wt" status --porcelain)" ]; then
+            die "$wt has uncommitted changes"
+        fi
+    done
 fi
 # Text to check: every location the review listed needs an `ok` from the reviewer.
 locs=$(sed -n 's/^text-check: \([^ ]*:[0-9][0-9]*\): .*/\1/p' "$summary")
@@ -137,12 +143,16 @@ target_size=$(val target_size)
 # 1. merge
 run git merge -S --no-ff -m "Merge branch '$rel'" "$rel"
 
-# 2. builder folder
-if [ -e .worktrees/build ]; then
-    built_on=$(git -C .worktrees/build symbolic-ref -q --short HEAD || true)
-    if [ "$built_on" = "feat/$feature" ]; then
-        run git -C .worktrees/build switch --detach main
-    fi
+# 2. builder folder (detach any shared worktree checked out on feat/<feature>, e.g. build or fix)
+if [ -d .worktrees ]; then
+    for wt in .worktrees/*; do
+        [ -e "$wt" ] || continue
+        [ "$wt" = "$own" ] && continue
+        built_on=$(git -C "$wt" symbolic-ref -q --short HEAD 2>/dev/null || true)
+        if [ "$built_on" = "feat/$feature" ]; then
+            run git -C "$wt" switch --detach main
+        fi
+    done
 fi
 if [ -e "$own" ]; then
     run git worktree remove "$own"
