@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 
 // The only place the bridge starts another program: argv array, no shell.
 export function run(file, args, { input, timeoutMs = 5000 } = {}) {
@@ -21,5 +21,28 @@ export function run(file, args, { input, timeoutMs = 5000 } = {}) {
     );
     child.stdin.on('error', () => {}); // a child that exits without reading its input must not crash the host (EPIPE)
     child.stdin.end(input); // no input: end stdin at once, so a child that reads it does not wait for the timeout
+  });
+}
+
+// A terminal window that outlives the host: its own process group, no stdio, never waited for. Resolves once started.
+export function spawnDetached(file, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, args, { detached: true, stdio: 'ignore' });
+    child.once('error', (err) =>
+      reject(Object.assign(new Error(`${file} could not run: ${err.message}`), { code: err.code })),
+    );
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
+
+// launch.mjs only: claude on the terminal the user sees (stdin, stdout and stderr are the terminal's).
+export function runAttached(file, args, { cwd } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, args, { cwd, stdio: 'inherit' });
+    child.once('error', reject);
+    child.once('exit', (code) => resolve({ code: code ?? 1 }));
   });
 }
