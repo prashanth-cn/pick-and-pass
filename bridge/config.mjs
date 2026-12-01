@@ -50,6 +50,7 @@ export function loadConfig(env = process.env, dir = HERE) {
     appDirs:
       env.P2C_APP_DIRS !== undefined ? env.P2C_APP_DIRS.split(':').filter(Boolean) : (file.appDirs ?? DEFAULT_APP_DIRS),
     ackTimeoutMs: Number(env.P2C_ACK_TIMEOUT_MS) || 8000,
+    launchWaitMs: Number(env.P2C_LAUNCH_WAIT_MS) || 20000,
     bins: {
       ...Object.fromEntries(TERMINALS.filter((t) => t.bin).map((t) => [t.id, env[binEnv(t.id)] ?? bins[t.id]])),
       rex: env.P2C_REX_BIN ?? bins.rex ?? 'rex',
