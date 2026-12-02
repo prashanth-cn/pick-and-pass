@@ -23,7 +23,7 @@ You need Node.js 22.2 or newer and [just](https://github.com/casey/just). The ow
 - `just smoke-mod`: Send a test line to a Claude Code session with the mod (owner or main session only)
 - `just smoke-desktop`: Copy a test message to the clipboard and bring Claude desktop to front (owner only)
 - `just smoke-launch`: Print a command that starts Claude through bridge/launch.mjs; paste it in a terminal (owner only)
-- `just icons`: Render extension/icons/*.png from the SVG sources
+- `just icons`: Render extension/icons/*.png and mod/.claude-plugin/icon.png from the SVG sources
 - `just bump`: Set one version in the manifest, plugin, marketplace and package.json
 - `just package`: Build the store zip (no manifest key)
 - `just clean`: Remove test output (the land step calls this with --all after a lock file change)
