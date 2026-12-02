@@ -16,7 +16,8 @@ Pick an element on any web page, type what you want, and pass it with a screensh
 
 | Need | Minimum |
 |---|---|
-| Claude Code | Claude Code 2.1.292 (mods need 2.1.287+; install uses `claude plugin install --marketplace`) |
+| Claude Code | optional; Claude Code 2.1.292 (mods need 2.1.287+; install uses `claude plugin install --marketplace`) |
+| Codex / Antigravity (`agy`) | optional, for Codex or Antigravity targets |
 | Node.js | Node.js 22.2 |
 | Chrome or Chromium browser | Chrome 120 |
 | OS | macOS (full support); Linux (beta); Windows (experimental) |
@@ -49,7 +50,7 @@ After you change bridge code, run `just install` again.
 
 ### Linux
 
-Linux is in beta. The owner has not run it on a real machine. The Claude Code mod and new sessions in a terminal are the supported targets.
+Linux is in beta. The owner has not run it on a real machine. The Claude Code mod, new sessions in a terminal, and Copy to clipboard are the supported targets.
 
 1. Run `node bridge/install.mjs`. It copies the bridge to `~/.local/share/pick-and-pass` and registers the host in `~/.config/<browser>/NativeMessagingHosts`, where `<browser>` is `google-chrome`, `chromium`, `microsoft-edge`, `BraveSoftware/Brave-Browser` or `vivaldi`. The bridge follows `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_CONFIG_HOME` when they are absolute paths.
 2. Open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick the `extension` folder.
@@ -57,7 +58,7 @@ Linux is in beta. The owner has not run it on a real machine. The Claude Code mo
 
 ### Windows
 
-Windows is experimental. The owner has not run it on a real machine. Only the Claude Code mod and new sessions in Windows Terminal or WezTerm work; Rex and Claude desktop are not available. You need the native `claude.exe`, not a `.cmd` script.
+Windows is experimental. The owner has not run it on a real machine. The Claude Code mod, new sessions in Windows Terminal or WezTerm, and Copy to clipboard work; Rex and Claude desktop are not available. You need the native `claude.exe`, not a `.cmd` script.
 
 1. In PowerShell, run `node bridge/install.mjs`. It copies the bridge to `%LOCALAPPDATA%\pick-and-pass` and registers the host under `HKCU` for Chrome, Chromium, Edge and Brave.
 2. Open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick the `extension` folder.
@@ -112,7 +113,7 @@ The effort list is: `low`, `medium`, `high`, `xhigh`, `max`.
 - No open network port.
 - The browser talks only to a helper you installed, and only this extension may start it.
 - The helper runs programs without a shell.
-- Page content is marked as untrusted data for Claude.
+- Page content is marked as untrusted data for the agent.
 - Your prompt is typed in a frame the page cannot read.
 - The extension asks for four permissions and no site access.
 - Logs hold no prompt text or page content.
@@ -141,6 +142,7 @@ On every OS, remove the extension at `chrome://extensions` at the end.
 - **Claude cannot read the pick.** Add the Read rule for your OS to `~/.claude/settings.json`: `Read(~/Library/Caches/pick-and-pass/**)` on macOS, `Read(~/.cache/pick-and-pass/**)` on Linux, the rule the installer prints on Windows.
 - **`rex not found`.** Install Rex so that it is on your PATH, then run `just install` (or `node bridge/install.mjs`) again.
 - **macOS protects the host folder.** Chrome cannot start programs in `~/Documents`, `~/Desktop` or `~/Downloads`. The installer copies the bridge to `~/Library/Application Support/pick-and-pass` for this reason. If the install output warns that Node.js is in a protected folder, install Node.js somewhere else, such as Homebrew, and run `just install` again.
+- **An agent is missing from the Agent list.** Install `claude`, `codex` or `agy` so it is on your PATH, then run `just install` (or `node bridge/install.mjs`) again.
 - **A terminal is missing from Start in.** Run `just install` (or `node bridge/install.mjs`) again after you install it. tmux shows only while a tmux server runs.
 - **"… did not start Claude within 20 s".** The terminal opened but did not run the launcher. On macOS, allow your browser in System Settings > Privacy & Security > Automation, then send again.
 
