@@ -21,7 +21,7 @@ fmt:
 lint:
     npx biome ci .
 
-# Render extension/icons/*.png from the SVG sources
+# Render extension/icons/*.png and mod/.claude-plugin/icon.png from the SVG sources
 icons:
     node scripts/icons.mjs
 
