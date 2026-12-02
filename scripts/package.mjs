@@ -1,4 +1,4 @@
-// Builds dist/pick-to-claude-<version>.zip from extension/ for the Chrome Web Store and Edge Add-ons (no manifest key).
+// Builds dist/pick-and-pass-<version>.zip from extension/ for the Chrome Web Store and Edge Add-ons (no manifest key).
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,7 @@ export function readTree(dir, prefix = '') {
   return out;
 }
 
-// The store zip for the extension under root: { file: 'dist/pick-to-claude-<version>.zip', zip, count }.
+// The store zip for the extension under root: { file: 'dist/pick-and-pass-<version>.zip', zip, count }.
 export function buildPackage(root) {
   const files = readTree(join(root, 'extension'));
   const entry = files.find((f) => f.name === 'manifest.json');
@@ -28,7 +28,7 @@ export function buildPackage(root) {
   if (!/^\d+\.\d+\.\d+$/.test(String(manifest.version))) throw new Error('the manifest version is not x.y.z');
   delete manifest.key; // the store assigns its own ID and rejects an uploaded key
   entry.data = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
-  return { file: `dist/pick-to-claude-${manifest.version}.zip`, zip: zipFiles(files), count: files.length };
+  return { file: `dist/pick-and-pass-${manifest.version}.zip`, zip: zipFiles(files), count: files.length };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

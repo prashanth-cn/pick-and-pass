@@ -18,7 +18,7 @@ before(async () => {
   home = mkdtempSync(join(tmpdir(), 'p2c-home-'));
   fake = makeFakeRex();
   // process.execPath stands in for an installed claude binary (ping only checks that the file exists)
-  h = await launchWithExtension({ env: { P2C_HOME: home, ...fake.env, P2C_CLAUDE_BIN: process.execPath } });
+  h = await launchWithExtension({ env: { PAP_HOME: home, ...fake.env, PAP_CLAUDE_BIN: process.execPath } });
   page = await h.context.newPage();
   await page.goto(optionsUrl());
 });

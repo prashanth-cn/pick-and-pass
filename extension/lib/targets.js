@@ -95,7 +95,7 @@
 
   // The mod's delivery note (tooltip of the target list). Claude Code labels a plugin's prompt even when the mod
   // submits it as the user, so never say the pick looks typed.
-  const MOD_NOTE = 'Arrives in Claude Code as a message from the pick-to-claude plugin.';
+  const MOD_NOTE = 'Arrives in Claude Code as a message from the pick-and-pass plugin.';
 
   // Status when the mod session was busy: the message waits for the current turn.
   function modQueuedText(label) {
@@ -106,7 +106,7 @@
 
   // Plain text for an error from chrome.runtime.sendNativeMessage.
   function nativeError(message) {
-    if (message === HOST_MISSING) return 'Bridge not installed. Run "just install" in the pick-to-claude folder.';
+    if (message === HOST_MISSING) return 'Bridge not installed. Run "just install" in the pick-and-pass folder.';
     return message;
   }
 

@@ -26,7 +26,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function setup(over = {}) {
   const home = mkdtempSync(join(tmpdir(), 'p2c-modplugin-'));
-  const root = join(home, 'Library', 'Caches', 'pick-to-claude', 'mod');
+  const root = join(home, 'Library', 'Caches', 'pick-and-pass', 'mod');
   const inbox = join(root, 'inbox', ID);
   mkdirSync(inbox, { recursive: true });
   const s = fakeSession({ home, sessionId: ID, cwd: '/work/app', rexBlock: BLOCK, ...over });
@@ -45,7 +45,7 @@ function setup(over = {}) {
 test('manifests agree and match the extension version', () => {
   const plugin = json(join(REPO, 'mod/.claude-plugin/plugin.json'));
   const market = json(join(REPO, '.claude-plugin/marketplace.json'));
-  assert.equal(plugin.name, 'pick-to-claude');
+  assert.equal(plugin.name, 'pick-and-pass');
   assert.equal(market.name, plugin.name);
   assert.equal(market.plugins[0].name, plugin.name);
   assert.equal(market.plugins[0].source, './mod');
@@ -264,20 +264,20 @@ test('the auto timer drives ticks', async () => {
   assert.equal(json(beatPath).id, ID);
 });
 
-test('plat-e: modRoot order (P2C_HOME, LOCALAPPDATA, mac folder, XDG, ~/.cache)', async () => {
+test('plat-e: modRoot order (PAP_HOME, LOCALAPPDATA, mac folder, XDG, ~/.cache)', async () => {
   const home = mkdtempSync(join(tmpdir(), 'p2c-modroot-'));
   const mk = (env, exists = false) => ({
     env: { get: async (n) => env[n] },
-    fs: { exists: async (p) => exists && p === `${home}/Library/Caches/pick-to-claude` },
+    fs: { exists: async (p) => exists && p === `${home}/Library/Caches/pick-and-pass` },
   });
-  const all = { P2C_HOME: '/p', LOCALAPPDATA: 'C:/L', XDG_CACHE_HOME: '/x' };
+  const all = { PAP_HOME: '/p', LOCALAPPDATA: 'C:/L', XDG_CACHE_HOME: '/x' };
   assert.equal(await modRoot(mk(all, true), home), '/p/mod');
-  assert.equal(await modRoot(mk({ ...all, P2C_HOME: undefined }, true), home), 'C:/L/pick-to-claude-cache/mod');
-  assert.equal(await modRoot(mk({ XDG_CACHE_HOME: '/x' }, true), home), `${home}/Library/Caches/pick-to-claude/mod`);
-  assert.equal(await modRoot(mk({ XDG_CACHE_HOME: '/x' }), home), '/x/pick-to-claude/mod');
-  assert.equal(await modRoot(mk({}), home), `${home}/.cache/pick-to-claude/mod`);
+  assert.equal(await modRoot(mk({ ...all, PAP_HOME: undefined }, true), home), 'C:/L/pick-and-pass-cache/mod');
+  assert.equal(await modRoot(mk({ XDG_CACHE_HOME: '/x' }, true), home), `${home}/Library/Caches/pick-and-pass/mod`);
+  assert.equal(await modRoot(mk({ XDG_CACHE_HOME: '/x' }), home), '/x/pick-and-pass/mod');
+  assert.equal(await modRoot(mk({}), home), `${home}/.cache/pick-and-pass/mod`);
   assert.equal(await modRoot(mk({}), undefined), '');
-  assert.equal(await modRoot(mk({ LOCALAPPDATA: 'C:/L' }), undefined), 'C:/L/pick-to-claude-cache/mod');
+  assert.equal(await modRoot(mk({ LOCALAPPDATA: 'C:/L' }), undefined), 'C:/L/pick-and-pass-cache/mod');
 });
 
 test('plat-e: a session with no mac folder writes its heartbeat under XDG_CACHE_HOME; none needs no HOME with LOCALAPPDATA', async () => {
@@ -286,13 +286,13 @@ test('plat-e: a session with no mac folder writes its heartbeat under XDG_CACHE_
   const s = fakeSession({ home, sessionId: ID, cwd: '/w', macCache: false, xdgCache: xdg });
   await s.start();
   await s.fire();
-  assert.equal(existsSync(join(xdg, 'pick-to-claude', 'mod', 'sessions', `${ID}.json`)), true);
+  assert.equal(existsSync(join(xdg, 'pick-and-pass', 'mod', 'sessions', `${ID}.json`)), true);
   s.stop();
   const local = join(home, 'local');
   const w = fakeSession({ home: undefined, sessionId: ID, cwd: '/w', localAppData: local });
   await w.start();
   await w.fire();
-  assert.equal(existsSync(join(local, 'pick-to-claude-cache', 'mod', 'sessions', `${ID}.json`)), true);
+  assert.equal(existsSync(join(local, 'pick-and-pass-cache', 'mod', 'sessions', `${ID}.json`)), true);
   w.stop();
 });
 
@@ -334,16 +334,16 @@ test('sr6-mod-limits: oversized inbox file is refused without reading; tags/bidi
   writeFileSync(join(inbox, `${M1}.json`), 'x'.repeat(MAX_FILE_BYTES + 10));
   await s.fire();
   assert.deepEqual(ack(M1), { v: 1, id: M1, ok: false, error: 'the message was malformed' });
-  // macOS detection uses ~/Library/Caches even when pick-to-claude was removed; relative P2C_HOME/HOME ignored
+  // macOS detection uses ~/Library/Caches even when pick-and-pass was removed; relative PAP_HOME/HOME ignored
   const home = mkdtempSync(join(tmpdir(), 'p2c-macroot-'));
   const mk = (env, caches) => ({
     env: { get: async (n) => env[n] },
     fs: { exists: async (p) => caches && p === `${home}/Library/Caches` },
   });
-  assert.equal(await modRoot(mk({}, true), home), `${home}/Library/Caches/pick-to-claude/mod`);
+  assert.equal(await modRoot(mk({}, true), home), `${home}/Library/Caches/pick-and-pass/mod`);
   assert.equal(
-    await modRoot(mk({ P2C_HOME: 'relative/path' }, true), home),
-    `${home}/Library/Caches/pick-to-claude/mod`,
+    await modRoot(mk({ PAP_HOME: 'relative/path' }, true), home),
+    `${home}/Library/Caches/pick-and-pass/mod`,
   );
   assert.equal(await modRoot(mk({}, false), 'relative/home'), '');
 });

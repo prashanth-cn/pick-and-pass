@@ -84,7 +84,7 @@ export function makeFakeRex(state = scenarioState()) {
     bin,
     dir,
     state,
-    env: { P2C_REX_BIN: bin, FAKE_REX_STATE: stateFile, FAKE_REX_LOG: logFile },
+    env: { PAP_REX_BIN: bin, FAKE_REX_STATE: stateFile, FAKE_REX_LOG: logFile },
     calls: () =>
       readFileSync(logFile, 'utf8')
         .split('\n')

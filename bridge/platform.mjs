@@ -12,8 +12,8 @@ export function platformPaths({ platform = process.platform, env = process.env, 
     if (!base) throw new Error('LOCALAPPDATA is not set');
     const p = path.win32;
     return {
-      appDir: p.join(base, 'pick-to-claude'),
-      cacheDir: p.join(base, 'pick-to-claude-cache'),
+      appDir: p.join(base, 'pick-and-pass'),
+      cacheDir: p.join(base, 'pick-and-pass-cache'),
       hostFile: 'host.cmd',
       sep: p.sep,
     };
@@ -21,15 +21,15 @@ export function platformPaths({ platform = process.platform, env = process.env, 
   const p = path.posix;
   if (platform === 'darwin') {
     return {
-      appDir: p.join(home, 'Library', 'Application Support', 'pick-to-claude'),
-      cacheDir: p.join(home, 'Library', 'Caches', 'pick-to-claude'),
+      appDir: p.join(home, 'Library', 'Application Support', 'pick-and-pass'),
+      cacheDir: p.join(home, 'Library', 'Caches', 'pick-and-pass'),
       hostFile: 'host.sh',
       sep: p.sep,
     };
   }
   return {
-    appDir: p.join(abs(p, env.XDG_DATA_HOME) || p.join(home, '.local', 'share'), 'pick-to-claude'),
-    cacheDir: p.join(abs(p, env.XDG_CACHE_HOME) || p.join(home, '.cache'), 'pick-to-claude'),
+    appDir: p.join(abs(p, env.XDG_DATA_HOME) || p.join(home, '.local', 'share'), 'pick-and-pass'),
+    cacheDir: p.join(abs(p, env.XDG_CACHE_HOME) || p.join(home, '.cache'), 'pick-and-pass'),
     hostFile: 'host.sh',
     sep: p.sep,
   };

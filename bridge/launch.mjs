@@ -36,7 +36,7 @@ export async function launch(argv, deps = {}) {
   } = deps;
   const [pickId, token, ...rest] = argv;
   if (rest.length !== 0 || !isPickId(pickId) || !LAUNCH_TOKEN.test(token ?? '')) {
-    print('pick-to-claude: the browser extension starts this command; it takes a pick id and a launch token.');
+    print('pick-and-pass: the browser extension starts this command; it takes a pick id and a launch token.');
     return 2;
   }
   const fail = async (text) => {
@@ -52,7 +52,7 @@ export async function launch(argv, deps = {}) {
   }
   if (!data) {
     return fail(
-      'pick-to-claude: nothing to start. The bridge stopped waiting for this window, or the launch is more than a minute old. Send the pick again from Chrome.',
+      'pick-and-pass: nothing to start. The bridge stopped waiting for this window, or the launch is more than a minute old. Send the pick again from Chrome.',
     );
   }
   let flags;
@@ -60,16 +60,16 @@ export async function launch(argv, deps = {}) {
     if (typeof data.text !== 'string' || typeof data.cwd !== 'string') throw new Error('invalid');
     flags = sessionFlags({ model: data.model, effort: data.effort });
   } catch {
-    return fail('pick-to-claude: the launch file is not valid. Send the pick again from Chrome.');
+    return fail('pick-and-pass: the launch file is not valid. Send the pick again from Chrome.');
   }
   if (!claudeUsable(config.bins.claude)) {
-    return fail('pick-to-claude: claude not found. Install Claude Code, then run "just install" again.');
+    return fail('pick-and-pass: claude not found. Install Claude Code, then run "just install" again.');
   }
   let realCwd;
   try {
     ({ realCwd } = await resolveCwd(data.cwd));
   } catch {
-    return fail(`pick-to-claude: folder not found: ${field(data.cwd, 300)}`);
+    return fail(`pick-and-pass: folder not found: ${field(data.cwd, 300)}`);
   }
   const ignore = () => {};
   process.on('SIGINT', ignore);
@@ -77,7 +77,7 @@ export async function launch(argv, deps = {}) {
     const { code } = await runAttached(config.bins.claude, [...flags, promptArg(data.text)], { cwd: realCwd });
     return code;
   } catch (err) {
-    return fail(`pick-to-claude: claude could not start: ${field(err.message, 300)}`);
+    return fail(`pick-and-pass: claude could not start: ${field(err.message, 300)}`);
   } finally {
     process.off('SIGINT', ignore);
   }

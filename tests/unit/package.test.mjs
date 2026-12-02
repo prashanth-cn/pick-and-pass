@@ -67,7 +67,7 @@ test('pkg-b: the packaged manifest has no key and the same permissions', () => {
   const real = JSON.parse(readFileSync(join(REPO, 'extension/manifest.json'), 'utf8'));
   assert.ok(real.key, 'the source manifest keeps its key');
   const { file, zip } = buildPackage(REPO);
-  assert.equal(file, `dist/pick-to-claude-${real.version}.zip`);
+  assert.equal(file, `dist/pick-and-pass-${real.version}.zip`);
   const packed = JSON.parse(unzip(zip)['manifest.json'].toString('utf8'));
   assert.equal('key' in packed, false);
   assert.deepEqual(packed, Object.fromEntries(Object.entries(real).filter(([k]) => k !== 'key')));
@@ -100,7 +100,7 @@ test('pkg-c: every file under extension/ is in the zip; dotfiles, symlinks and o
     ['lib/a.js', 'manifest.json'],
   );
   const pkg = buildPackage(root);
-  assert.equal(pkg.file, 'dist/pick-to-claude-1.2.3.zip');
+  assert.equal(pkg.file, 'dist/pick-and-pass-1.2.3.zip');
   assert.deepEqual(Object.keys(unzip(pkg.zip)), ['lib/a.js', 'manifest.json']);
 });
 
