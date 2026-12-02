@@ -10,6 +10,7 @@
     if (t.kind === 'mod') return `mod:${t.modId}`;
     if (t.kind === 'rex-pane') return `rex:${t.blockId}`;
     if (t.kind === 'new-session') return `new:${t.cwd}`;
+    if (t.kind === 'clipboard') return 'clipboard';
     return t.mode === 'link' ? 'desktop-link' : 'desktop';
   }
 

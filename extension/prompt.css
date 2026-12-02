@@ -174,10 +174,24 @@ input[hidden] {
   font-weight: 600;
   pointer-events: none;
 }
-#session-opts select {
+#session-opts select,
+#folder-select {
   flex: 1 1 0;
   min-width: 0;
 }
+#pick-folder {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  flex: none;
+}
+#pick-folder:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#folder-row[hidden],
 #session-opts[hidden],
 #drop[hidden],
 #chips[hidden] {

@@ -126,10 +126,8 @@ test('a: pick, prompt, send to the idle pane as one bracketed paste', async () =
     'Plan tool — /tmp/p2c-a · work',
     'Busy one — /tmp/p2c-c · work · working',
     'Needs answer — /tmp/p2c-d · other · waiting for you',
-    'New session in /tmp/p2c-a',
-    'New session in /tmp/p2c-c',
-    'New session in /tmp/p2c-d',
-    'New session in another folder…',
+    'New session…',
+    'Copy to clipboard',
   ]);
   assert.equal(await frame.locator('#folder').isHidden(), true);
   assert.equal(await frame.locator('#submit').isVisible(), true);
@@ -1518,7 +1516,8 @@ test('p: "another folder" takes a typed ~ path and starts Claude there with the 
   mkdirSync(dir, { recursive: true });
   try {
     const { p, frame } = await openPrompt();
-    await frame.locator('#target').selectOption({ label: 'New session in another folder…' });
+    await frame.locator('#target').selectOption('new-session');
+    await frame.locator('#folder-select').selectOption('__other__');
     assert.equal(await frame.locator('#folder').isVisible(), true);
     assert.equal(await frame.locator('#submit').isVisible(), false, 'Press Enter has no meaning for a new session');
     await frame.locator('#prompt').fill('build this $HOME `x`');
@@ -1556,11 +1555,12 @@ test('p: "another folder" takes a typed ~ path and starts Claude there with the 
     await waitFor(() => !promptFrame(p), { timeout: 3000, what: 'iframe to close' });
     await p.close();
 
-    // The folder is now a recent entry: listed as "~/…", preselected, and sent without the typed path.
+    // The folder is now a recent entry: listed as "<name> — ~/…", preselected in #folder-select, and sent without the typed path.
     const second = await openPrompt();
-    const options = await second.frame.$$eval('#target option', (os) => os.map((o) => o.textContent));
-    assert.ok(options.includes(`New session in ~/.cache/${name}`), options.join(' | '));
-    assert.equal(await second.frame.locator('#target').inputValue(), `new:${dir}`);
+    const folderOptions = await second.frame.$$eval('#folder-select option', (os) => os.map((o) => o.textContent));
+    assert.ok(folderOptions.includes(`${name} — ~/.cache/${name}`), folderOptions.join(' | '));
+    assert.equal(await second.frame.locator('#target').inputValue(), 'new-session');
+    assert.equal(await second.frame.locator('#folder-select').inputValue(), dir);
     await second.frame.locator('#prompt').fill('again');
     await second.frame.locator('#prompt').press('Enter');
     await second.frame.waitForFunction(
@@ -1578,7 +1578,8 @@ test('p: "another folder" takes a typed ~ path and starts Claude there with the 
 
 test('q: a folder that does not exist is refused, the text stays', async () => {
   const { p, frame } = await openPrompt();
-  await frame.locator('#target').selectOption({ label: 'New session in another folder…' });
+  await frame.locator('#target').selectOption('new-session');
+  await frame.locator('#folder-select').selectOption('__other__');
   await frame.locator('#prompt').fill('keep me');
   await frame.locator('#folder').fill('~/p2c-no-such-folder-xyz');
   await frame.locator('#send').click();
@@ -1603,7 +1604,8 @@ test('opt-c: a new session with model sonnet and effort low passes the flags; th
     await frame.locator('#target').selectOption(paneKey);
     assert.equal(await send.textContent(), 'Send');
     assert.equal(await frame.locator('#session-opts').isVisible(), false);
-    await frame.locator('#target').selectOption({ label: 'New session in another folder…' });
+    await frame.locator('#target').selectOption('new-session');
+    await frame.locator('#folder-select').selectOption('__other__');
     assert.equal(await send.textContent(), 'Start session');
     assert.equal(await send.getAttribute('title'), 'Enter sends · Shift+Enter adds a line');
     assert.equal(await frame.locator('#model').inputValue(), '', 'defaults to no flag');
@@ -1621,7 +1623,7 @@ test('opt-c: a new session with model sonnet and effort low passes the flags; th
     await p.close();
 
     const second = await openPrompt();
-    await second.frame.locator('#target').selectOption({ label: 'New session in another folder…' });
+    await second.frame.locator('#target').selectOption('new-session');
     assert.equal(await second.frame.locator('#model').inputValue(), 'sonnet');
     assert.equal(await second.frame.locator('#effort').inputValue(), 'low');
     await second.p.close();

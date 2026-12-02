@@ -19,7 +19,8 @@ const {
   pickTerminal,
 } = globalThis.P2C;
 const { toBase64 } = globalThis.P2C;
-const OTHER = 'new-other';
+const NEW_KEY = 'new-session';
+const OTHER_FOLDER = '__other__';
 // The same limits and texts as the bridge (bridge/store.mjs); the bridge checks them again.
 const ATTACH_EXTS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'txt', 'md', 'csv', 'json', 'log'];
 const MAX_FILES = 5;
@@ -30,6 +31,9 @@ const promptBox = $('prompt');
 const select = $('target');
 const submitBox = $('submit');
 const sendBtn = $('send');
+const folderRow = $('folder-row');
+const folderSel = $('folder-select');
+const pickFolderBtn = $('pick-folder');
 const folderBox = $('folder');
 const optsBox = $('session-opts');
 const termSel = $('terminal');
@@ -48,6 +52,7 @@ let sessions = [];
 let terminals = [];
 let savedTerminal = '';
 let desktop = false; // the bridge found Claude desktop
+const CLIPBOARD = { kind: 'clipboard' };
 const DESKTOP = { kind: 'desktop' };
 const DESKTOP_LINK = { kind: 'desktop', mode: 'link' };
 let newTargets = [];
@@ -81,6 +86,12 @@ function option(group, value, text) {
   group.append(opt);
 }
 
+function folderOptionLabel(cwd) {
+  const base = basename(cwd);
+  const shown = tildePath(cwd, home);
+  return base && base !== shown ? `${base} — ${shown}` : shown;
+}
+
 function renderTargets() {
   termSel.textContent = '';
   for (const t of terminals) option(termSel, t.id, t.name);
@@ -92,74 +103,92 @@ function renderTargets() {
     for (const t of orderTargets(mods, recent)) option(modGroup, targetKey(t), optionText(t, home));
     select.append(modGroup);
   }
-  const running = document.createElement('optgroup');
-  running.label = 'Claude in Rex panes';
-  for (const t of orderTargets(panes, recent)) option(running, targetKey(t), optionText(t, home));
+  if (panes.length) {
+    const running = document.createElement('optgroup');
+    running.label = 'Claude in Rex panes';
+    for (const t of orderTargets(panes, recent)) option(running, targetKey(t), optionText(t, home));
+    select.append(running);
+  }
+  folderSel.textContent = '';
   if (terminals.length) {
     const fresh = document.createElement('optgroup');
     fresh.label = 'New session';
     newTargets = newSessionTargets({ panes: [...mods.map(modAsPane), ...panes], sessions, recent, home });
-    for (const t of newTargets) option(fresh, targetKey(t), `New session in ${tildePath(t.cwd, home)}`);
-    option(fresh, OTHER, 'New session in another folder…');
-    select.append(running, fresh);
+    option(fresh, NEW_KEY, 'New session…');
+    select.append(fresh);
+    for (const t of newTargets) option(folderSel, t.cwd, folderOptionLabel(t.cwd));
+    option(folderSel, OTHER_FOLDER, 'Other folder…');
+    folderSel.value = newTargets[0]?.cwd ?? OTHER_FOLDER;
   } else {
     newTargets = [];
-    select.append(running);
   }
+  const apps = document.createElement('optgroup');
+  apps.label = 'Clipboard & apps';
+  option(apps, targetKey(CLIPBOARD), 'Copy to clipboard');
   if (desktop) {
-    const app = document.createElement('optgroup');
-    app.label = 'Claude desktop';
-    option(app, targetKey(DESKTOP), 'Claude desktop (copy, then paste with Cmd+V)');
-    option(app, targetKey(DESKTOP_LINK), 'Claude desktop: new session (prompt filled in)');
-    select.append(app);
+    option(apps, targetKey(DESKTOP), 'Claude desktop (copy, then paste with Cmd+V)');
+    option(apps, targetKey(DESKTOP_LINK), 'Claude desktop: new session (prompt filled in)');
   }
-  if (select.options.length === 0) {
-    select.disabled = true;
-    onTargetChange();
-    setStatus(
-      'No running Claude sessions and no terminal found. Install a terminal or Rex, then run "just install" again.',
-    );
-    return;
-  }
-  // The newest used entry, else the first running pane, else the first new-session entry.
-  // The desktop entries only count when they were used before.
-  const used = desktop ? [DESKTOP, DESKTOP_LINK].filter((t) => recent[targetKey(t)] !== undefined) : [];
+  select.append(apps);
+  // The newest used entry, else the first running pane, else New session (when a terminal exists), else clipboard.
+  // Clipboard/desktop entries only count for preselection when they were used before.
+  const passive = [CLIPBOARD, ...(desktop ? [DESKTOP, DESKTOP_LINK] : [])];
+  const used = passive.filter((t) => recent[targetKey(t)] !== undefined);
   const first = preselect([...mods, ...panes, ...used], newTargets, recent);
-  select.value = first ? targetKey(first) : terminals.length ? OTHER : select.options[0].value;
+  if (first?.kind === 'new-session') {
+    select.value = NEW_KEY;
+    folderSel.value = first.cwd;
+  } else if (first) {
+    select.value = targetKey(first);
+  } else {
+    select.value = terminals.length ? NEW_KEY : targetKey(CLIPBOARD);
+  }
   select.disabled = false;
   onTargetChange();
   if (rexError) setStatus(`Rex panes not listed: ${rexError}`);
+  else if (mods.length === 0 && panes.length === 0 && terminals.length === 0)
+    setStatus('No running Claude sessions and no terminal found. You can still copy to clipboard.');
   else if (mods.length === 0 && panes.length === 0)
     setStatus('No running Claude sessions found. You can start a new one.');
 }
 
-// A new session ignores "Press Enter after pasting" (the prompt is Claude's first message), so the box is hidden.
+// A new session or clipboard/desktop send ignores "Press Enter after pasting", so the box is hidden.
 function onTargetChange({ focus = false } = {}) {
-  const isNew = select.value.startsWith('new:') || select.value === OTHER;
-  const isDesktop = select.value === targetKey(DESKTOP) || select.value === targetKey(DESKTOP_LINK);
-  submitBox.parentElement.hidden = isNew || isDesktop;
+  const isNew = select.value === NEW_KEY;
+  const isCopy =
+    select.value === targetKey(CLIPBOARD) ||
+    select.value === targetKey(DESKTOP) ||
+    select.value === targetKey(DESKTOP_LINK);
+  submitBox.parentElement.hidden = isNew || isCopy;
+  folderRow.hidden = !isNew;
+  folderBox.hidden = !isNew || folderSel.value !== OTHER_FOLDER;
   optsBox.hidden = !isNew;
   sendBtn.textContent = isNew ? 'Start session' : 'Send';
-  folderBox.hidden = select.value !== OTHER;
   select.title = select.value.startsWith('mod:') ? MOD_NOTE : '';
   if (focus && !folderBox.hidden) folderBox.focus();
 }
 
-// What the bridge gets for the chosen option; null when "another folder" has no path yet.
+// What the bridge gets for the chosen option; null when "Other folder…" has no path yet.
 function chosenTarget() {
-  if (select.value === OTHER) {
-    const path = folderBox.value.trim();
-    if (!path) return null;
-    const cwd = expandHome(path, home);
-    return { ...(newTargets[0]?.sessionId && { sessionId: newTargets[0].sessionId }), kind: 'new-session', cwd };
+  if (select.value === NEW_KEY) {
+    if (folderSel.value === OTHER_FOLDER) {
+      const path = folderBox.value.trim();
+      if (!path) return null;
+      const cwd = expandHome(path, home);
+      return { ...(newTargets[0]?.sessionId && { sessionId: newTargets[0].sessionId }), kind: 'new-session', cwd };
+    }
+    const found = newTargets.find((t) => t.cwd === folderSel.value);
+    if (found) return found;
+    return {
+      ...(newTargets[0]?.sessionId && { sessionId: newTargets[0].sessionId }),
+      kind: 'new-session',
+      cwd: folderSel.value,
+    };
   }
+  if (select.value === targetKey(CLIPBOARD)) return CLIPBOARD;
   if (select.value === targetKey(DESKTOP)) return DESKTOP;
   if (select.value === targetKey(DESKTOP_LINK)) return DESKTOP_LINK;
-  return (
-    newTargets.find((t) => targetKey(t) === select.value) ??
-    mods.find((t) => targetKey(t) === select.value) ??
-    panes.find((t) => targetKey(t) === select.value)
-  );
+  return mods.find((t) => targetKey(t) === select.value) ?? panes.find((t) => targetKey(t) === select.value);
 }
 
 function refresh() {
@@ -381,6 +410,30 @@ promptBox.addEventListener('paste', (e) => {
   addFiles(e.clipboardData.files);
 });
 select.addEventListener('change', () => onTargetChange({ focus: true }));
+folderSel.addEventListener('change', () => onTargetChange({ focus: true }));
+pickFolderBtn.addEventListener('click', async () => {
+  pickFolderBtn.disabled = true;
+  try {
+    const r = await ask({ type: 'pickFolder' });
+    if (!r?.ok) throw new Error(r?.error ?? 'No answer from the extension');
+    if (r.path) {
+      if (![...folderSel.options].some((o) => o.value === r.path)) {
+        const opt = document.createElement('option');
+        opt.value = r.path;
+        opt.textContent = folderOptionLabel(r.path);
+        folderSel.insertBefore(opt, folderSel.firstChild);
+      }
+      folderSel.value = r.path;
+      onTargetChange();
+      refresh();
+      promptBox.focus();
+    }
+  } catch (err) {
+    failure(err.message);
+  } finally {
+    pickFolderBtn.disabled = false;
+  }
+});
 sendBtn.addEventListener('click', send);
 $('close').addEventListener('click', cancel);
 $('history').addEventListener('click', () => {
