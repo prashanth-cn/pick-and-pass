@@ -12,12 +12,7 @@ const M_ID = '00000000-0000-4000-8000-000000000001';
 const Z_ID = '00000000-0000-4000-8000-000000000002';
 const Q_ID = '00000000-0000-4000-8000-000000000003';
 const RAN_NOTE = 'Arrives in Claude Code as a message from the pick-and-pass plugin.';
-const NEW_SESSION = [
-  'New session in /tmp/p2c-a',
-  'New session in /tmp/p2c-c',
-  'New session in /tmp/p2c-d',
-  'New session in another folder…',
-];
+const NEW_SESSION = ['New session…', 'Copy to clipboard'];
 
 let h;
 let server;
@@ -120,13 +115,15 @@ test('a: mod sessions are listed first; a pick is submitted as the plugin messag
     'zeta — /tmp/zeta',
     'Busy one — /tmp/p2c-c · work · working',
     'Needs answer — /tmp/p2c-d · other · waiting for you',
-    'New session in /tmp/p2c-a',
-    'New session in /tmp/zeta',
-    'New session in /tmp/p2c-c',
-    'New session in /tmp/p2c-d',
-    'New session in another folder…',
+    'New session…',
+    'Copy to clipboard',
   ]);
-  assert.deepEqual(await groupLabels(frame), ['Claude Code sessions (mod)', 'Claude in Rex panes', 'New session']);
+  assert.deepEqual(await groupLabels(frame), [
+    'Claude Code sessions (mod)',
+    'Claude in Rex panes',
+    'New session',
+    'Clipboard & apps',
+  ]);
   assert.equal(await frame.locator('#target').inputValue(), `mod:${M_ID}`);
   assert.equal(await frame.locator('#target').getAttribute('title'), RAN_NOTE);
   await frame.locator('#prompt').fill('make this blue');
@@ -190,7 +187,8 @@ test('e: a Rex failure with a live mod still lists the mod and says why the pane
   setRex('not json');
   try {
     const frame = await pickCard(page);
-    assert.deepEqual(await optionTexts(frame), ['p2c-a — /tmp/p2c-a']);
+    assert.deepEqual(await optionTexts(frame), ['p2c-a — /tmp/p2c-a', 'Copy to clipboard']);
+    assert.deepEqual(await groupLabels(frame), ['Claude Code sessions (mod)', 'Clipboard & apps']);
     assert.match(await statusText(frame), /^Rex panes not listed: rex ls failed/);
     await closePrompt(frame);
   } finally {
@@ -211,7 +209,7 @@ test('f: with no mod session live the Rex panes behave as before', async () => {
     'Needs answer — /tmp/p2c-d · other · waiting for you',
     ...NEW_SESSION,
   ]);
-  assert.deepEqual(await groupLabels(frame), ['Claude in Rex panes', 'New session']);
+  assert.deepEqual(await groupLabels(frame), ['Claude in Rex panes', 'New session', 'Clipboard & apps']);
   await frame.locator('#target').selectOption(`rex:${ids().A}`);
   await frame.locator('#prompt').fill('rex path');
   await frame.locator('#prompt').press('Enter');

@@ -104,7 +104,8 @@ test("term-a: Start in lists Rex then tmux; a new session in tmux starts claude 
     ],
   );
   assert.equal(await frame.locator('#terminal').inputValue(), 'rex');
-  await frame.locator('#target').selectOption('new-other');
+  await frame.locator('#target').selectOption('new-session');
+  await frame.locator('#folder-select').selectOption('__other__');
   await frame.locator('#folder').fill(evilFolder);
   await frame.locator('#terminal').selectOption('tmux');
   await frame.locator('#prompt').fill('check the layout');
@@ -148,7 +149,8 @@ test("term-a: Start in lists Rex then tmux; a new session in tmux starts claude 
 test('term-b: a tmux that never runs the command gives "Failed: tmux did not start Claude within 3 s, so the launch was cancelled. Check tmux, then send again." and leaves no launch file', async () => {
   fakeTmux.setMode('ignore');
   const frame = await pickCard();
-  await frame.locator('#target').selectOption('new-other');
+  await frame.locator('#target').selectOption('new-session');
+  await frame.locator('#folder-select').selectOption('__other__');
   await frame.locator('#folder').fill(evilFolder);
   await frame.locator('#terminal').selectOption('tmux');
   await frame.locator('#prompt').fill('hang please');

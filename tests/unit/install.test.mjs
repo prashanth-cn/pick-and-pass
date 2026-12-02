@@ -159,6 +159,7 @@ const RUNTIME = [
   'run.mjs',
   'session.mjs',
   'store.mjs',
+  'targets/clipboard.mjs',
   'targets/desktop.mjs',
   'targets/index.mjs',
   'targets/mod.mjs',

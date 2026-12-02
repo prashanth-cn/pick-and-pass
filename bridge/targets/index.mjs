@@ -1,3 +1,4 @@
+import * as clipboard from './clipboard.mjs';
 import * as desktop from './desktop.mjs';
 import * as mod from './mod.mjs';
 import * as rex from './rex.mjs';
@@ -45,6 +46,7 @@ export async function listTargets(ctx) {
 
 export function sendTo(ctx, target, input) {
   if (target.kind === 'mod') return mod.send(ctx, target, input);
+  if (target.kind === 'clipboard') return clipboard.send(ctx, target, input);
   if (target.kind === 'new-session' && (target.terminal ?? 'rex') !== 'rex') return startTerminal(ctx, target, input);
   if (isWin(ctx)) return Promise.reject(new Error(`Target kind ${target.kind} is not available on Windows`));
   if (target.kind === 'rex-pane') return rex.send(ctx, target, input);
