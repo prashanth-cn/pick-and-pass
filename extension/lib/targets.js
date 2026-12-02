@@ -10,7 +10,7 @@
     if (t.kind === 'mod') return `mod:${t.modId}`;
     if (t.kind === 'rex-pane') return `rex:${t.blockId}`;
     if (t.kind === 'new-session') return `new:${t.cwd}`;
-    return 'desktop';
+    return t.mode === 'link' ? 'desktop-link' : 'desktop';
   }
 
   function targetLabel(t) {

@@ -7,6 +7,7 @@ export const OPS = ['ping', 'stage', 'targets', 'send', 'discard', 'attach', 'de
 const ATTACH_FILE = /^[1-5]-[A-Za-z0-9._-]{1,80}$/;
 export const MODELS = ['best', 'opus', 'sonnet', 'haiku', 'fable', 'opus[1m]', 'sonnet[1m]', 'opusplan'];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const DESKTOP_MODES = ['copy', 'link'];
 export const KINDS = ['rex-pane', 'new-session', 'desktop', 'mod'];
 const PICK_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
 const BLOCK_ID = /^block:[0-9a-f-]{36}$/;
@@ -54,6 +55,10 @@ function validateTarget(t) {
     if (t[key] === undefined) continue;
     if (typeof t[key] !== 'string' || !list.includes(t[key])) throw new Error(`target.${key} is not supported`);
     if (t.kind !== 'new-session') throw new Error(`target.${key} is only for a new session`);
+  }
+  if (t.mode !== undefined) {
+    if (typeof t.mode !== 'string' || !DESKTOP_MODES.includes(t.mode)) throw new Error('target.mode is not supported');
+    if (t.kind !== 'desktop') throw new Error('target.mode is only for Claude desktop');
   }
   if (t.label !== undefined) str(t, 'label', 200);
 }

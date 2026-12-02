@@ -112,4 +112,28 @@ test('desk-d: choosing desktop logs both calls and shows "Copied. Paste in Claud
   assert.ok(!log.includes('make this blue'));
   const again = await pickCard(page);
   assert.equal(await again.locator('#target').inputValue(), 'desktop');
+  await again.locator('#close').click();
+  await waitFor(() => !promptFrame(page), { timeout: 3000, what: 'iframe to close' });
+});
+
+test('desk-e: choosing desktop-link opens claude://code/new?q=..., hides submit, and preselects desktop-link next', async () => {
+  const frame = await pickCard(page);
+  await frame.locator('#target').selectOption('desktop-link');
+  assert.equal(await frame.locator('#submit').evaluate((e) => e.parentElement.hidden), true);
+  assert.equal(
+    await frame.locator('#target option[value="desktop-link"]').textContent(),
+    'Claude desktop: new session (prompt filled in)',
+  );
+  await frame.locator('#prompt').fill('fix the spacing & align');
+  await frame.locator('#prompt').press('Enter');
+  await frame.waitForFunction(
+    () =>
+      document.querySelector('#status').textContent ===
+      'Opened a new Claude desktop session with the prompt filled in. Press Enter there to send.',
+  );
+  const last = logOf('open.log').at(-1);
+  assert.ok(last.startsWith('claude://code/new?q=fix%20the%20spacing%20%26%20align%0A%0A%3Cpicked-element'));
+  await waitFor(() => !promptFrame(page), { timeout: 3000, what: 'iframe to close' });
+  const again = await pickCard(page);
+  assert.equal(await again.locator('#target').inputValue(), 'desktop-link');
 });

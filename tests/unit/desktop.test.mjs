@@ -74,3 +74,26 @@ test('desk-c: available is false off darwin or without the app', () => {
     Object.defineProperty(process, 'platform', was);
   }
 });
+
+test('ext-b: mode link URL-encodes, strips control chars, cuts at 2000 without splitting a surrogate pair, and handles open failure', async () => {
+  const a = setup();
+  const r = await sendTo(a.ctx, { kind: 'desktop', mode: 'link' }, { text: 'a & b=1? #x\x1b[201~\ny', dir: a.dir });
+  assert.equal(r.detail, 'Opened a new Claude desktop session with the prompt filled in. Press Enter there to send.');
+  assert.deepEqual(a.calls, [
+    { file: bins.open, args: [`claude://code/new?q=${encodeURIComponent('a & b=1? #x[201~\ny')}`] },
+  ]);
+  assert.equal(existsSync(`${a.dir}/message.txt`), false);
+
+  const b = setup();
+  await send(b.ctx, { kind: 'desktop', mode: 'link' }, { text: `${'z'.repeat(1999)}😀tail`, dir: b.dir });
+  assert.equal(b.calls[0].args[0], `claude://code/new?q=${'z'.repeat(1999)}`);
+
+  const c = setup();
+  await send(c.ctx, { kind: 'desktop', mode: 'link' }, { text: 'q'.repeat(2500), dir: c.dir });
+  assert.equal(c.calls[0].args[0], `claude://code/new?q=${'q'.repeat(2000)}`);
+
+  const d = setup([{ code: 1, stdout: '', stderr: 'no' }]);
+  await assert.rejects(send(d.ctx, { kind: 'desktop', mode: 'link' }, { text: 't', dir: d.dir }), {
+    message: 'Claude desktop did not open. Is it installed?',
+  });
+});

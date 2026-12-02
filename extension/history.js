@@ -191,21 +191,29 @@ function resendChoices(
   };
   const own = s.target ?? {};
   const live = [...mods, ...panes].find((t) => own.kind && targetKey(t) === targetKey(own));
+  const deskCopy = 'Claude desktop (copy, then paste with Cmd+V)';
+  const deskLink = 'Claude desktop: new session (prompt filled in)';
   if (own.kind === 'new-session' && own.cwd && terminals.length) {
     add(
       { kind: 'new-session', cwd: own.cwd, ...(own.sessionId && { sessionId: own.sessionId }) },
       `New session in ${tildePath(own.cwd, home)}`,
     );
-  } else if (own.kind === 'desktop' && desktop)
-    add({ kind: 'desktop' }, 'Claude desktop (copy, then paste with Cmd+V)');
-  else if (live) add(live, optionText(live, home));
+  } else if (own.kind === 'desktop' && desktop) {
+    add(
+      own.mode === 'link' ? { kind: 'desktop', mode: 'link' } : { kind: 'desktop' },
+      own.mode === 'link' ? deskLink : deskCopy,
+    );
+  } else if (live) add(live, optionText(live, home));
   for (const t of orderTargets(mods, recent)) add(t, optionText(t, home));
   for (const t of orderTargets(panes, recent)) add(t, optionText(t, home));
   if (terminals.length) {
     for (const t of newSessionTargets({ panes: [...mods.map(modAsPane), ...panes], sessions, recent, home }))
       add(t, `New session in ${tildePath(t.cwd, home)}`);
   }
-  if (desktop) add({ kind: 'desktop' }, 'Claude desktop (copy, then paste with Cmd+V)');
+  if (desktop) {
+    add({ kind: 'desktop' }, deskCopy);
+    add({ kind: 'desktop', mode: 'link' }, deskLink);
+  }
   return out;
 }
 
@@ -291,6 +299,7 @@ function buildResend(s, box, choices, terminals = [], savedTerminal = '') {
           sessionId: t.sessionId,
           cwd: t.cwd,
           label: cutLabel(isNew ? basename(t.cwd) : targetLabel(t)),
+          ...(t.kind === 'desktop' && t.mode && { mode: t.mode }),
           ...(isNew && { terminal: terminal.value, ...sessionOptions(model.value, effort.value) }),
         },
       });
@@ -317,7 +326,7 @@ function groupsOf(list) {
   const groups = new Map();
   for (const s of list) {
     const t = s.target ?? {};
-    const key = t.kind === 'mod' ? `mod:${t.modId}` : targetKey(t);
+    const key = t.kind === 'mod' ? `mod:${t.modId}` : t.kind === 'desktop' ? 'desktop' : targetKey(t);
     if (!groups.has(key)) {
       const cwd = t.cwd ? ` — ${tilde(t.cwd)}` : '';
       groups.set(key, { header: `${labelOf(s)}${cwd}`, items: [] });
