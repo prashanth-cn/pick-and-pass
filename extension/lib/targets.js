@@ -70,10 +70,14 @@
     return home && (path === '~' || path.startsWith('~/')) ? home + path.slice(1) : path;
   }
 
-  // The text of a Claude Code session or Rex pane entry in the target list: label, folder, session name, state.
+  const AGENT_LABELS = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
+
+  // The text of a Claude Code session or Rex pane entry in the target list: optional agent prefix, label, folder, session name, state.
   function optionText(t, home) {
+    const prefix =
+      t.kind === 'rex-pane' && t.agent && t.agent !== 'claude' ? `${AGENT_LABELS[t.agent] ?? t.agent} · ` : '';
     const state = t.state === 'working' ? ' · working' : t.state === 'blocked' ? ' · waiting for you' : '';
-    return `${targetLabel(t)} — ${tildePath(t.cwd, home)}${t.session ? ` · ${t.session}` : ''}${state}`;
+    return `${prefix}${targetLabel(t)} — ${tildePath(t.cwd, home)}${t.session ? ` · ${t.session}` : ''}${state}`;
   }
 
   const NEW_SESSION_LIMIT = 6;
@@ -137,15 +141,26 @@
     return `Found: ${terminals.map((t) => t.name).join(', ')}.`;
   }
 
+  function pickAgent(agents, saved) {
+    if (saved && agents.some((a) => a.id === saved)) return saved;
+    return agents[0]?.id ?? 'claude';
+  }
+
+  function agentsText(agents) {
+    if (!agents?.length)
+      return 'No coding agent CLI found. Install claude, codex or agy, then run "just install" again.';
+    return `Found: ${agents.map((a) => a.name).join(', ')}.`;
+  }
+
   // The same lists as the bridge (bridge/validate.mjs); the bridge checks them again.
   const MODELS = ['best', 'opus', 'sonnet', 'haiku', 'fable', 'opus[1m]', 'sonnet[1m]', 'opusplan'];
   const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
   // model and effort for the send target: only a listed, non-empty value is kept.
-  function sessionOptions(model, effort) {
+  function sessionOptions(model, effort, models = MODELS, efforts = EFFORTS) {
     return {
-      ...(MODELS.includes(model) && { model }),
-      ...(EFFORTS.includes(effort) && { effort }),
+      ...(models.includes(model) && { model }),
+      ...(efforts.includes(effort) && { effort }),
     };
   }
 
@@ -153,6 +168,8 @@
     MODELS,
     EFFORTS,
     sessionOptions,
+    pickAgent,
+    agentsText,
     pickTerminal,
     terminalsText,
     basename,

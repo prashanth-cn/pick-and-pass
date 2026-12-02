@@ -1,6 +1,6 @@
 // Options page: Press Enter default, name chart objects, keep-picks days, shortcut, bridge status.
 const $ = (id) => document.getElementById(id);
-const { pingText, terminalsText } = globalThis.P2C;
+const { agentsText, pingText, terminalsText } = globalThis.P2C;
 
 const submitBox = $('submit');
 const sceneBox = $('scene');
@@ -9,6 +9,8 @@ const daysNote = $('days-note');
 const historyBox = $('history');
 const historyDays = $('history-days');
 const historyNote = $('history-note');
+const agentSel = $('agent');
+const agentsNote = $('agents');
 const termSel = $('terminal');
 const terminalsNote = $('terminals');
 const bridge = $('bridge');
@@ -20,19 +22,25 @@ async function checkBridge() {
   if (r?.ok) {
     bridge.textContent = pingText(r);
     const list = r.terminals ?? [];
-    const { sessionTerminal } = await chrome.storage.local.get({ sessionTerminal: '' });
-    termSel.textContent = '';
-    const auto = document.createElement('option');
-    auto.value = '';
-    auto.textContent = 'Automatic';
-    termSel.append(auto);
-    for (const t of list) {
-      const opt = document.createElement('option');
-      opt.value = t.id;
-      opt.textContent = t.name;
-      termSel.append(opt);
-    }
-    termSel.value = list.some((t) => t.id === sessionTerminal) ? sessionTerminal : '';
+    const agentList = r.agents ?? [];
+    const { sessionTerminal, sessionAgent } = await chrome.storage.local.get({ sessionTerminal: '', sessionAgent: '' });
+    const populate = (sel, items, saved) => {
+      sel.textContent = '';
+      const auto = document.createElement('option');
+      auto.value = '';
+      auto.textContent = 'Automatic';
+      sel.append(auto);
+      for (const item of items) {
+        const opt = document.createElement('option');
+        opt.value = item.id;
+        opt.textContent = item.name;
+        sel.append(opt);
+      }
+      sel.value = items.some((item) => item.id === saved) ? saved : '';
+    };
+    populate(agentSel, agentList, sessionAgent);
+    agentsNote.textContent = agentsText(agentList);
+    populate(termSel, list, sessionTerminal);
     terminalsNote.textContent = terminalsText(list);
   } else {
     bridge.className = 'error';
@@ -79,6 +87,12 @@ historyDays.addEventListener('change', async () => {
 $('open-history').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('history.html') }));
 
 $('change-shortcut').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
+
+agentSel.addEventListener('change', () =>
+  agentSel.value
+    ? chrome.storage.local.set({ sessionAgent: agentSel.value })
+    : chrome.storage.local.remove('sessionAgent'),
+);
 
 termSel.addEventListener('change', () =>
   termSel.value
