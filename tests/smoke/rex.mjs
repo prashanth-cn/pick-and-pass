@@ -19,7 +19,15 @@ const out = join(tmp, 'out');
 const name = `p2c-smoke-${Math.random().toString(16).slice(2, 8)}`;
 writeFileSync(out, '');
 
-const created = await rex(['new', name, '--json', '--', '/bin/sh', '-c', `printf "\\033[?2004h"; cat -v > ${out}`]);
+const created = await rex([
+  'new',
+  name,
+  '--json',
+  '--',
+  '/bin/sh',
+  '-c',
+  `stty raw -echo; printf "\\033[?2004h"; cat -u -v > ${out}`,
+]);
 assert.equal(created.code, 0, created.stderr);
 const sessionId = JSON.parse(created.stdout).session_id;
 let failed = null;
