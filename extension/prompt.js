@@ -15,7 +15,10 @@ const {
   modAsPane,
   MOD_NOTE,
   modQueuedText,
+  MODELS,
+  EFFORTS,
   sessionOptions,
+  pickAgent,
   pickTerminal,
 } = globalThis.P2C;
 const { toBase64 } = globalThis.P2C;
@@ -36,6 +39,7 @@ const folderSel = $('folder-select');
 const pickFolderBtn = $('pick-folder');
 const folderBox = $('folder');
 const optsBox = $('session-opts');
+const agentSel = $('agent');
 const termSel = $('terminal');
 const modelSel = $('model');
 const effortSel = $('effort');
@@ -50,7 +54,11 @@ let panes = [];
 let rexError = '';
 let sessions = [];
 let terminals = [];
+let agents = [];
 let savedTerminal = '';
+let savedAgent = '';
+let savedModel = '';
+let savedEffort = '';
 let desktop = false; // the bridge found Claude desktop
 const CLIPBOARD = { kind: 'clipboard' };
 const DESKTOP = { kind: 'desktop' };
@@ -92,7 +100,30 @@ function folderOptionLabel(cwd) {
   return base && base !== shown ? `${base} — ${shown}` : shown;
 }
 
+const FALLBACK_AGENT = { id: 'claude', name: 'Claude Code', models: MODELS, efforts: EFFORTS };
+
+function activeAgent() {
+  return agents.find((a) => a.id === agentSel.value) ?? agents[0] ?? FALLBACK_AGENT;
+}
+
+function syncAgentOptions(wantModel = modelSel.value, wantEffort = effortSel.value) {
+  const a = activeAgent();
+  const fill = (sel, label, list, want) => {
+    sel.textContent = '';
+    option(sel, '', `${label}: default`);
+    for (const v of list) option(sel, v, v);
+    sel.value = list.includes(want) ? want : '';
+  };
+  fill(modelSel, 'Model', a.models ?? MODELS, wantModel);
+  fill(effortSel, 'Effort', a.efforts ?? EFFORTS, wantEffort);
+}
+
 function renderTargets() {
+  const list = agents.length ? agents : [FALLBACK_AGENT];
+  agentSel.textContent = '';
+  for (const a of list) option(agentSel, a.id, a.name);
+  agentSel.value = pickAgent(list, savedAgent);
+  syncAgentOptions(savedModel, savedEffort);
   termSel.textContent = '';
   for (const t of terminals) option(termSel, t.id, t.name);
   termSel.value = pickTerminal(terminals, savedTerminal);
@@ -331,7 +362,11 @@ async function send() {
         cwd: target.cwd,
         label: cutLabel(isNew ? basename(target.cwd) : targetLabel(target)),
         ...(target.mode && { mode: target.mode }),
-        ...(isNew && { terminal: termSel.value, ...sessionOptions(modelSel.value, effortSel.value) }),
+        ...(isNew && {
+          agent: activeAgent().id,
+          terminal: termSel.value,
+          ...sessionOptions(modelSel.value, effortSel.value, activeAgent().models, activeAgent().efforts),
+        }),
       },
     });
     if (!reply?.ok) throw new Error(reply?.error ?? 'No answer from the extension');
@@ -345,7 +380,12 @@ async function send() {
     await chrome.storage.local.set({
       recent: Object.fromEntries(keep),
       submit: submitBox.checked,
-      ...(isNew && { sessionModel: modelSel.value, sessionEffort: effortSel.value, sessionTerminal: termSel.value }),
+      ...(isNew && {
+        sessionAgent: activeAgent().id,
+        sessionModel: modelSel.value,
+        sessionEffort: effortSel.value,
+        sessionTerminal: termSel.value,
+      }),
     });
     setTimeout(() => ask({ type: 'close', pickId: pick.pickId }), 1200);
   } catch (err) {
@@ -410,6 +450,7 @@ promptBox.addEventListener('paste', (e) => {
   addFiles(e.clipboardData.files);
 });
 select.addEventListener('change', () => onTargetChange({ focus: true }));
+agentSel.addEventListener('change', () => syncAgentOptions());
 folderSel.addEventListener('change', () => onTargetChange({ focus: true }));
 pickFolderBtn.addEventListener('click', async () => {
   pickFolderBtn.disabled = true;
@@ -451,11 +492,15 @@ async function init() {
   const saved = await chrome.storage.local.get({
     submit: true,
     recent: {},
+    sessionAgent: '',
     sessionModel: '',
     sessionEffort: '',
     sessionTerminal: '',
   });
   submitBox.checked = saved.submit;
+  savedAgent = saved.sessionAgent;
+  savedModel = saved.sessionModel;
+  savedEffort = saved.sessionEffort;
   // A stored value outside the lists (an edited store) falls back to default.
   modelSel.value = sessionOptions(saved.sessionModel, '').model ?? '';
   effortSel.value = sessionOptions('', saved.sessionEffort).effort ?? '';
@@ -474,6 +519,7 @@ async function init() {
     rexError = r.rexError ?? '';
     sessions = r.sessions ?? [];
     terminals = r.terminals ?? [];
+    agents = r.agents ?? [];
     desktop = r.desktop === true;
     home = r.home ?? '';
     renderTargets();

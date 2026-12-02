@@ -12,6 +12,7 @@ const {
   modAsPane,
   newSessionTargets,
   sessionOptions,
+  pickAgent,
   pickTerminal,
   modQueuedText,
   MODELS,
@@ -232,37 +233,61 @@ async function toggleResend(s, box) {
   let reply;
   let recent = {};
   let savedTerminal = '';
+  let savedAgent = '';
   try {
     reply = await chrome.runtime.sendMessage({ type: 'targets' });
     if (!reply?.ok) throw new Error(reply?.error ?? 'No answer from the extension');
-    ({ recent, sessionTerminal: savedTerminal } = await chrome.storage.local.get({ recent: {}, sessionTerminal: '' }));
+    ({
+      recent,
+      sessionTerminal: savedTerminal,
+      sessionAgent: savedAgent,
+    } = await chrome.storage.local.get({ recent: {}, sessionTerminal: '', sessionAgent: '' }));
   } catch (err) {
     box.textContent = `Failed: ${err.message}`;
     box.className = 'resend error';
     return;
   }
   box.className = 'resend';
-  buildResend(s, box, resendChoices(s, reply, recent), reply.terminals ?? [], savedTerminal);
+  buildResend(
+    s,
+    box,
+    resendChoices(s, reply, recent),
+    reply.terminals ?? [],
+    savedTerminal,
+    reply.agents ?? [],
+    savedAgent,
+  );
 }
 
-function buildResend(s, box, choices, terminals = [], savedTerminal = '') {
+function buildResend(s, box, choices, terminals = [], savedTerminal = '', agents = [], savedAgent = '') {
   box.textContent = '';
   const select = el('select', { attrs: { 'aria-label': 'Target', class: 'resend-target' } });
   for (const c of choices) select.append(el('option', { text: c.text, attrs: { value: c.key } }));
-  const optionSelect = (name, list, value) => {
-    const sel = el('select', { attrs: { 'aria-label': OPTION_LABELS[name] } });
+  const fallbackAgent = { id: 'claude', name: 'Claude Code', models: MODELS, efforts: EFFORTS };
+  const agentList = agents.length ? agents : [fallbackAgent];
+  const agentSel = el('select', { attrs: { 'aria-label': 'Agent' } });
+  for (const a of agentList) agentSel.append(el('option', { text: a.name, attrs: { value: a.id } }));
+  agentSel.value = pickAgent(agentList, s.target?.agent ?? savedAgent);
+  const currentAgent = () => agentList.find((a) => a.id === agentSel.value) ?? agentList[0] ?? fallbackAgent;
+  const fillOption = (sel, name, list, value) => {
+    sel.textContent = '';
     sel.append(el('option', { text: `${OPTION_LABELS[name]}: default`, attrs: { value: '' } }));
     for (const v of list) sel.append(el('option', { text: v, attrs: { value: v } }));
-    sel.value = value ?? '';
-    return sel;
+    sel.value = list.includes(value) ? value : '';
   };
-  const stored = sessionOptions(s.target?.model, s.target?.effort);
+  const model = el('select', { attrs: { 'aria-label': OPTION_LABELS.model } });
+  const effort = el('select', { attrs: { 'aria-label': OPTION_LABELS.effort } });
+  const syncAgent = (wantModel = model.value, wantEffort = effort.value) => {
+    const a = currentAgent();
+    fillOption(model, 'model', a.models ?? MODELS, wantModel);
+    fillOption(effort, 'effort', a.efforts ?? EFFORTS, wantEffort);
+  };
+  syncAgent(s.target?.model, s.target?.effort);
+  agentSel.addEventListener('change', () => syncAgent());
   const terminal = el('select', { attrs: { 'aria-label': 'Start in' } });
   for (const t of terminals) terminal.append(el('option', { text: t.name, attrs: { value: t.id } }));
   terminal.value = pickTerminal(terminals, s.target?.terminal ?? savedTerminal);
-  const model = optionSelect('model', MODELS, stored.model);
-  const effort = optionSelect('effort', EFFORTS, stored.effort);
-  const opts = el('span', { cls: 'resend-opts' }, terminal, model, effort);
+  const opts = el('span', { cls: 'resend-opts' }, agentSel, terminal, model, effort);
   const submit = el('input', { attrs: { type: 'checkbox' } });
   submit.checked = s.submit !== false;
   const submitLabel = el('label', { cls: 'check' }, submit, ' Press Enter after pasting');
@@ -302,7 +327,11 @@ function buildResend(s, box, choices, terminals = [], savedTerminal = '') {
           cwd: t.cwd,
           label: cutLabel(isNew ? basename(t.cwd) : targetLabel(t)),
           ...(t.kind === 'desktop' && t.mode && { mode: t.mode }),
-          ...(isNew && { terminal: terminal.value, ...sessionOptions(model.value, effort.value) }),
+          ...(isNew && {
+            agent: currentAgent().id,
+            terminal: terminal.value,
+            ...sessionOptions(model.value, effort.value, currentAgent().models, currentAgent().efforts),
+          }),
         },
       });
       if (!r?.ok) throw new Error(r?.error ?? 'No answer from the extension');
