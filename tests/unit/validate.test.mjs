@@ -298,3 +298,18 @@ test('ts-j: target.terminal must be a listed id and only for a new session, with
     /target\.terminal is only for a new session/,
   );
 });
+
+test('ext-b-val: target.mode must be copy or link and only for Claude desktop', () => {
+  validateRequest(send({ target: { kind: 'desktop', mode: 'copy' } }));
+  validateRequest(send({ target: { kind: 'desktop', mode: 'link' } }));
+  rejects(send({ target: { kind: 'desktop', mode: 'resume' } }), /target\.mode is not supported/);
+  rejects(send({ target: { kind: 'desktop', mode: 7 } }), /target\.mode is not supported/);
+  rejects(
+    send({ target: { kind: 'new-session', cwd: '/tmp', mode: 'link' } }),
+    /target\.mode is only for Claude desktop/,
+  );
+  rejects(
+    send({ target: { kind: 'rex-pane', blockId: BLOCK, sessionId: SESSION, mode: 'copy' } }),
+    /target\.mode is only for Claude desktop/,
+  );
+});

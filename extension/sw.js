@@ -271,13 +271,26 @@ function resendTarget(t) {
     sessionId: t?.sessionId,
     cwd: t?.cwd,
     label: cutLabel(String(t?.label ?? (isNew ? basename(t?.cwd) : targetLabel(t ?? {})) ?? '')),
+    ...(t?.kind === 'desktop' && (t.mode === 'copy' || t.mode === 'link') && { mode: t.mode }),
     ...(isNew && typeof t.terminal === 'string' && { terminal: t.terminal.slice(0, 40) }),
     ...(isNew && sessionOptions(t.model, t.effort)),
   };
 }
 
 const cut = (v, n) => (typeof v === 'string' ? v.slice(0, n) : undefined);
-const TARGET_KEYS = ['kind', 'label', 'modId', 'blockId', 'sessionId', 'cwd', 'model', 'effort', 'terminal', 'via'];
+const TARGET_KEYS = [
+  'kind',
+  'label',
+  'modId',
+  'blockId',
+  'sessionId',
+  'cwd',
+  'model',
+  'effort',
+  'terminal',
+  'mode',
+  'via',
+];
 
 // Adds one send to the history, prunes, and tells an open history page. Never fails the send.
 async function recordSend(msg, reply, error) {

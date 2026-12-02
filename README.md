@@ -79,7 +79,7 @@ Windows is experimental. The owner has not run it on a real machine. Only the Cl
 - **Claude Code session.** Needs the Claude Code mod. The pick arrives as a message in a session that is running.
 - **Rex pane.** Sends to a Rex pane where Claude is the foreground program.
 - **New session.** Starts a new Claude session with your prompt in the folder you choose, in Rex or a terminal. Choose the terminal in "Start in", next to the model and effort. The options page sets the first choice, and the prompt remembers the last one you used.
-- **Claude desktop.** Copies the message to the clipboard and brings Claude desktop to the front. Paste it with `Cmd+V`.
+- **Claude desktop.** Copies the message to the clipboard and brings Claude desktop to the front (paste it with `Cmd+V`), or opens a new Claude desktop session with the prompt filled in.
 
 pick-to-claude never types into a terminal window. To reach a Claude session that already runs outside Rex, use the Claude Code mod.
 

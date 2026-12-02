@@ -37,6 +37,8 @@ test('targetKey', () => {
   assert.equal(targetKey(pane('block:1', 'idle')), 'rex:block:1');
   assert.equal(targetKey({ kind: 'new-session', cwd: '/a' }), 'new:/a');
   assert.equal(targetKey({ kind: 'desktop' }), 'desktop');
+  assert.equal(targetKey({ kind: 'desktop', mode: 'copy' }), 'desktop');
+  assert.equal(targetKey({ kind: 'desktop', mode: 'link' }), 'desktop-link');
   assert.equal(targetKey(mod('m1')), 'mod:m1');
 });
 
