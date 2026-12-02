@@ -3,10 +3,11 @@
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { binUsable, claudeUsable } from '../claude-bin.mjs';
+import { agentById } from '../agent-list.mjs';
+import { binUsable } from '../claude-bin.mjs';
 import { cancelLaunch, LAUNCH_TOKEN, LAUNCH_TTL_MS, launchPending, newToken, writeLaunch } from '../launch-file.mjs';
 import { field } from '../message.mjs';
-import { promptArg, resolveCwd, sessionFlags } from '../session.mjs';
+import { agentArgv, promptArg, resolveCwd } from '../session.mjs';
 import { TERMINALS } from '../terminal-list.mjs';
 import { isPickId } from '../validate.mjs';
 
@@ -128,9 +129,12 @@ export async function start(ctx, target, { text, dir, pickId }) {
   const spec = TERMINALS.find((t) => t.id === target.terminal);
   const found = spec ? (await detectTerminals(ctx)).find((t) => t.id === spec.id) : undefined;
   if (!found) throw new Error(`${spec?.name ?? target.terminal} is not available on this computer.`);
-  if (!claudeUsable(ctx.config.bins.claude)) throw new Error('claude not found');
+  const agent = agentById(target.agent ?? 'claude');
+  if (!agent) throw new Error('target.agent is not supported');
+  if (!binUsable(ctx.config.bins?.[agent.id], platform)) throw new Error(`${agent.bin} not found`);
   const { cwd, realCwd } = await resolveCwd(target.cwd);
-  sessionFlags(target);
+  const hasShot = existsSync(join(dir, 'shot.png'));
+  agentArgv(target, { prompt: text, dir, hasShot });
   const token = newToken();
   const cmd = commandFor(found, {
     platform,
@@ -140,10 +144,13 @@ export async function start(ctx, target, { text, dir, pickId }) {
     pickId,
     token,
   });
-  const detail = `Started Claude in ${field(basename(cwd) || cwd, 200)} (${spec.name})`;
+  const label = agent.id === 'claude' ? 'Claude' : agent.name;
+  const detail = `Started ${label} in ${field(basename(cwd) || cwd, 200)} (${spec.name})`;
   writeLaunch(dir, token, {
     v: 1,
+    agent: agent.id,
     cwd: realCwd,
+    hasShot,
     ...(target.model && { model: target.model }),
     ...(target.effort && { effort: target.effort }),
     text: promptArg(text),
@@ -171,7 +178,7 @@ export async function start(ctx, target, { text, dir, pickId }) {
     if (!launchPending(dir, token)) return { detail };
     if (cancelLaunch(dir, token)) {
       throw new Error(
-        `${spec.name} did not start Claude within ${Math.ceil(wait / 1000)} s, so the launch was cancelled. Check ${spec.name}, then send again.`,
+        `${spec.name} did not start ${label} within ${Math.ceil(wait / 1000)} s, so the launch was cancelled. Check ${spec.name}, then send again.`,
       );
     }
     return { detail };
