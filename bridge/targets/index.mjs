@@ -1,3 +1,4 @@
+import { agentList, detectAgents } from '../agent-list.mjs';
 import * as clipboard from './clipboard.mjs';
 import * as desktop from './desktop.mjs';
 import * as mod from './mod.mjs';
@@ -40,6 +41,7 @@ export async function listTargets(ctx) {
     sessions,
     desktop: desktop.available(ctx),
     terminals: [...(rexOk ? [{ id: 'rex', name: 'Rex' }] : []), ...terminalList(others)],
+    agents: agentList(detectAgents(ctx.config.bins)),
     ...(rexError && { rexError }),
   };
 }

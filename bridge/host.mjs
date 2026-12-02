@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { agentList, detectAgents } from './agent-list.mjs';
 import { claudeUsable } from './claude-bin.mjs';
 import { loadConfig, VERSION } from './config.mjs';
 import { PICK_FOLDER_TIMEOUT_MS, pickFolder } from './folder-picker.mjs';
@@ -67,6 +68,7 @@ async function dispatch(req, ctx) {
           ...(existsSync(config.bins.rex) ? [{ id: 'rex', name: 'Rex' }] : []),
           ...terminalList(await detectTerminals(ctx)),
         ],
+        agents: agentList(detectAgents(config.bins)),
       };
     case 'stage': {
       const { pickId, dir } = stage(config.home, req.pick, ctx.now());

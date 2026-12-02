@@ -12,6 +12,7 @@ import {
 import { homedir } from 'node:os';
 import { basename, dirname, join, posix, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { agentById, agentsLine, extraAgentBins } from './agent-list.mjs';
 import { BROWSERS, hostDirs, onlyFromArgv, registeredLine } from './browsers.mjs';
 import { APP_DIR, DEFAULT_APP_DIRS, MIN_CLAUDE, NAME } from './config.mjs';
 import { allowedIds, extensionId, STORE_IDS } from './extension-id.mjs';
@@ -410,6 +411,7 @@ async function main() {
   const id = extensionId(manifest.key);
   const rex = win ? null : await which('rex'); // Rex is macOS-only
   const terms = await whichAll(terminalBins(process.platform));
+  const extraAgents = await whichAll(extraAgentBins());
   let claude = await which('claude');
   const scriptWarning = claudeScriptWarning(claude);
   if (scriptWarning) claude = null;
@@ -432,7 +434,7 @@ async function main() {
     version: manifest.version,
     home,
     retentionDays: 7,
-    bins: { ...terms, ...(rex && { rex }), ...(claude && { claude }) },
+    bins: { ...terms, ...extraAgents, ...(rex && { rex }), ...(claude && { claude }) },
   };
   const { dest, manifestFile } = installHost({
     src: join(REPO, 'bridge'),
@@ -452,6 +454,14 @@ async function main() {
     terminalsLine([
       ...(rex ? ['Rex'] : []),
       ...findTerminals(process.platform, { appDirs: DEFAULT_APP_DIRS, bins: terms }).map((t) => t.name),
+    ]),
+  );
+  console.log(
+    agentsLine([
+      ...(claude ? [agentById('claude').name] : []),
+      ...Object.keys(extraAgents)
+        .map((id) => agentById(id)?.name)
+        .filter(Boolean),
     ]),
   );
   console.log(installNote(dest));
