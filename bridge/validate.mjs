@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import { INVISIBLE } from './message.mjs';
 import { TERMINAL_IDS } from './terminal-list.mjs';
 
-export const OPS = ['ping', 'stage', 'targets', 'send', 'discard', 'attach', 'detach'];
+export const OPS = ['ping', 'stage', 'targets', 'send', 'discard', 'attach', 'detach', 'pick-folder'];
 const ATTACH_FILE = /^[1-5]-[A-Za-z0-9._-]{1,80}$/;
 export const MODELS = ['best', 'opus', 'sonnet', 'haiku', 'fable', 'opus[1m]', 'sonnet[1m]', 'opusplan'];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
