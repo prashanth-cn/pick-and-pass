@@ -15,7 +15,7 @@ const LAUNCH = fileURLToPath(new URL('../launch.mjs', import.meta.url));
 const POLL_MS = 100;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const LINUX_GUI = new Set(['ghostty', 'kitty', 'wezterm', 'gnome-terminal', 'konsole']);
+const LINUX_GUI = new Set(['ghostty', 'kitty', 'wezterm', 'alacritty', 'rio', 'gnome-terminal', 'konsole']);
 
 const SAFE_POSIX = /^\/[\p{L}\p{M}\p{N} _./@+,=-]*$/u;
 const SAFE_WIN = /^[A-Za-z]:\\[\p{L}\p{M}\p{N} _.\\()@+,=-]*$/u;
@@ -71,13 +71,23 @@ export function commandFor(found, { platform, bins, node, launch, pickId, token 
   if (found.id === 'wezterm' && platform === 'darwin') {
     return { via: 'run', file: bins.open, args: ['-na', found.app, '--args', 'start', '--', ...argv] };
   }
+  if ((found.id === 'alacritty' || found.id === 'rio') && platform === 'darwin') {
+    return { via: 'run', file: bins.open, args: ['-na', found.app, '--args', '-e', ...argv] };
+  }
   if (found.id === 'tmux' && (platform === 'darwin' || platform === 'linux')) {
     return { via: 'run', file: found.bin, args: ['new-window', shellCommand({ node, launch, pickId, token })] };
+  }
+  if (found.id === 'zellij' && (platform === 'darwin' || platform === 'linux')) {
+    if (!found.session || found.session.startsWith('-')) throw new Error('No live Zellij session');
+    return { via: 'run', file: found.bin, args: ['--session', found.session, 'action', 'new-pane', '--', ...argv] };
   }
   if (found.id === 'ghostty' && platform === 'linux') return { via: 'detach', file: found.bin, args: ['-e', ...argv] };
   if (found.id === 'kitty' && platform === 'linux') return { via: 'detach', file: found.bin, args: argv };
   if (found.id === 'wezterm' && (platform === 'linux' || platform === 'win32')) {
     return { via: 'detach', file: found.bin, args: ['start', '--', ...argv] };
+  }
+  if ((found.id === 'alacritty' || found.id === 'rio') && (platform === 'linux' || platform === 'win32')) {
+    return { via: 'detach', file: found.bin, args: ['-e', ...argv] };
   }
   if (found.id === 'gnome-terminal' && platform === 'linux') {
     return { via: 'detach', file: found.bin, args: ['--', ...argv] };
@@ -110,16 +120,55 @@ export function findTerminals(platform, config) {
   return hasLinuxGui ? found.filter((t) => t.id !== 'x-terminal-emulator') : found;
 }
 
+// First active (non-exited) session name from `zellij list-sessions --no-formatting`, preferring `(current)`.
+export function parseZellijSession(stdout) {
+  const active = [];
+  for (const raw of stdout.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.includes('(EXITED')) continue;
+    const name = line.split(/\s+/)[0];
+    if (!name || name.startsWith('-')) continue;
+    if (line.includes('(current)')) return name;
+    active.push(name);
+  }
+  return active[0] ?? null;
+}
+
 export async function detectTerminals(ctx) {
-  const found = findTerminals(ctx.platform ?? process.platform, ctx.config);
+  let found = findTerminals(ctx.platform ?? process.platform, ctx.config);
   const tmux = found.find((t) => t.id === 'tmux');
-  if (!tmux) return found;
-  let live = false;
-  try {
-    const r = await ctx.run(tmux.bin, ['list-sessions', '-F', '#{session_id}'], { timeoutMs: 1000 });
-    live = r.code === 0 && r.stdout.trim().length > 0;
-  } catch {}
-  return live ? found : found.filter((t) => t.id !== 'tmux');
+  const zellij = found.find((t) => t.id === 'zellij');
+  const checks = [];
+  let tmuxLive = false;
+  let zellijSession = null;
+  if (tmux) {
+    checks.push(
+      ctx
+        .run(tmux.bin, ['list-sessions', '-F', '#{session_id}'], { timeoutMs: 1000 })
+        .then((r) => {
+          tmuxLive = r.code === 0 && r.stdout.trim().length > 0;
+        })
+        .catch(() => {}),
+    );
+  }
+  if (zellij) {
+    checks.push(
+      ctx
+        .run(zellij.bin, ['list-sessions', '--no-formatting'], { timeoutMs: 1000 })
+        .then((r) => {
+          if (r.code === 0) zellijSession = parseZellijSession(r.stdout);
+        })
+        .catch(() => {}),
+    );
+  }
+  if (checks.length) await Promise.all(checks);
+  if (tmux && !tmuxLive) found = found.filter((t) => t.id !== 'tmux');
+  if (zellij) {
+    found = zellijSession
+      ? found.map((t) => (t.id === 'zellij' ? { ...t, session: zellijSession } : t))
+      : found.filter((t) => t.id !== 'zellij');
+  }
+  return found;
 }
 
 export const terminalList = (found) => found.map(({ id, name }) => ({ id, name }));

@@ -55,6 +55,29 @@ function releaseLock(dir, token) {
   } catch {}
 }
 
+// Serializes pane-lock release with tryLock's stale takeover via <dir>.take so a token check and rmSync cannot
+// straddle a takeover. If <dir>.take stays held past the brief wait, a takeover is already replacing <dir>.
+async function releasePaneLock(dir, token) {
+  const takeDir = `${dir}.take`;
+  for (let i = 0; i < 20; i++) {
+    if (mkLock(takeDir)) {
+      let takeToken;
+      try {
+        takeToken = writeLockToken(takeDir);
+        releaseLock(dir, token);
+      } catch {
+      } finally {
+        if (takeToken) releaseLock(takeDir, takeToken);
+      }
+      return;
+    }
+    try {
+      if (ageMs(takeDir) > TAKE_STALE_MS) rmSync(takeDir, { recursive: true, force: true });
+    } catch {}
+    await sleep(10);
+  }
+}
+
 // Takes the lock folder; returns the token written in it, or null when someone else holds it. A stale lock is removed
 // only while holding a second lock (<dir>.take), so two senders cannot both remove it and both win.
 function tryLock(dir) {
@@ -102,7 +125,7 @@ async function withPaneLock(ctx, blockId, fn) {
     if (remaining(ctx) < PASTE_NEED_MS) throw new Error(TIMEOUT_MSG);
     return await fn(waited);
   } finally {
-    releaseLock(dir, token);
+    await releasePaneLock(dir, token);
   }
 }
 

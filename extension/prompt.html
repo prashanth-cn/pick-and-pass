@@ -2,56 +2,96 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
     <title>Pick and Pass</title>
     <link rel="icon" href="icons/icon-32.png" />
     <link rel="stylesheet" href="prompt.css" />
   </head>
   <body>
-    <header>
-      <img id="thumb" alt="" />
-      <span id="size"></span>
-      <button id="history" type="button" title="Open the history of what you sent">History</button>
-      <button id="close" type="button" aria-label="Cancel">✕</button>
-    </header>
-    <textarea id="prompt" rows="3" aria-label="Prompt" placeholder="What should the agent do with this element?"></textarea>
-    <div id="chips" hidden></div>
-    <select id="target" aria-label="Send to" disabled></select>
-    <div id="folder-row" class="row" hidden>
-      <select id="folder-select" aria-label="Folder"></select>
-      <button id="pick-folder" type="button" title="Choose a folder">Browse…</button>
-    </div>
-    <input id="folder" type="text" hidden placeholder="Folder, e.g. ~/projekts/my-app" aria-label="Folder for the new session" spellcheck="false" />
-    <div id="session-opts" class="row" hidden>
-      <select id="agent" aria-label="Agent" title="Which coding agent to start"></select>
-      <select id="terminal" aria-label="Start in" title="Where the new session starts"></select>
-      <select id="model" aria-label="Model">
-        <option value="">Model: default</option>
-        <option>best</option>
-        <option>opus</option>
-        <option>sonnet</option>
-        <option>haiku</option>
-        <option>fable</option>
-        <option>opus[1m]</option>
-        <option>sonnet[1m]</option>
-        <option>opusplan</option>
-      </select>
-      <select id="effort" aria-label="Effort">
-        <option value="">Effort: default</option>
-        <option>low</option>
-        <option>medium</option>
-        <option>high</option>
-        <option>xhigh</option>
-        <option>max</option>
-      </select>
-    </div>
-    <div class="row">
-      <label><input id="submit" type="checkbox" checked /> Press Enter after pasting</label>
-      <button id="attach" type="button" title="Attach images, PDF or text files (up to 5, 10 MB each)">Attach</button>
-      <button id="send" type="button" title="Enter sends · Shift+Enter adds a line" disabled>Send</button>
-    </div>
+    <main class="composer">
+      <header class="meta">
+        <div class="preview">
+          <img id="thumb" alt="" />
+          <span id="size"></span>
+        </div>
+        <div class="header-actions">
+          <button id="history" class="icon-btn" type="button" title="Open the history of what you sent">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4" />
+              <path d="M8 4.6V8l2.3 1.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>History</span>
+          </button>
+          <button id="close" class="icon-btn icon-only" type="button" aria-label="Cancel">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <section class="editor">
+        <textarea id="prompt" rows="3" aria-label="Prompt" placeholder="What should the agent do with this element?"></textarea>
+        <div id="chips" hidden></div>
+      </section>
+
+      <section class="routing">
+        <select id="target" aria-label="Send to" disabled></select>
+        <div id="folder-row" class="folder-row" hidden>
+          <select id="folder-select" aria-label="Folder"></select>
+          <button id="pick-folder" class="secondary-btn" type="button" title="Choose a folder">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.8l1.3 1.5h4.9A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
+            </svg>
+            <span>Browse…</span>
+          </button>
+        </div>
+        <input id="folder" type="text" hidden placeholder="Folder, e.g. ~/projekts/my-app" aria-label="Folder for the new session" spellcheck="false" />
+        <div id="session-opts" class="opts-grid" hidden>
+          <select id="agent" aria-label="Agent" title="Which coding agent to start"></select>
+          <select id="terminal" aria-label="Start in" title="Where the new session starts"></select>
+          <select id="model" aria-label="Model">
+            <option value="">Model: default</option>
+            <option>best</option>
+            <option>opus</option>
+            <option>sonnet</option>
+            <option>haiku</option>
+            <option>fable</option>
+            <option>opus[1m]</option>
+            <option>sonnet[1m]</option>
+            <option>opusplan</option>
+          </select>
+          <select id="effort" aria-label="Effort">
+            <option value="">Effort: default</option>
+            <option>low</option>
+            <option>medium</option>
+            <option>high</option>
+            <option>xhigh</option>
+            <option>max</option>
+          </select>
+        </div>
+      </section>
+
+      <footer class="actions">
+        <label class="submit-toggle"><input id="submit" type="checkbox" checked /><span>Press Enter after pasting</span></label>
+        <div class="action-buttons">
+          <button id="attach" class="secondary-btn" type="button" title="Attach images, PDF or text files (up to 5, 10 MB each)">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M11.6 4.8L6.2 10.2a1.7 1.7 0 0 1-2.4-2.4l5.8-5.8a2.8 2.8 0 0 1 4 4L7.8 11.8a3.9 3.9 0 0 1-5.5-5.5l5.1-5.1" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Attach</span>
+          </button>
+          <button id="send" class="primary-btn" type="button" title="Enter sends · Shift+Enter adds a line" disabled>Send</button>
+        </div>
+      </footer>
+
+      <div id="status" role="status"></div>
+    </main>
+
     <input id="files" type="file" multiple hidden accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md,.csv,.json,.log" />
-    <div id="status" role="status"></div>
-    <div id="drop" hidden>Drop files to attach</div>
+    <div id="drop" hidden>
+      <div class="drop-pill">Drop files to attach</div>
+    </div>
     <script src="lib/bytes.js"></script>
     <script src="lib/targets.js"></script>
     <script src="prompt.js"></script>

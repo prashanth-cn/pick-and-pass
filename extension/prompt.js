@@ -76,6 +76,7 @@ function setStatus(text, isError = false) {
   status.textContent = text;
   status.className = isError ? 'error' : '';
   status.title = text;
+  syncHeight();
 }
 
 // A missing bridge already comes as a full sentence; every other failure is prefixed.
@@ -85,6 +86,41 @@ function failure(text) {
 
 function ask(msg) {
   return chrome.runtime.sendMessage({ tabId, ...msg });
+}
+
+const composer = document.querySelector('.composer');
+const BASE_TEXTAREA_H = 80;
+let lastHeight = 0;
+function syncHeight() {
+  if (!composer) return;
+  const cs = getComputedStyle(composer);
+  const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+  const gap = parseFloat(cs.rowGap) || 0;
+  let h = pad;
+  let visible = 0;
+  for (const child of composer.children) {
+    if (child.hidden || getComputedStyle(child).display === 'none') continue;
+    visible++;
+    if (child.classList.contains('editor')) {
+      const chipsH = chipsBox.hidden ? 0 : Math.ceil(chipsBox.getBoundingClientRect().height) + 6;
+      h += BASE_TEXTAREA_H + chipsH;
+    } else {
+      h += Math.ceil(child.getBoundingClientRect().height);
+    }
+  }
+  if (visible > 1) h += gap * (visible - 1);
+  const height = Math.ceil(h);
+  if (height >= 160 && height !== lastHeight) {
+    lastHeight = height;
+    ask({ type: 'resize', height }).catch(() => {});
+  }
+}
+if (composer && typeof ResizeObserver !== 'undefined') {
+  const ro = new ResizeObserver(syncHeight);
+  for (const child of composer.children) {
+    if (!child.classList.contains('editor')) ro.observe(child);
+  }
+  ro.observe(chipsBox);
 }
 
 function option(group, value, text) {
@@ -196,6 +232,7 @@ function onTargetChange({ focus = false } = {}) {
   optsBox.hidden = !isNew;
   sendBtn.textContent = isNew ? 'Start session' : 'Send';
   select.title = select.value.startsWith('mod:') ? MOD_NOTE : '';
+  syncHeight();
   if (focus && !folderBox.hidden) folderBox.focus();
 }
 
@@ -251,6 +288,7 @@ function renderChips() {
     chip.append(label, remove);
     chipsBox.append(chip);
   }
+  syncHeight();
 }
 
 // Every attach and detach runs strictly after the one before: the bridge checks the 5-file and 20 MB limits with a

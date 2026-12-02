@@ -668,6 +668,32 @@ test('lock-g: a stale lock is not taken over while another sender holds the take
   assert.equal(existsSync(`${dir}.take`), false);
 });
 
+test('lock-h: releasing a pane lock waits on the takeover lock so a concurrent takeover is never deleted', async () => {
+  const f = fakeRun();
+  const inner = f.run;
+  let dir;
+  f.run = async (file, args, opts) => {
+    const res = await inner(file, args, opts);
+    if (args[0] === 'send-key') {
+      // Simulate another sender holding .take while replacing dir with its own token just before release runs.
+      mkdirSync(`${dir}.take`);
+      setTimeout(() => {
+        rmSync(dir, { recursive: true, force: true });
+        mkdirSync(dir);
+        writeFileSync(join(dir, 'token'), 'new-holder-token');
+        rmSync(`${dir}.take`, { recursive: true, force: true });
+      }, 30);
+    }
+    return res;
+  };
+  const ctx = ctxFor(f);
+  dir = lockDir(ctx, f.state.ids.A);
+  await send(ctx, target(f, 'A'), { text: 'hi', submit: true });
+  assert.equal(existsSync(dir), true);
+  assert.equal(readFileSync(join(dir, 'token'), 'utf8'), 'new-holder-token');
+  assert.equal(existsSync(`${dir}.take`), false);
+});
+
 test('sr6-lock-toctou: a send that waited for the pane lock re-checks Claude state inside the lock before pasting', async () => {
   const f = fakeRun();
   const inner = f.run;

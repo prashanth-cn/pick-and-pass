@@ -29,6 +29,6 @@ Chrome MV3 extension: pick an element on a page, type a prompt, and pass the pro
 ## Builder limits
 
 - Builders run `just fmt`, `just lint`, the unit files they touched, and `just test-dom` + `just e2e` when they touch `extension/` or `tests/e2e`.
-- Builders never run `just install`, `just uninstall`, `just smoke-rex`, `just smoke-mod`, `just smoke-desktop`, `just smoke-launch`, or a real `rex`, `claude` (`claude plugin validate`/`test` included), `codex`, `agy`, `osascript`, `open`, `zenity`, `kdialog`, `wl-copy`, `xclip`, `xsel`, `powershell.exe` or terminal (`tmux`, `kitty`, `wezterm`, `ghostty`, `gnome-terminal`, `konsole`, `x-terminal-emulator`, `wt`); the review's `mod` step runs `claude plugin validate --strict mod`.
+- Builders never run `just install`, `just uninstall`, `just smoke-rex`, `just smoke-mod`, `just smoke-desktop`, `just smoke-launch`, or a real `rex`, `claude` (`claude plugin validate`/`test` included), `codex`, `agy`, `osascript`, `open`, `zenity`, `kdialog`, `wl-copy`, `xclip`, `xsel`, `powershell.exe` or terminal (`tmux`, `zellij`, `kitty`, `wezterm`, `ghostty`, `alacritty`, `rio`, `gnome-terminal`, `konsole`, `x-terminal-emulator`, `wt`); the review's `mod` step runs `claude plugin validate --strict mod`.
 - The review runs `just check`. Follow `tasks/builder-checklist.md`. Builders do not edit `tasks/todo.md`, `retro.md`, `lessons.md` or the checklist.
 - Sign every commit (`git commit -S`); no Co-Authored-By or other attribution.

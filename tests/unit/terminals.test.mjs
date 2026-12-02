@@ -20,6 +20,7 @@ import {
   detectTerminals,
   findTerminals,
   ITERM_JXA,
+  parseZellijSession,
   SPACE_PATH,
   shellCommand,
   start,
@@ -43,7 +44,10 @@ test('td-a: TERMINALS ids, names, os, app and bin are exactly the table', () => 
     { id: 'ghostty', name: 'Ghostty', os: ['darwin', 'linux'], app: 'Ghostty.app', bin: 'ghostty' },
     { id: 'kitty', name: 'kitty', os: ['darwin', 'linux'], app: 'kitty.app', bin: 'kitty' },
     { id: 'wezterm', name: 'WezTerm', os: ['darwin', 'linux', 'win32'], app: 'WezTerm.app', bin: 'wezterm' },
+    { id: 'alacritty', name: 'Alacritty', os: ['darwin', 'linux', 'win32'], app: 'Alacritty.app', bin: 'alacritty' },
+    { id: 'rio', name: 'Rio', os: ['darwin', 'linux', 'win32'], app: 'Rio.app', bin: 'rio' },
     { id: 'tmux', name: 'tmux', os: ['darwin', 'linux'], bin: 'tmux' },
+    { id: 'zellij', name: 'Zellij', os: ['darwin', 'linux'], bin: 'zellij' },
     { id: 'gnome-terminal', name: 'GNOME Terminal', os: ['linux'], bin: 'gnome-terminal' },
     { id: 'konsole', name: 'Konsole', os: ['linux'], bin: 'konsole' },
     { id: 'terminal', name: 'Terminal', os: ['darwin'], app: 'Terminal.app' },
@@ -56,18 +60,21 @@ test('td-a: TERMINALS ids, names, os, app and bin are exactly the table', () => 
   );
 });
 
-test('td-b: terminalBins is [tmux] on darwin; linux CLIs on linux; wezterm, wt on win32', () => {
-  assert.deepEqual(terminalBins('darwin'), ['tmux']);
+test('td-b: terminalBins is [tmux, zellij] on darwin; linux CLIs on linux; wezterm, alacritty, rio, wt on win32', () => {
+  assert.deepEqual(terminalBins('darwin'), ['tmux', 'zellij']);
   assert.deepEqual(terminalBins('linux'), [
     'ghostty',
     'kitty',
     'wezterm',
+    'alacritty',
+    'rio',
     'tmux',
+    'zellij',
     'gnome-terminal',
     'konsole',
     'x-terminal-emulator',
   ]);
-  assert.deepEqual(terminalBins('win32'), ['wezterm', 'wt']);
+  assert.deepEqual(terminalBins('win32'), ['wezterm', 'alacritty', 'rio', 'wt']);
 });
 
 test("td-c: binEnv('gnome-terminal') is PAP_GNOME_TERMINAL_BIN", () => {
@@ -127,6 +134,38 @@ test('td-f: tmux counts only when list-sessions exits 0 with output; no tmux bin
   assert.deepEqual(await detectTerminals(mkCtx({ tmux }, { code: 0, stdout: '  \n', stderr: '' })), []);
   assert.deepEqual(await detectTerminals(mkCtx({ tmux }, { code: 1, stdout: '', stderr: 'no server' })), []);
   assert.deepEqual(await detectTerminals(mkCtx({ tmux }, new Error('timed out'))), []);
+});
+
+test('td-z: zellij counts only when list-sessions has a live (non-EXITED) session, preferring (current)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p2c-zellij-'));
+  const zellij = makeBin(dir, 'zellij');
+  const calls = [];
+  const mkCtx = (bins, reply) => ({
+    platform: 'darwin',
+    config: { appDirs: [], bins },
+    run: async (file, args, opts) => {
+      calls.push({ file, args, opts });
+      if (reply instanceof Error) throw reply;
+      return reply;
+    },
+  });
+  assert.equal(parseZellijSession('dead [Created 2h ago] (EXITED - attach to resurrect)\n'), null);
+  assert.equal(parseZellijSession('old [Created 1h ago]\nwork [Created 2m ago] (current)\n'), 'work');
+  assert.equal(parseZellijSession('-flag [Created 1m ago]\n'), null);
+
+  const live = await detectTerminals(
+    mkCtx({ zellij }, { code: 0, stdout: 'dead [Created 1h ago] (EXITED)\nwork [Created 2m ago]\n', stderr: '' }),
+  );
+  assert.deepEqual(live, [{ id: 'zellij', name: 'Zellij', bin: zellij, session: 'work' }]);
+  assert.deepEqual(calls[0], { file: zellij, args: ['list-sessions', '--no-formatting'], opts: { timeoutMs: 1000 } });
+  assert.deepEqual(terminalList(live), [{ id: 'zellij', name: 'Zellij' }]);
+
+  assert.deepEqual(
+    await detectTerminals(mkCtx({ zellij }, { code: 0, stdout: 'dead [Created 1h ago] (EXITED)\n', stderr: '' })),
+    [],
+  );
+  assert.deepEqual(await detectTerminals(mkCtx({ zellij }, { code: 1, stdout: '', stderr: 'no active sessions' })), []);
+  assert.deepEqual(await detectTerminals(mkCtx({ zellij }, new Error('timed out'))), []);
 });
 
 test('td-g: x-terminal-emulator only when no other Linux GUI terminal is found', () => {
@@ -310,11 +349,29 @@ test('tc-d: commandFor gives the exact via, file and args for every row of the t
     file: bins.open,
     args: ['-na', '/Applications/WezTerm.app', '--args', 'start', '--', ...argv],
   });
+  assert.deepEqual(
+    commandFor({ id: 'alacritty', app: '/Applications/Alacritty.app' }, { ...base, platform: 'darwin' }),
+    {
+      via: 'run',
+      file: bins.open,
+      args: ['-na', '/Applications/Alacritty.app', '--args', '-e', ...argv],
+    },
+  );
+  assert.deepEqual(commandFor({ id: 'rio', app: '/Applications/Rio.app' }, { ...base, platform: 'darwin' }), {
+    via: 'run',
+    file: bins.open,
+    args: ['-na', '/Applications/Rio.app', '--args', '-e', ...argv],
+  });
   for (const platform of ['darwin', 'linux']) {
     assert.deepEqual(commandFor({ id: 'tmux', bin: '/usr/bin/tmux' }, { ...base, platform }), {
       via: 'run',
       file: '/usr/bin/tmux',
       args: ['new-window', cmd],
+    });
+    assert.deepEqual(commandFor({ id: 'zellij', bin: '/usr/bin/zellij', session: 'work' }, { ...base, platform }), {
+      via: 'run',
+      file: '/usr/bin/zellij',
+      args: ['--session', 'work', 'action', 'new-pane', '--', ...argv],
     });
   }
   assert.deepEqual(commandFor({ id: 'ghostty', bin: '/usr/bin/ghostty' }, { ...base, platform: 'linux' }), {
@@ -331,6 +388,16 @@ test('tc-d: commandFor gives the exact via, file and args for every row of the t
     via: 'detach',
     file: '/usr/bin/wezterm',
     args: ['start', '--', ...argv],
+  });
+  assert.deepEqual(commandFor({ id: 'alacritty', bin: '/usr/bin/alacritty' }, { ...base, platform: 'linux' }), {
+    via: 'detach',
+    file: '/usr/bin/alacritty',
+    args: ['-e', ...argv],
+  });
+  assert.deepEqual(commandFor({ id: 'rio', bin: '/usr/bin/rio' }, { ...base, platform: 'linux' }), {
+    via: 'detach',
+    file: '/usr/bin/rio',
+    args: ['-e', ...argv],
   });
   assert.deepEqual(
     commandFor({ id: 'gnome-terminal', bin: '/usr/bin/gnome-terminal' }, { ...base, platform: 'linux' }),
@@ -363,6 +430,16 @@ test('tc-d: commandFor gives the exact via, file and args for every row of the t
     via: 'detach',
     file: 'C:\\WezTerm\\wezterm.exe',
     args: ['start', '--', winBase.node, winBase.launch, PICK_ID, TOKEN],
+  });
+  assert.deepEqual(commandFor({ id: 'alacritty', bin: 'C:\\Alacritty\\alacritty.exe' }, winBase), {
+    via: 'detach',
+    file: 'C:\\Alacritty\\alacritty.exe',
+    args: ['-e', winBase.node, winBase.launch, PICK_ID, TOKEN],
+  });
+  assert.deepEqual(commandFor({ id: 'rio', bin: 'C:\\Rio\\rio.exe' }, winBase), {
+    via: 'detach',
+    file: 'C:\\Rio\\rio.exe',
+    args: ['-e', winBase.node, winBase.launch, PICK_ID, TOKEN],
   });
   assert.deepEqual(commandFor({ id: 'wt', bin: 'C:\\WindowsApps\\wt.exe' }, winBase), {
     via: 'detach',
@@ -533,15 +610,23 @@ test('ts-f: for every row of the table, hostile cwd and prompt never appear in a
     ['darwin', 'ghostty', { apps: ['Ghostty.app'] }],
     ['darwin', 'kitty', { apps: ['kitty.app'] }],
     ['darwin', 'wezterm', { apps: ['WezTerm.app'] }],
+    ['darwin', 'alacritty', { apps: ['Alacritty.app'] }],
+    ['darwin', 'rio', { apps: ['Rio.app'] }],
     ['darwin', 'tmux', { apps: [], cliNames: ['tmux'] }],
+    ['darwin', 'zellij', { apps: [], cliNames: ['zellij'] }],
     ['linux', 'tmux', { apps: [], cliNames: ['tmux'] }],
+    ['linux', 'zellij', { apps: [], cliNames: ['zellij'] }],
     ['linux', 'ghostty', { apps: [], cliNames: ['ghostty'] }],
     ['linux', 'kitty', { apps: [], cliNames: ['kitty'] }],
     ['linux', 'wezterm', { apps: [], cliNames: ['wezterm'] }],
+    ['linux', 'alacritty', { apps: [], cliNames: ['alacritty'] }],
+    ['linux', 'rio', { apps: [], cliNames: ['rio'] }],
     ['linux', 'gnome-terminal', { apps: [], cliNames: ['gnome-terminal'] }],
     ['linux', 'konsole', { apps: [], cliNames: ['konsole'] }],
     ['linux', 'x-terminal-emulator', { apps: [], cliNames: ['x-terminal-emulator'] }],
     ['win32', 'wezterm', { apps: [], cliNames: ['wezterm'] }],
+    ['win32', 'alacritty', { apps: [], cliNames: ['alacritty'] }],
+    ['win32', 'rio', { apps: [], cliNames: ['rio'] }],
     ['win32', 'wt', { apps: [], cliNames: ['wt'] }],
   ];
   for (const [platform, id, opts] of rows) {

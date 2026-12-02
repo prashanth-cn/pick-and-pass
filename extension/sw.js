@@ -681,6 +681,10 @@ const handlers = {
     await chrome.tabs.sendMessage(msg.tabId, { type: 'nudge', dx: msg.dx, dy: msg.dy });
     return { ok: true };
   }),
+  resize: promptOnly(async (msg) => {
+    await chrome.tabs.sendMessage(msg.tabId, { type: 'resize', height: msg.height });
+    return { ok: true };
+  }),
   dropProbe: pickerOnly(async (msg, sender) => {
     probes.delete(sender.tab.id);
     return { ok: true };

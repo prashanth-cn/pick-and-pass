@@ -15,7 +15,17 @@
     'keydown',
     'keyup',
   ];
-  const PROMPT = { width: 400, height: 290, grip: 22, gap: 8 };
+  const PROMPT = {
+    width: 432,
+    minWidth: 340,
+    maxWidth: 720,
+    height: 236,
+    minHeight: 224,
+    maxAutoHeight: 356,
+    maxHeight: 640,
+    grip: 28,
+    gap: 8,
+  };
   const MIN_REGION = 8;
   const HINT = '  · drag to pick a region';
   const CANVAS_HINT = '  · click an object, or drag a region';
@@ -49,8 +59,51 @@
 .spin{position:absolute;left:50%;top:50%;width:var(--d);height:var(--d);transform:translate(-50%,-50%);
   background:conic-gradient(#d97757,#f2b591,#fbeee2,#f2b591,#d97757)}
 .ring.live .spin{animation:p2c-spin 2.4s linear infinite}
+.p2c-cue{position:fixed;inset:0;display:none;pointer-events:none;box-sizing:border-box;
+  box-shadow:inset 0 0 14px rgba(217,119,87,.16)}
+.p2c-cue .band{position:absolute;inset:0;padding:2.5px;overflow:hidden;
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.p2c-cue .spin{position:absolute;left:50%;top:50%;width:var(--d);height:var(--d);transform:translate(-50%,-50%);
+  background:conic-gradient(#d97757,#f4be9a,#fff0e4,#f4be9a,#d97757,#c86747,#d97757)}
+.p2c-cue.live .spin{animation:p2c-spin 3.2s linear infinite}
 @keyframes p2c-spin{to{transform:translate(-50%,-50%) rotate(1turn)}}
-@media (prefers-reduced-motion:reduce){.ring.live .spin{animation:none}}`;
+.p2c-dialog{position:fixed;display:flex;flex-direction:column;pointer-events:auto;border-radius:12px;color-scheme:light dark;
+  --d-bg:#ffffff;--d-grip:#f8f8f9;--d-fg:#52525b;--d-line:rgba(15,23,42,.08);--d-border:rgba(15,23,42,.12);
+  --d-pill:rgba(15,23,42,.18);--d-shadow:0 18px 42px -12px rgba(15,23,42,.24),0 4px 14px -2px rgba(15,23,42,.08);
+  background:var(--d-bg);border:1px solid var(--d-border);box-shadow:var(--d-shadow);box-sizing:border-box;
+  animation:p2c-enter 140ms cubic-bezier(.16,1,.3,1)}
+@media (prefers-color-scheme:dark){.p2c-dialog{
+  --d-bg:#161618;--d-grip:#1c1c1f;--d-fg:#a1a1aa;--d-line:rgba(255,255,255,.07);--d-border:rgba(255,255,255,.11);
+  --d-pill:rgba(255,255,255,.22);--d-shadow:0 22px 48px -10px rgba(0,0,0,.68),0 6px 18px -4px rgba(0,0,0,.4)}}
+.p2c-grip{position:relative;display:flex;align-items:center;gap:6px;height:${PROMPT.grip}px;box-sizing:border-box;
+  padding:0 12px;cursor:grab;touch-action:none;user-select:none;color:var(--d-fg);background:var(--d-grip);
+  border-radius:11px 11px 0 0;border-bottom:1px solid var(--d-line);
+  font:500 11px/1 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;letter-spacing:.01em;flex:none}
+.p2c-grip:focus-visible{outline:2px solid #d97757;outline-offset:-2px}
+.p2c-dot{width:7px;height:7px;border-radius:50%;background:#d97757;flex:none;box-shadow:0 0 0 2px rgba(217,119,87,.2)}
+.p2c-pill{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:28px;height:3px;border-radius:999px;background:var(--d-pill)}
+.p2c-frame{width:100%;flex:1;min-height:0;border:0;display:block;border-radius:0 0 11px 11px;background:var(--d-bg);color-scheme:light dark}
+.p2c-rz{position:absolute;z-index:2;touch-action:none;user-select:none}
+.p2c-rz-e{top:${PROMPT.grip}px;right:-3px;bottom:14px;width:8px;cursor:ew-resize}
+.p2c-rz-w{top:${PROMPT.grip}px;left:-3px;bottom:14px;width:8px;cursor:ew-resize}
+.p2c-rz-s{left:14px;right:14px;bottom:-3px;height:8px;cursor:ns-resize}
+.p2c-rz-sw{left:-3px;bottom:-3px;width:18px;height:18px;cursor:nesw-resize}
+.p2c-rz-se{right:-3px;bottom:-3px;width:18px;height:18px;cursor:nwse-resize}
+.p2c-rz-se::after{content:"";position:absolute;right:7px;bottom:7px;width:7px;height:7px;border-radius:0 0 2px 0;
+  background:linear-gradient(135deg,transparent 35%,var(--d-pill) 35%,var(--d-pill) 48%,transparent 48%,transparent 68%,var(--d-pill) 68%,var(--d-pill) 81%,transparent 81%);
+  opacity:.65;transition:opacity 120ms ease}
+.p2c-rz-se:hover::after{opacity:1}
+@keyframes p2c-enter{from{opacity:0;transform:scale(.985) translateY(3px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.ring.live .spin,.p2c-cue.live .spin{animation:none}.p2c-dialog{animation:none}}`;
+  const cue = document.createElement('div');
+  cue.className = 'p2c-cue';
+  const cueBand = document.createElement('div');
+  cueBand.className = 'band';
+  const cueSpin = document.createElement('div');
+  cueSpin.className = 'spin';
+  cueBand.append(cueSpin);
+  cue.append(cueBand);
   const outline = document.createElement('div');
   outline.className = 'ring';
   const tint = document.createElement('div');
@@ -75,7 +128,7 @@
       return [k, d];
     }),
   );
-  shadow.append(style, outline, label, ...Object.values(handles));
+  shadow.append(style, cue, outline, label, ...Object.values(handles));
   document.documentElement.append(host);
 
   const savedCursor = document.documentElement.style.cursor;
@@ -98,6 +151,7 @@
   let pickedToken; // the token of the pick this picker sent: a cancel names it, so it can only discard that pick
   let removed = false; // remove() ran: pick() may still be awaiting, and must then add nothing
   let nudge = () => {}; // moves the prompt box once it exists
+  let resizeDialog = () => {}; // resizes the prompt box height once it exists
   let stopDialog = () => {};
   // iframe -> {div, key}: a transparent cover inside the overlay and the rect it was last written with. The pointer
   // over an iframe sends its events to the frame's own document, so the cover catches them and lets the iframe be
@@ -132,6 +186,25 @@
   }
 
   const motionOk = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function placeCue() {
+    cue.style.setProperty('--d', `${Math.ceil(Math.hypot(innerWidth, innerHeight)) + 4}px`);
+  }
+
+  // Thin shimmering viewport border signaling that pick mode is active; hidden during capture and once the prompt opens.
+  function setCue(on) {
+    if (!on) {
+      cue.style.display = 'none';
+      cue.classList.remove('live');
+      host.dataset.p2cCue = 'off';
+      return;
+    }
+    placeCue();
+    const live = motionOk();
+    cue.style.display = 'block';
+    cue.classList.toggle('live', live);
+    host.dataset.p2cCue = live ? 'live' : 'still';
+  }
 
   // 'static' (hover) or 'live' (the selection); a live ring stays still under reduced motion.
   function setGlow(state) {
@@ -442,6 +515,7 @@
   // the probe whose screenshot the pick reuses.
   async function pick(el, dragged = null, { source = 'drag', probeToken, point } = {}) {
     stopListening();
+    setCue(false);
     outline.style.display = 'none';
     label.style.display = 'none';
     placeHandles(null);
@@ -521,29 +595,72 @@
     placeOutline(r);
     setGlow('live');
     followSelection(el, dragged);
-    const { dialogAnchor } = await chrome.storage.local.get('dialogAnchor');
+    const { dialogAnchor, dialogSize } = await chrome.storage.local.get(['dialogAnchor', 'dialogSize']);
     if (removed) return abandon();
-    showDialog(reply.tabId, r, dialogAnchor, nonce);
+    showDialog(reply.tabId, r, dialogAnchor, dialogSize, nonce);
   }
 
-  // The prompt box: a grip above the prompt iframe. Dragging or the arrow keys move it and save an anchor to the
-  // window corners (global, not per site); Home or a double-click on the grip puts it back next to the pick.
-  function showDialog(tabId, r, anchor, nonce) {
-    const size = { width: PROMPT.width, height: PROMPT.height + PROMPT.grip };
+  // The prompt box: a grip above the prompt iframe, plus resize handles on the left, right and bottom edges/corners.
+  // Dragging or arrow keys move it and save an anchor; dragging an edge resizes it and saves the size; Home or a
+  // double-click on the grip resets both position and size back next to the pick.
+  function showDialog(tabId, r, anchor, savedSize, nonce) {
+    let lastAutoHeight = PROMPT.height;
+    let userSized = Boolean(
+      savedSize &&
+        Number.isFinite(savedSize.width) &&
+        Number.isFinite(savedSize.height) &&
+        savedSize.width >= PROMPT.minWidth &&
+        savedSize.height >= PROMPT.minHeight + PROMPT.grip + 2,
+    );
+    let wantWidth = userSized ? Math.round(savedSize.width) : PROMPT.width;
+    let wantHeight = userSized ? Math.round(savedSize.height - PROMPT.grip - 2) : PROMPT.height;
     const view = () => ({ width: innerWidth, height: innerHeight });
+    const clampDialogWidth = (w) => {
+      const max = Math.min(PROMPT.maxWidth, Math.max(PROMPT.minWidth, innerWidth - PROMPT.gap * 2));
+      const min = Math.min(PROMPT.minWidth, max);
+      return Math.max(min, Math.min(max, Math.round(w)));
+    };
+    const clampFrameHeight = (h, { manual = false } = {}) => {
+      const hardCap = manual ? PROMPT.maxHeight : PROMPT.maxAutoHeight;
+      const cap = Math.min(hardCap, Math.max(PROMPT.minHeight, innerHeight - PROMPT.grip - PROMPT.gap * 2 - 2));
+      const min = Math.min(PROMPT.minHeight, cap);
+      return Math.max(min, Math.min(cap, Math.round(h)));
+    };
+    const size = {
+      width: clampDialogWidth(wantWidth),
+      height: clampFrameHeight(wantHeight, { manual: userSized }) + PROMPT.grip + 2,
+    };
     const box = document.createElement('div');
-    box.style.cssText = `position:fixed;width:${size.width}px;height:${size.height}px;pointer-events:auto;border-radius:8px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.35);background:#fff`;
+    box.className = 'p2c-dialog';
+    box.style.width = `${size.width}px`;
+    box.style.height = `${size.height}px`;
     const grip = document.createElement('div');
+    grip.className = 'p2c-grip';
     grip.tabIndex = 0;
     const hint = 'Move the dialog: drag it or use the arrow keys. Double-click puts it back next to the pick.';
     grip.setAttribute('aria-label', hint);
     grip.title = hint;
-    grip.textContent = '⠿  Pick and Pass';
-    grip.style.cssText = `height:${PROMPT.grip}px;box-sizing:border-box;padding:0 8px;cursor:grab;touch-action:none;user-select:none;color:#fff;font:11px/${PROMPT.grip}px system-ui,sans-serif;background:linear-gradient(90deg,#d97757,#e9a17c)`;
+    const dot = document.createElement('span');
+    dot.className = 'p2c-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    const brand = document.createElement('span');
+    brand.textContent = 'Pick and Pass';
+    const pill = document.createElement('span');
+    pill.className = 'p2c-pill';
+    pill.setAttribute('aria-hidden', 'true');
+    grip.append(dot, brand, pill);
     const iframe = document.createElement('iframe');
+    iframe.className = 'p2c-frame';
     iframe.src = `${chrome.runtime.getURL('prompt.html')}?tab=${tabId}#n=${nonce}`;
-    iframe.style.cssText = `width:100%;height:${PROMPT.height}px;border:0;display:block;color-scheme:normal`;
-    box.append(grip, iframe);
+    const rzDirs = ['e', 'w', 's', 'sw', 'se'];
+    const rzHandles = rzDirs.map((dir) => {
+      const h = document.createElement('div');
+      h.className = `p2c-rz p2c-rz-${dir}`;
+      h.dataset.dir = dir;
+      h.setAttribute('aria-hidden', 'true');
+      return h;
+    });
+    box.append(grip, iframe, ...rzHandles);
     let pos = anchor ? fromAnchor(anchor, view(), size, PROMPT.gap) : placeNear(r, view(), size, PROMPT.gap);
     const put = (p) => {
       pos = clampPos(p, view(), size, PROMPT.gap);
@@ -551,14 +668,42 @@
       box.style.top = `${pos.top}px`;
       host.dataset.p2cDialog = [pos.left, pos.top, size.width, size.height].map(Math.round).join(',');
     };
+    const applySize = ({ reposition = false } = {}) => {
+      const nextW = clampDialogWidth(wantWidth);
+      const nextH = clampFrameHeight(wantHeight, { manual: userSized }) + PROMPT.grip + 2;
+      if (nextW !== size.width) {
+        size.width = nextW;
+        box.style.width = `${size.width}px`;
+      }
+      if (nextH !== size.height) {
+        size.height = nextH;
+        box.style.height = `${size.height}px`;
+      }
+      if (kept) put(fromAnchor(kept, view(), size, PROMPT.gap));
+      else if (reposition) put(placeNear(r, view(), size, PROMPT.gap));
+      else put(pos);
+    };
     let kept = anchor; // the saved anchor, if any: a resize re-places the dialog from it, so a shrink does not stick
+    let userMoved = Boolean(anchor);
     const save = () => {
+      userMoved = true;
       kept = anchorOf(pos, view(), size);
       chrome.storage.local.set({ dialogAnchor: kept }).catch(() => {});
     };
+    const saveSize = () => {
+      chrome.storage.local.set({ dialogSize: { width: size.width, height: size.height } }).catch(() => {});
+    };
     const reset = () => {
+      userMoved = false;
+      userSized = false;
+      wantWidth = PROMPT.width;
+      wantHeight = lastAutoHeight;
       kept = undefined;
-      chrome.storage.local.remove('dialogAnchor').catch(() => {});
+      chrome.storage.local.remove(['dialogAnchor', 'dialogSize']).catch(() => {});
+      size.width = clampDialogWidth(wantWidth);
+      size.height = clampFrameHeight(wantHeight) + PROMPT.grip + 2;
+      box.style.width = `${size.width}px`;
+      box.style.height = `${size.height}px`;
       put(placeNear(r, view(), size, PROMPT.gap));
     };
     const stop = (e) => {
@@ -571,6 +716,7 @@
       stop(e);
       if (e.button !== 0 || !e.isTrusted) return;
       grip.setPointerCapture(e.pointerId);
+      iframe.style.pointerEvents = 'none';
       from = { x: e.clientX, y: e.clientY, left: pos.left, top: pos.top };
       moved = false;
       grip.style.cursor = 'grabbing';
@@ -585,12 +731,82 @@
       stop(e);
       if (!from) return;
       from = null;
+      iframe.style.pointerEvents = '';
       grip.style.cursor = 'grab';
       if (moved) save(); // also when capture was lost mid-drag; a lostpointercapture after pointerup finds from null
     };
     grip.addEventListener('pointerup', end);
     grip.addEventListener('pointercancel', end);
     grip.addEventListener('lostpointercapture', end);
+    let rz = null; // {dir, x, y, left, top, width, height}
+    let rzMoved = false;
+    for (const h of rzHandles) {
+      h.addEventListener('pointerdown', (e) => {
+        stop(e);
+        if (e.button !== 0 || !e.isTrusted) return;
+        h.setPointerCapture(e.pointerId);
+        iframe.style.pointerEvents = 'none';
+        rz = {
+          dir: h.dataset.dir,
+          x: e.clientX,
+          y: e.clientY,
+          left: pos.left,
+          top: pos.top,
+          width: size.width,
+          height: size.height,
+        };
+        rzMoved = false;
+      });
+      h.addEventListener('pointermove', (e) => {
+        stop(e);
+        if (!rz) return;
+        const dx = e.clientX - rz.x;
+        const dy = e.clientY - rz.y;
+        if (dx === 0 && dy === 0) return;
+        rzMoved = true;
+        userSized = true;
+        let left = rz.left;
+        let width = rz.width;
+        let height = rz.height;
+        const minH = Math.min(PROMPT.minHeight + PROMPT.grip + 2, innerHeight - PROMPT.gap * 2);
+        if (rz.dir.includes('e')) {
+          const maxW = Math.min(PROMPT.maxWidth, Math.max(PROMPT.minWidth, innerWidth - rz.left - PROMPT.gap));
+          const minW = Math.min(PROMPT.minWidth, maxW);
+          width = clamp(rz.width + dx, minW, maxW);
+        } else if (rz.dir.includes('w')) {
+          const right = rz.left + rz.width;
+          const maxW = Math.min(PROMPT.maxWidth, Math.max(PROMPT.minWidth, right - PROMPT.gap));
+          const minW = Math.min(PROMPT.minWidth, maxW);
+          width = clamp(rz.width - dx, minW, maxW);
+          left = right - width;
+        }
+        if (rz.dir.includes('s')) {
+          const maxH = Math.min(PROMPT.maxHeight, Math.max(minH, innerHeight - rz.top - PROMPT.gap));
+          height = clamp(rz.height + dy, minH, maxH);
+        }
+        wantWidth = Math.round(width);
+        wantHeight = Math.round(height - PROMPT.grip - 2);
+        size.width = wantWidth;
+        size.height = Math.round(height);
+        box.style.width = `${size.width}px`;
+        box.style.height = `${size.height}px`;
+        put({ left, top: rz.top });
+      });
+      const endRz = (e) => {
+        stop(e);
+        if (!rz) return;
+        const shiftedLeft = rz.dir.includes('w');
+        rz = null;
+        iframe.style.pointerEvents = '';
+        if (rzMoved) {
+          saveSize();
+          if (shiftedLeft || kept) save();
+        }
+      };
+      h.addEventListener('pointerup', endRz);
+      h.addEventListener('pointercancel', endRz);
+      h.addEventListener('lostpointercapture', endRz);
+    }
     grip.addEventListener('dblclick', (e) => {
       stop(e);
       reset();
@@ -611,7 +827,13 @@
       put({ left: pos.left + dx, top: pos.top + dy });
       save();
     };
-    const onResize = () => put(kept ? fromAnchor(kept, view(), size, PROMPT.gap) : pos);
+    resizeDialog = (h) => {
+      lastAutoHeight = h;
+      if (userSized) return;
+      wantHeight = h;
+      applySize({ reposition: !userMoved });
+    };
+    const onResize = () => applySize();
     window.addEventListener('resize', onResize);
     stopDialog = () => window.removeEventListener('resize', onResize);
     put(pos);
@@ -695,6 +917,7 @@
 
   // A scroll or resize moves the content under a smart box: back to hovering, so the box, selector and screenshot agree.
   function onMove() {
+    if (picking) placeCue();
     if (smart) endSmart();
     redraw();
   }
@@ -722,6 +945,7 @@
       viewport: { width: innerWidth, height: innerHeight },
     };
     probing = true;
+    setCue(false);
     outline.style.display = 'none';
     label.style.display = 'none';
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -733,6 +957,7 @@
     }
     probing = false;
     if (!picking) return;
+    setCue(true);
     if (reply?.ok && reply.box) {
       region = reply.box;
       smart = { token };
@@ -852,6 +1077,8 @@
     if (msg?.type === 'close') remove();
     else if (msg?.type === 'nudge' && [msg.dx, msg.dy].every((n) => Number.isFinite(n) && Math.abs(n) <= 200))
       nudge(msg.dx, msg.dy);
+    else if (msg?.type === 'resize' && Number.isFinite(msg.height) && msg.height >= 160 && msg.height <= 600)
+      resizeDialog(msg.height);
   }
 
   const api = { cancel };
@@ -861,6 +1088,7 @@
   window.addEventListener('resize', onMove);
   window.addEventListener('blur', endDrag);
   syncCovers(); // at once: an iframe's own document gets the first pointer events until its cover exists
+  setCue(true);
   redraw();
   chrome.runtime.onMessage.addListener(onMessage);
 })();

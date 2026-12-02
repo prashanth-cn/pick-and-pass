@@ -1732,7 +1732,7 @@ test('glow-d: cancel during a slow capture leaves no selection listeners', async
 
 const dialogOf = async (p) =>
   (await p.evaluate(() => document.querySelector('[data-p2c-dialog]')?.dataset.p2cDialog))?.split(',').map(Number);
-const clearAnchor = () => h.sw.evaluate(() => chrome.storage.local.remove('dialogAnchor'));
+const clearAnchor = () => h.sw.evaluate(() => chrome.storage.local.remove(['dialogAnchor', 'dialogSize']));
 
 async function dragGrip(p, dx, dy) {
   const [left, top] = await dialogOf(p);
@@ -1893,6 +1893,83 @@ test('move-g: keyboard on the grip', async () => {
     await frame.waitForFunction(() => document.hasFocus()); // focus moved on into the prompt page
     assert.deepEqual((await dialogOf(page)).slice(0, 2), [l0, t0]); // Tab did not move it
     await closePrompt(page, frame);
+  } finally {
+    await clearAnchor();
+    await page.close().catch(() => {});
+  }
+});
+
+test('cue-a: starting pick mode shows the viewport shimmer border and picking hides it', async () => {
+  await clearAnchor();
+  const page = await glowPage();
+  try {
+    await startPicker(server.url);
+    await waitFor(() => page.evaluate(() => document.querySelector('[data-p2c-cue]')?.dataset.p2cCue === 'live'), {
+      what: 'viewport shimmer cue active',
+    });
+    const box = await page.locator('#card').boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    const frame = await waitFor(() => page.frames().find((f) => f.url().includes('/prompt.html')), {
+      what: 'prompt frame',
+    });
+    await frame.locator('#target:not([disabled])').waitFor({ timeout: 10000 });
+    assert.equal(await page.evaluate(() => document.querySelector('[data-p2c-cue]')?.dataset.p2cCue), 'off');
+    await closePrompt(page, frame);
+  } finally {
+    await clearAnchor();
+    await page.close().catch(() => {});
+  }
+});
+
+test('resize-a: dragging the bottom-right corner resizes the modal, persists size, and grip double-click resets it', async () => {
+  await clearAnchor();
+  const page = await glowPage();
+  try {
+    const { frame } = await pickCard(page, server.url);
+    const [l0, t0, w0, h0] = await dialogOf(page);
+    const ta0 = await frame.locator('#prompt').boundingBox();
+    const x = l0 + w0 - 4;
+    const y = t0 + h0 - 4;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 90, y + 80, { steps: 6 });
+    await page.mouse.up();
+    const [, , w1, h1] = await waitFor(
+      async () => {
+        const d = await dialogOf(page);
+        return d[2] >= w0 + 80 && d[3] >= h0 + 70 && d;
+      },
+      { what: 'dialog resized larger' },
+    );
+    const ta1 = await frame.locator('#prompt').boundingBox();
+    assert.ok(ta1.height > ta0.height + 40, `textarea grew: ${ta0.height} -> ${ta1.height}`);
+    await waitFor(() => h.sw.evaluate(async () => (await chrome.storage.local.get('dialogSize')).dialogSize), {
+      what: 'saved dialogSize',
+    });
+    await closePrompt(page, frame);
+
+    const again = await glowPage();
+    try {
+      const second = await pickCard(again, server.url);
+      const [l2, t2, w2, h2] = await dialogOf(again);
+      assert.ok(Math.abs(w2 - w1) <= 2 && Math.abs(h2 - h1) <= 2, `reopened at ${w2}x${h2}, expected ${w1}x${h1}`);
+      await again.mouse.dblclick(l2 + 150, t2 + 11);
+      await waitFor(
+        async () => {
+          const [, , w3, h3] = await dialogOf(again);
+          return Math.abs(w3 - w0) <= 2 && Math.abs(h3 - h0) <= 2;
+        },
+        { what: 'dialog size reset' },
+      );
+      assert.equal(
+        await h.sw.evaluate(async () => (await chrome.storage.local.get('dialogSize')).dialogSize),
+        undefined,
+      );
+      await closePrompt(again, second.frame);
+    } finally {
+      await again.close().catch(() => {});
+    }
   } finally {
     await clearAnchor();
     await page.close().catch(() => {});
