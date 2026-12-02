@@ -149,6 +149,7 @@ const RUNTIME = [
   'claude-bin.mjs',
   'config.mjs',
   'extension-id.mjs',
+  'folder-picker.mjs',
   'host.mjs',
   'launch-file.mjs',
   'log.mjs',
