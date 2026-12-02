@@ -134,6 +134,42 @@ Full details: [docs/privacy.md](docs/privacy.md) · [SECURITY.md](SECURITY.md)
 
 To uninstall, run `just uninstall` (or `node bridge/uninstall.mjs`) and remove the extension at `chrome://extensions`. Optionally delete the local pick cache folder (`~/Library/Caches/pick-and-pass`, `~/.cache/pick-and-pass`, or `%LOCALAPPDATA%\pick-and-pass-cache`).
 
+## Development
+
+### Prerequisites & dependencies
+
+- **Tools:** Node.js 22.2+, `npm`, [`just`](https://github.com/casey/just) (optional — every recipe wraps a plain Node/Biome command), and Git with commit signing (`git commit -S`).
+- **Zero runtime dependencies:** `bridge/` uses only Node built-ins, `extension/` is vanilla MV3 HTML/CSS/JS, and `mod/` uses only the Claude Code mod `$` API.
+- **Dev dependencies** (installed via `just setup`): `@biomejs/biome` (format/lint) and `playwright` + Chromium (DOM & e2e suites).
+
+### Folder structure
+
+```text
+pick-and-pass/
+├── extension/        # Chrome MV3 extension (sw.js, picker.js, prompt.*, options.*, history.*, lib/)
+├── bridge/           # Native messaging host (host.mjs), terminal launcher (launch.mjs), targets/, install/uninstall
+├── mod/              # Claude Code plugin/mod (hooks/register.mjs, .claude-plugin/)
+├── tests/            # unit/, dom/ (Playwright), e2e/ (Chromium + extension), fixtures/, smoke/
+├── scripts/          # Build, icon rendering, packaging, review & land helpers
+└── docs/             # Privacy policy, store listing, and publishing checklist
+```
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `just setup` | Install dev dependencies (`npm ci`) and Playwright Chromium |
+| `just fmt` / `just lint` | Format or lint the repo with Biome |
+| `just test` | Run Node unit tests (`tests/unit`) |
+| `just test-dom` | Run Playwright DOM tests (`tests/dom`) |
+| `just e2e` | Run Chromium extension e2e tests (`tests/e2e`) |
+| `just check` | Run lint + all three test suites (required before landing) |
+| `just install` / `just uninstall` | Install or remove the local bridge copy, host manifest, and mod |
+| `just icons` | Re-render extension and mod PNG icons from SVG sources |
+| `just package` | Build the Chrome/Edge store zip in `dist/` |
+
+> After editing files in `bridge/`, re-run `just install` so Chrome uses the updated host copy. After editing `extension/`, reload the unpacked extension at `chrome://extensions`.
+
 ## Contributing & license
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). MIT License — see [LICENSE](LICENSE).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full recipe list and workflow, and [CLAUDE.md](CLAUDE.md) for architectural laws. MIT License — see [LICENSE](LICENSE).
