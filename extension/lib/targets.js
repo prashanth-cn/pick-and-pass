@@ -77,7 +77,14 @@
 
   const NEW_SESSION_LIMIT = 6;
 
-  // The "New session" entries: each distinct cwd of (recent `new:` keys, newest first) then (pane cwds, in
+  // Throwaway OS temp roots are skipped when auto-suggesting session folders from live panes.
+  function isTempPath(path) {
+    if (typeof path !== 'string' || !path) return false;
+    const norm = path.replaceAll('\\', '/');
+    return /^\/(?:private\/)?var\/folders(?:\/|$)|\/AppData\/Local\/Temp(?:\/|$)/i.test(norm);
+  }
+
+  // The "New session" entries: each distinct cwd of (recent `new:` keys, newest first) then (non-temp pane cwds, in
   // orderTargets order), at most `limit`. sessionId = session of the most recent `rex:` key whose pane is still listed.
   function newSessionTargets({ panes, sessions, recent = {}, home = '', limit = NEW_SESSION_LIMIT }) {
     const listed = new Set(sessions.map((s) => s.sessionId));
@@ -88,7 +95,9 @@
       .filter((k) => k.startsWith('new:'))
       .sort((a, b) => recent[b] - recent[a])
       .map((k) => expandHome(k.slice(4), home));
-    const paneCwds = orderTargets(panes, recent).map((p) => p.cwd);
+    const paneCwds = orderTargets(panes, recent)
+      .map((p) => p.cwd)
+      .filter((cwd) => !isTempPath(cwd));
     const cwds = [...new Set([...recentCwds, ...paneCwds].filter(Boolean))].slice(0, limit);
     return cwds.map((cwd) => ({ kind: 'new-session', cwd, ...(lastPane && { sessionId: lastPane.sessionId }) }));
   }
@@ -158,6 +167,7 @@
     tildePath,
     optionText,
     expandHome,
+    isTempPath,
     newSessionTargets,
     nativeError,
     pingText,

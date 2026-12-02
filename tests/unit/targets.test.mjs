@@ -5,6 +5,7 @@ import { test } from 'node:test';
 const {
   cutLabel,
   expandHome,
+  isTempPath,
   nativeError,
   MOD_NOTE,
   modAsPane,
@@ -273,4 +274,23 @@ test('terminalsText lists found terminal names or explains none found', () => {
     'Found: Rex, tmux.',
   );
   assert.equal(terminalsText([]), 'No terminal found. Install one (or Rex), then run "just install" again.');
+});
+
+test('fp-d: isTempPath filters OS temp roots out of auto-suggested newSessionTargets', () => {
+  assert.equal(isTempPath('/private/var/folders/t2/abc/T/p2c-smoke-1'), true);
+  assert.equal(isTempPath('/var/folders/t2/abc/T/x'), true);
+  assert.equal(isTempPath('C:\\Users\\me\\AppData\\Local\\Temp\\foo'), true);
+  assert.equal(isTempPath('/Users/me/proj'), false);
+  const out = newSessionTargets({
+    panes: [
+      pane('b1', 'idle', 'temp', '/private/var/folders/t2/abc/T/smoke'),
+      pane('b2', 'idle', 'app', '/Users/me/proj'),
+    ],
+    sessions: [],
+    recent: {},
+  });
+  assert.deepEqual(
+    out.map((t) => t.cwd),
+    ['/Users/me/proj'],
+  );
 });

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { claudeUsable } from './claude-bin.mjs';
 import { loadConfig, VERSION } from './config.mjs';
+import { PICK_FOLDER_TIMEOUT_MS, pickFolder } from './folder-picker.mjs';
 import { sweepLaunches } from './launch-file.mjs';
 import { log } from './log.mjs';
 import { buildMessage } from './message.mjs';
@@ -22,6 +23,9 @@ const ERROR_CLASSES = [
   [/^rex \S+ failed: /, 'rex failed'],
   [/^rex \S+ returned text that is not JSON$/, 'rex output is not JSON'],
   [/ is not available on this computer\.$/, 'terminal not available'],
+  [/^Could not open the folder picker\.$/, 'folder picker failed'],
+  [/^No folder picker found /, 'folder picker missing'],
+  [/^Folder picker is not supported /, 'folder picker unsupported'],
   [/^Could not open /, 'terminal did not open'],
   [/ did not start Claude within \d+ s/, 'terminal did not start claude'],
   [/^macOS did not allow your browser to control /, 'automation not allowed'],
@@ -86,6 +90,8 @@ async function dispatch(req, ctx) {
     case 'discard':
       discard(config.home, req.pickId);
       return { ok: true };
+    case 'pick-folder':
+      return { ok: true, ...(await pickFolder(ctx)) };
   }
 }
 
@@ -94,7 +100,8 @@ async function dispatch(req, ctx) {
 export const HOST_DEADLINE_MS = 25000;
 export async function handle(req, ctx) {
   const t0 = Date.now();
-  ctx = { ...ctx, deadline: ctx.deadline ?? t0 + HOST_DEADLINE_MS };
+  const budget = req?.op === 'pick-folder' ? PICK_FOLDER_TIMEOUT_MS : HOST_DEADLINE_MS;
+  ctx = { ...ctx, deadline: ctx.deadline ?? t0 + budget };
   let reply;
   let invalid = false;
   try {
