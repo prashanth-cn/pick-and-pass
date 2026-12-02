@@ -1,4 +1,4 @@
-# Pick to Claude
+# Pick and Pass
 
 Pick an element on any web page, type what you want, and send it with a screenshot and page context to Claude Code.
 
@@ -38,12 +38,12 @@ To choose the browsers yourself, run `node bridge/install.mjs --browser chrome,e
 macOS has full support.
 
 1. Run `just setup` to install the packages.
-2. Run `just install`. It copies the bridge to `~/Library/Application Support/pick-to-claude`, registers the native messaging host and installs the Claude Code mod. Without `just`, run `node bridge/install.mjs`.
+2. Run `just install`. It copies the bridge to `~/Library/Application Support/pick-and-pass`, registers the native messaging host and installs the Claude Code mod. Without `just`, run `node bridge/install.mjs`.
 3. Open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick the `extension` folder.
 4. Check the shortcut at `chrome://extensions/shortcuts`.
-5. Add the rule `Read(~/Library/Caches/pick-to-claude/**)` to `~/.claude/settings.json`, so Claude can read the picks.
+5. Add the rule `Read(~/Library/Caches/pick-and-pass/**)` to `~/.claude/settings.json`, so Claude can read the picks.
 
-To get only the Claude Code mod from the GitHub marketplace, run `claude plugin marketplace add prashanth-cn/pick-to-claude`, then `claude plugin install pick-to-claude@pick-to-claude`.
+To get only the Claude Code mod from the GitHub marketplace, run `claude plugin marketplace add prashanth-cn/pick-and-pass`, then `claude plugin install pick-and-pass@pick-and-pass`.
 
 After you change bridge code, run `just install` again.
 
@@ -51,17 +51,17 @@ After you change bridge code, run `just install` again.
 
 Linux is in beta. The owner has not run it on a real machine. The Claude Code mod and new sessions in a terminal are the supported targets.
 
-1. Run `node bridge/install.mjs`. It copies the bridge to `~/.local/share/pick-to-claude` and registers the host in `~/.config/<browser>/NativeMessagingHosts`, where `<browser>` is `google-chrome`, `chromium`, `microsoft-edge`, `BraveSoftware/Brave-Browser` or `vivaldi`. The bridge follows `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_CONFIG_HOME` when they are absolute paths.
+1. Run `node bridge/install.mjs`. It copies the bridge to `~/.local/share/pick-and-pass` and registers the host in `~/.config/<browser>/NativeMessagingHosts`, where `<browser>` is `google-chrome`, `chromium`, `microsoft-edge`, `BraveSoftware/Brave-Browser` or `vivaldi`. The bridge follows `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_CONFIG_HOME` when they are absolute paths.
 2. Open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick the `extension` folder.
-3. Add the rule `Read(~/.cache/pick-to-claude/**)` to `~/.claude/settings.json`. Use the path that the install output prints if you set `XDG_CACHE_HOME`.
+3. Add the rule `Read(~/.cache/pick-and-pass/**)` to `~/.claude/settings.json`. Use the path that the install output prints if you set `XDG_CACHE_HOME`.
 
 ### Windows
 
 Windows is experimental. The owner has not run it on a real machine. Only the Claude Code mod and new sessions in Windows Terminal or WezTerm work; Rex and Claude desktop are not available. You need the native `claude.exe`, not a `.cmd` script.
 
-1. In PowerShell, run `node bridge/install.mjs`. It copies the bridge to `%LOCALAPPDATA%\pick-to-claude` and registers the host under `HKCU` for Chrome, Chromium, Edge and Brave.
+1. In PowerShell, run `node bridge/install.mjs`. It copies the bridge to `%LOCALAPPDATA%\pick-and-pass` and registers the host under `HKCU` for Chrome, Chromium, Edge and Brave.
 2. Open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick the `extension` folder.
-3. Add the rule that the install output prints to `~/.claude/settings.json`. It looks like `Read(~/AppData/Local/pick-to-claude-cache/**)`.
+3. Add the rule that the install output prints to `~/.claude/settings.json`. It looks like `Read(~/AppData/Local/pick-and-pass-cache/**)`.
 
 ## Use
 
@@ -81,7 +81,7 @@ Windows is experimental. The owner has not run it on a real machine. Only the Cl
 - **New session.** Starts a new Claude session with your prompt in the folder you choose, in Rex or a terminal. Choose the terminal in "Start in", next to the model and effort. The options page sets the first choice, and the prompt remembers the last one you used.
 - **Claude desktop.** Copies the message to the clipboard and brings Claude desktop to the front (paste it with `Cmd+V`), or opens a new Claude desktop session with the prompt filled in.
 
-pick-to-claude never types into a terminal window. To reach a Claude session that already runs outside Rex, use the Claude Code mod.
+pick-and-pass never types into a terminal window. To reach a Claude session that already runs outside Rex, use the Claude Code mod.
 
 Terminals for new sessions: Rex, iTerm2, Ghostty, kitty, WezTerm, tmux, GNOME Terminal, Konsole, Terminal, x-terminal-emulator, Windows Terminal.
 
@@ -125,18 +125,18 @@ To report a problem, see [SECURITY.md](SECURITY.md).
 
 On every OS, remove the extension at `chrome://extensions` at the end.
 
-- **macOS.** Run `just uninstall`, or `node bridge/uninstall.mjs`. Picks stay in `~/Library/Caches/pick-to-claude`. Delete that folder to remove them.
-- **Linux.** Run `node bridge/uninstall.mjs`. Picks stay in `~/.cache/pick-to-claude`. Delete that folder to remove them.
-- **Windows.** In PowerShell, run `node bridge/uninstall.mjs`. It removes the `HKCU` keys and the folder `%LOCALAPPDATA%\pick-to-claude`. Picks stay in `%LOCALAPPDATA%\pick-to-claude-cache`. Delete that folder to remove them.
+- **macOS.** Run `just uninstall`, or `node bridge/uninstall.mjs`. Picks stay in `~/Library/Caches/pick-and-pass`. Delete that folder to remove them.
+- **Linux.** Run `node bridge/uninstall.mjs`. Picks stay in `~/.cache/pick-and-pass`. Delete that folder to remove them.
+- **Windows.** In PowerShell, run `node bridge/uninstall.mjs`. It removes the `HKCU` keys and the folder `%LOCALAPPDATA%\pick-and-pass`. Picks stay in `%LOCALAPPDATA%\pick-and-pass-cache`. Delete that folder to remove them.
 
 ## Troubleshooting
 
 - **Bridge not installed.** Run `just install` (or `node bridge/install.mjs`), then reload the extension.
 - **`unknown caller` or "Access to the specified native messaging host is forbidden." after a store install.** When a store ID is missing from `allowed_origins`, Chrome refuses to start the host and the extension shows Chrome's own text, "Access to the specified native messaging host is forbidden." When the host starts but the ID is not accepted, the bridge says `unknown caller`. The bridge accepts only the pinned extension ID and the IDs in `STORE_IDS` in `bridge/extension-id.mjs`. Add the store ID there, then run `just install` (or `node bridge/install.mjs`) again.
 - **`.cmd` claude on Windows.** The bridge never uses a shell, so it cannot run a `.cmd` or `.bat` script. Install the native `claude.exe`, then run `node bridge/install.mjs` again.
-- **Claude cannot read the pick.** Add the Read rule for your OS to `~/.claude/settings.json`: `Read(~/Library/Caches/pick-to-claude/**)` on macOS, `Read(~/.cache/pick-to-claude/**)` on Linux, the rule the installer prints on Windows.
+- **Claude cannot read the pick.** Add the Read rule for your OS to `~/.claude/settings.json`: `Read(~/Library/Caches/pick-and-pass/**)` on macOS, `Read(~/.cache/pick-and-pass/**)` on Linux, the rule the installer prints on Windows.
 - **`rex not found`.** Install Rex so that it is on your PATH, then run `just install` (or `node bridge/install.mjs`) again.
-- **macOS protects the host folder.** Chrome cannot start programs in `~/Documents`, `~/Desktop` or `~/Downloads`. The installer copies the bridge to `~/Library/Application Support/pick-to-claude` for this reason. If the install output warns that Node.js is in a protected folder, install Node.js somewhere else, such as Homebrew, and run `just install` again.
+- **macOS protects the host folder.** Chrome cannot start programs in `~/Documents`, `~/Desktop` or `~/Downloads`. The installer copies the bridge to `~/Library/Application Support/pick-and-pass` for this reason. If the install output warns that Node.js is in a protected folder, install Node.js somewhere else, such as Homebrew, and run `just install` again.
 - **A terminal is missing from Start in.** Run `just install` (or `node bridge/install.mjs`) again after you install it. tmux shows only while a tmux server runs.
 - **"… did not start Claude within 20 s".** The terminal opened but did not run the launcher. On macOS, allow your browser in System Settings > Privacy & Security > Automation, then send again.
 

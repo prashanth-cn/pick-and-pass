@@ -19,5 +19,5 @@ export const TERMINAL_IDS = TERMINALS.map((t) => t.id);
 // The CLIs install looks up on this OS (rex and claude are looked up on their own).
 export const terminalBins = (platform) =>
   TERMINALS.filter((t) => t.bin && t.os.includes(platform) && !(platform === 'darwin' && t.app)).map((t) => t.bin);
-// The env override of config.bins[id], e.g. P2C_GNOME_TERMINAL_BIN.
-export const binEnv = (id) => `P2C_${id.toUpperCase().replaceAll('-', '_')}_BIN`;
+// The env override of config.bins[id], e.g. PAP_GNOME_TERMINAL_BIN.
+export const binEnv = (id) => `PAP_${id.toUpperCase().replaceAll('-', '_')}_BIN`;

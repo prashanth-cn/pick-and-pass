@@ -74,8 +74,8 @@ before(async () => {
   server = await startServer();
   h = await launchWithExtension({
     env: {
-      P2C_HOME: p2cHome,
-      P2C_LAUNCH_WAIT_MS: '3000',
+      PAP_HOME: p2cHome,
+      PAP_LAUNCH_WAIT_MS: '3000',
       ...fakeRex.env,
       ...fakeTmux.env,
       ...fakeClaude.env,

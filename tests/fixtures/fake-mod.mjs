@@ -27,7 +27,7 @@ export function fakeSession({
     return { catch() {} };
   };
   register(on, {});
-  if (macCache && home) mkdirSync(join(home, 'Library', 'Caches', 'pick-to-claude'), { recursive: true });
+  if (macCache && home) mkdirSync(join(home, 'Library', 'Caches', 'pick-and-pass'), { recursive: true });
 
   let id = sessionId;
   let every; // { fn, interval }
@@ -38,7 +38,7 @@ export function fakeSession({
   const $ = {
     env: {
       get: async (name) =>
-        ({ HOME: home, REX_BLOCK: rexBlock, P2C_HOME: p2cHome, LOCALAPPDATA: localAppData, XDG_CACHE_HOME: xdgCache })[
+        ({ HOME: home, REX_BLOCK: rexBlock, PAP_HOME: p2cHome, LOCALAPPDATA: localAppData, XDG_CACHE_HOME: xdgCache })[
           name
         ],
     },

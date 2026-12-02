@@ -76,7 +76,7 @@ before(async () => {
   writeFileSync(CLAUDE_BIN, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   fake = makeFakeRex();
   server = await startServer();
-  h = await launchWithExtension({ env: { P2C_HOME: home, P2C_CLAUDE_BIN: CLAUDE_BIN, ...fake.env } });
+  h = await launchWithExtension({ env: { PAP_HOME: home, PAP_CLAUDE_BIN: CLAUDE_BIN, ...fake.env } });
   page = await h.context.newPage();
   await page.goto(`${server.url}/page.html`);
   await page.bringToFront();

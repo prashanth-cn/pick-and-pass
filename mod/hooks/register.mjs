@@ -1,4 +1,4 @@
-// pick-to-claude mod: lists this Claude Code session for the pick-to-claude bridge and takes picks from its
+// pick-and-pass mod: lists this Claude Code session for the pick-and-pass bridge and takes picks from its
 // file mailbox under the cache folder's mod/ (see modRoot). Uses only $.fs, $.clock, $.env, $.session and
 // $.prompt (law L1). The bridge deletes messages and acks; this module only writes (the $.fs API has no delete).
 // `claude plugin validate` refuses `$` passed to a function that is not declared at the top level of this module,
@@ -16,23 +16,23 @@ export const QUEUE_AFTER_MS = 2500;
 export const MAX_TEXT = 100000;
 export const MAX_FILE_BYTES = 512 * 1024;
 
-export const rootOf = (home) => `${home}/Library/Caches/pick-to-claude/mod`;
+export const rootOf = (home) => `${home}/Library/Caches/pick-and-pass/mod`;
 // An absolute path: posix, or a Windows drive. A posix LOCALAPPDATA is accepted on purpose: tests use temp dirs, and
 // the variable is only set on win32.
 const ABS = /^(\/|[A-Za-z]:[\\/])/;
 
-// The mailbox folder: P2C_HOME, then Windows' LOCALAPPDATA, then the macOS cache folder when it exists,
+// The mailbox folder: PAP_HOME, then Windows' LOCALAPPDATA, then the macOS cache folder when it exists,
 // else XDG_CACHE_HOME or ~/.cache. Returns '' when no folder can be named.
 export async function modRoot($, home) {
-  const p2c = await $.env.get('P2C_HOME'); // empty counts as unset, as in the bridge
+  const p2c = await $.env.get('PAP_HOME'); // empty counts as unset, as in the bridge
   if (p2c && ABS.test(p2c)) return `${p2c}/mod`;
   const local = await $.env.get('LOCALAPPDATA');
-  if (local && ABS.test(local)) return `${local}/pick-to-claude-cache/mod`;
+  if (local && ABS.test(local)) return `${local}/pick-and-pass-cache/mod`;
   if (!home || !ABS.test(home)) return '';
-  if ((await $.fs.exists(`${home}/Library/Caches/pick-to-claude`)) || (await $.fs.exists(`${home}/Library/Caches`)))
+  if ((await $.fs.exists(`${home}/Library/Caches/pick-and-pass`)) || (await $.fs.exists(`${home}/Library/Caches`)))
     return rootOf(home);
   const xdg = await $.env.get('XDG_CACHE_HOME');
-  return `${xdg && ABS.test(xdg) ? xdg : `${home}/.cache`}/pick-to-claude/mod`;
+  return `${xdg && ABS.test(xdg) ? xdg : `${home}/.cache`}/pick-and-pass/mod`;
 }
 const cut = (s, max) => String(s).replace(CONTROL_ALL, '').slice(0, max);
 

@@ -69,7 +69,7 @@ export async function send(ctx, target, { text, submit }) {
   ensureModDirs(home);
   const nowMs = ctx.now().getTime();
   if (!readHeartbeat(home, `${target.modId}.json`, nowMs))
-    throw new Error('That Claude Code session is no longer running (no heartbeat from the pick-to-claude mod).');
+    throw new Error('That Claude Code session is no longer running (no heartbeat from the pick-and-pass mod).');
   const dir = join(home, 'mod', 'inbox', target.modId);
   ensureDir(dir);
   const timeout = ctx.config.ackTimeoutMs ?? ACK_TIMEOUT_MS;

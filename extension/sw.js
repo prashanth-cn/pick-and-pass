@@ -11,7 +11,7 @@ importScripts(
   'scene-main.js',
 );
 
-const HOST = 'com.pick_to_claude.bridge';
+const HOST = 'com.pick_and_pass.bridge';
 const NATIVE_TIMEOUT_MS = 15000;
 const NATIVE_SEND_TIMEOUT_MS = 35000; // a send to Rex can take the host up to 25 s; it stops pasting by then
 // The picker's fetch gives up after 3 s; this leaves room for encoding and the message hop.
@@ -89,7 +89,7 @@ async function startFrom(tab) {
     await startPicker(tabId);
     clearBadge(tabId);
   } catch (err) {
-    console.warn('pick-to-claude: cannot start the picker on this page:', err.message);
+    console.warn('pick-and-pass: cannot start the picker on this page:', err.message);
     showBlocked(tabId);
   }
 }
@@ -103,7 +103,7 @@ function showBlocked(tabId) {
   chrome.action
     .setTitle({
       tabId,
-      title: "Pick to Claude can't run on this page (browser pages and the Chrome Web Store are off limits).",
+      title: "Pick and Pass can't run on this page (browser pages and the Chrome Web Store are off limits).",
     })
     .catch(() => {});
   blockedTimers.set(

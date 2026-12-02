@@ -34,18 +34,18 @@ test('loadConfig reads config.json from the dir it is given', () => {
   assert.equal(loadConfig({}, bridgeCopy()).bins.claude, '/x/claude');
 });
 
-test('desktopApp defaults to /Applications/Claude.app and P2C_DESKTOP_APP overrides it', () => {
+test('desktopApp defaults to /Applications/Claude.app and PAP_DESKTOP_APP overrides it', () => {
   assert.equal(loadConfig({}).desktopApp, '/Applications/Claude.app');
-  assert.equal(loadConfig({ P2C_DESKTOP_APP: '/x/C.app' }).desktopApp, '/x/C.app');
+  assert.equal(loadConfig({ PAP_DESKTOP_APP: '/x/C.app' }).desktopApp, '/x/C.app');
 });
 
-test('v21-c: an empty home in config.json or P2C_HOME falls through to the cache folder', async () => {
+test('v21-c: an empty home in config.json or PAP_HOME falls through to the cache folder', async () => {
   const dir = bridgeCopy();
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ extensionId: ID, home: '' }));
   const m = await import(`${pathToFileURL(join(dir, 'config.mjs')).href}?empty`);
-  const home = m.loadConfig({ P2C_HOME: '' }).home;
-  assert.ok(home.length > 1 && home.endsWith('pick-to-claude'), home);
-  assert.equal(m.loadConfig({ P2C_HOME: '/h' }).home, '/h');
+  const home = m.loadConfig({ PAP_HOME: '' }).home;
+  assert.ok(home.length > 1 && home.endsWith('pick-and-pass'), home);
+  assert.equal(m.loadConfig({ PAP_HOME: '/h' }).home, '/h');
 });
 
 test('ids-e: extensionIds is the pinned ID plus valid store IDs from config.json; an empty list adds nothing', () => {
@@ -60,13 +60,13 @@ test('ids-e: extensionIds is the pinned ID plus valid store IDs from config.json
   assert.deepEqual(loadConfig({}, dir).extensionIds, [ID]);
 });
 
-test('td-m: terminal bins from P2C_<ID>_BIN, else config.json bins, else undefined; P2C_APP_DIRS empty gives []; defaults to DEFAULT_APP_DIRS', () => {
+test('td-m: terminal bins from PAP_<ID>_BIN, else config.json bins, else undefined; PAP_APP_DIRS empty gives []; defaults to DEFAULT_APP_DIRS', () => {
   const dir = bridgeCopy();
   writeFileSync(
     join(dir, 'config.json'),
     JSON.stringify({ extensionId: ID, bins: { tmux: '/file/tmux', kitty: '/file/kitty' } }),
   );
-  const c1 = loadConfig({ P2C_TMUX_BIN: '/env/tmux', P2C_APP_DIRS: '' }, dir);
+  const c1 = loadConfig({ PAP_TMUX_BIN: '/env/tmux', PAP_APP_DIRS: '' }, dir);
   assert.equal(c1.bins.tmux, '/env/tmux');
   assert.equal(c1.bins.kitty, '/file/kitty');
   assert.equal(c1.bins.ghostty, undefined);

@@ -28,7 +28,7 @@ export const nmhDir = (opts = {}) => hostDirs({ ...opts, only: ['chrome'] })[0]?
 export function hostManifest({ hostSh, id, storeIds = [] }) {
   return {
     name: NAME,
-    description: 'pick-to-claude bridge',
+    description: 'pick-and-pass bridge',
     path: hostSh,
     type: 'stdio',
     allowed_origins: allowedIds(id, storeIds).map((i) => `chrome-extension://${i}/`),
@@ -74,7 +74,7 @@ export function runtimeFiles(src, entry = 'host.mjs') {
 }
 
 const ownDir = (base) => {
-  if (basename(base) !== basename(APP_DIR)) throw new Error(`refusing to use ${base}: not a pick-to-claude folder`);
+  if (basename(base) !== basename(APP_DIR)) throw new Error(`refusing to use ${base}: not a pick-and-pass folder`);
 };
 
 // Copies the host and its imports into base/bridge, writes config.json and host.sh there, and registers the host.
@@ -188,13 +188,31 @@ export async function unregisterWin({ env = process.env, runCmd = run } = {}) {
 // The install warning when claude resolves to a script, or null.
 export const claudeScriptWarning = (path) =>
   /\.(cmd|bat)$/i.test(path ?? '')
-    ? `Warning: claude at ${path} is a script; pick-to-claude needs the native claude.exe because it never runs commands through a shell.`
+    ? `Warning: claude at ${path} is a script; pick-and-pass needs the native claude.exe because it never runs commands through a shell.`
     : null;
 
 export function uninstallHost({ base, nmh, nmhs = nmh ? [nmh] : [] }) {
   ownDir(base);
   for (const dir of nmhs) rmSync(join(dir, `${NAME}.json`), { force: true });
   rmSync(base, { recursive: true, force: true });
+}
+
+// Removes pre-v4 pick-to-claude host manifests, app folder and mod when present (best effort).
+export async function uninstallLegacyRename({ base, nmhs = [], claude, runCmd = run } = {}) {
+  for (const dir of nmhs) rmSync(join(dir, 'com.pick_to_claude.bridge.json'), { force: true });
+  if (base && basename(base) === 'pick-and-pass') {
+    rmSync(join(dirname(base), 'pick-to-claude'), { recursive: true, force: true });
+  }
+  if (claude) {
+    for (const args of [
+      ['plugin', 'uninstall', 'pick-to-claude@pick-to-claude', '--scope', 'user'],
+      ['plugin', 'marketplace', 'remove', 'pick-to-claude'],
+    ]) {
+      try {
+        await runCmd(claude, args, { timeoutMs: 60000 });
+      } catch {}
+    }
+  }
 }
 
 // The repo's old bridge/config.json and bridge/host.sh, from before the bridge ran from APP_DIR.
@@ -248,7 +266,7 @@ export const uninstallSummary = (modRemoved, paths = platformPaths(), home = hom
 };
 
 // The Claude Code mod: the repository root is a marketplace (.claude-plugin/marketplace.json) whose one plugin is mod/, both named like MOD_NAME.
-export const MOD_NAME = 'pick-to-claude';
+export const MOD_NAME = 'pick-and-pass';
 
 export const modInstallArgs = (repo) => ['plugin', 'install', MOD_NAME, '--marketplace', repo, '--scope', 'user'];
 
@@ -268,7 +286,7 @@ export async function installMod({ claude, repo, runCmd = run }) {
   if (r.code === 0) {
     return [
       `Installed the Claude Code mod "${MOD_NAME}". New Claude Code sessions load it; in an open one run /reload-plugins.`,
-      'Picks reach Claude Code as a message from the pick-to-claude plugin.',
+      'Picks reach Claude Code as a message from the pick-and-pass plugin.',
     ];
   }
   const why = String(r.stderr ?? '')

@@ -41,7 +41,7 @@ e2e:
 check:
     npx biome ci . && just test && just test-dom && just e2e
 
-# Copy the bridge to ~/Library/Application Support/pick-to-claude, register the native messaging host, print the setup steps (owner only; builders never run this)
+# Copy the bridge to ~/Library/Application Support/pick-and-pass, register the native messaging host, print the setup steps (owner only; builders never run this)
 install:
     node bridge/install.mjs
 

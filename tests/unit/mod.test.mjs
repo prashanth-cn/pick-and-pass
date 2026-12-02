@@ -180,7 +180,7 @@ test('send refuses a stale session and a bad modId, and writes nothing', async (
   beat(`${ID}.json`, {}, 16);
   await assert.rejects(
     send(ctx, target, { text: 'hi', submit: true }),
-    /^Error: That Claude Code session is no longer running \(no heartbeat from the pick-to-claude mod\)\.$/,
+    /^Error: That Claude Code session is no longer running \(no heartbeat from the pick-and-pass mod\)\.$/,
   );
   assert.equal(existsSync(join(home, 'mod', 'inbox', ID)), false);
   await assert.rejects(
@@ -220,7 +220,7 @@ test('sweepMod removes ended, day-old and hour-old files and keeps the rest', ()
 
 test('round trip with the real mod module', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'p2c-rt-'));
-  const home = join(tmp, 'Library', 'Caches', 'pick-to-claude');
+  const home = join(tmp, 'Library', 'Caches', 'pick-and-pass');
   const s = fakeSession({ home: tmp, sessionId: ID, cwd: '/work/app', submit: 'ok', auto: true, scale: 0.05 });
   try {
     await s.start();
@@ -273,7 +273,7 @@ test('sr6-mod-sweep: sweepMod skips symlinked directories and oversized/symlinke
 test('mod-restart: the same session id starting again resumes its heartbeat', async () => {
   const home = mkdtempSync(join(tmpdir(), 'p2c-modre-'));
   const s = fakeSession({ home, sessionId: ID, cwd: '/work/app' });
-  const file = join(home, 'Library', 'Caches', 'pick-to-claude', 'mod', 'sessions', `${ID}.json`);
+  const file = join(home, 'Library', 'Caches', 'pick-and-pass', 'mod', 'sessions', `${ID}.json`);
   await s.start();
   await s.fire();
   await s.end('clear');

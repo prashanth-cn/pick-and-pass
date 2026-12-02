@@ -54,7 +54,7 @@ try {
   assert.ok(got.includes('</picked-element>^[[201~'), got);
   assert.equal(got.split('^[[201~').length, 2, 'only the final terminator may appear');
 
-  // newSession: P2C_CLAUDE_BIN is a script that records its argv (NUL-separated); the window opens in the throwaway session.
+  // newSession: PAP_CLAUDE_BIN is a script that records its argv (NUL-separated); the window opens in the throwaway session.
   const argvFile = join(tmp, 'claude-argv');
   const fakeClaude = join(tmp, 'fake-claude');
   writeFileSync(
