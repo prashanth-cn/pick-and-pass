@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { AGENTS } from '../../bridge/agent-list.mjs';
 import { BROWSERS } from '../../bridge/browsers.mjs';
 import { MIN_CLAUDE } from '../../bridge/config.mjs';
 import { TERMINALS } from '../../bridge/terminal-list.mjs';
@@ -82,6 +83,13 @@ test('docs-t: the README terminal list equals TERMINALS names', () => {
   assert.deepEqual(
     listAfter(read('README.md'), 'Terminals for new sessions: '),
     TERMINALS.map((t) => t.name),
+  );
+});
+
+test('docs-ag: the README agent list equals AGENTS names', () => {
+  assert.deepEqual(
+    listAfter(read('README.md'), 'Agents for new sessions: '),
+    AGENTS.map((a) => a.name),
   );
 });
 
