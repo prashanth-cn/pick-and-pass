@@ -142,7 +142,14 @@ test('win-f: on win32 only the mod targets exist; no rex, osascript or open runs
     },
     now: () => new Date(),
   };
-  assert.deepEqual(await listTargets(ctx), { mods: [], panes: [], sessions: [], desktop: false, terminals: [] });
+  assert.deepEqual(await listTargets(ctx), {
+    mods: [],
+    panes: [],
+    sessions: [],
+    desktop: false,
+    terminals: [],
+    agents: [],
+  });
   for (const kind of ['rex-pane', 'new-session', 'desktop']) {
     await assert.rejects(sendTo(ctx, { kind }, { text: 'x', dir: home }), /not available on Windows/, kind);
   }

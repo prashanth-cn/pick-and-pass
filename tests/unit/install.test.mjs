@@ -146,6 +146,7 @@ const SRC = fileURLToPath(new URL('../../bridge/', import.meta.url));
 const VERSION = JSON.parse(readFileSync(new URL('../../extension/manifest.json', import.meta.url), 'utf8')).version;
 const ID = 'abcdefghijklmnopabcdefghijklmnop';
 const RUNTIME = [
+  'agent-list.mjs',
   'claude-bin.mjs',
   'config.mjs',
   'extension-id.mjs',
