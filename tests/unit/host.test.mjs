@@ -149,6 +149,7 @@ test('targets with rex missing answers empty lists, no Rex terminal', async () =
     sessions: [],
     desktop: false,
     terminals: [],
+    agents: [],
     home: homedir(),
   });
 });
