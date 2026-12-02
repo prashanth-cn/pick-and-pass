@@ -313,3 +313,22 @@ test('ext-b-val: target.mode must be copy or link and only for Claude desktop', 
     /target\.mode is only for Claude desktop/,
   );
 });
+
+test('ag-val: target.agent validates per-agent model and effort allowlists', () => {
+  validateRequest(
+    send({ target: { kind: 'new-session', cwd: '/tmp', agent: 'codex', model: 'gpt-5.3-codex', effort: 'xhigh' } }),
+  );
+  validateRequest(
+    send({ target: { kind: 'new-session', cwd: '/tmp', agent: 'agy', model: 'gemini-4-neon-high', effort: 'max' } }),
+  );
+  rejects(
+    send({ target: { kind: 'new-session', cwd: '/tmp', agent: 'codex', model: 'sonnet' } }),
+    /target\.model is not supported/,
+  );
+  rejects(
+    send({ target: { kind: 'new-session', cwd: '/tmp', agent: 'codex', effort: 'max' } }),
+    /target\.effort is not supported/,
+  );
+  rejects(send({ target: { kind: 'new-session', cwd: '/tmp', agent: 'unknown' } }), /target\.agent is not supported/);
+  rejects(send({ target: { kind: 'desktop', agent: 'codex' } }), /target\.agent is only for a new session/);
+});

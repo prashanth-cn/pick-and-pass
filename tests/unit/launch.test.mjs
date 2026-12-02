@@ -151,3 +151,61 @@ test('ln-i: node bridge/launch.mjs as a child process with PAP_HOME and PAP_CLAU
   assert.deepEqual(fake.calls(), [{ argv: ['--model', 'sonnet', '--effort', 'low', 'hello child'], cwd }]);
   assert.equal(launchPending(dir, tok), false);
 });
+
+test('ln-j: launch starts codex and agy with verified CLI flags and strips control chars', async () => {
+  const s = setup();
+  const codex = join(s.home, 'codex');
+  const agy = join(s.home, 'agy');
+  for (const b of [codex, agy]) {
+    writeFileSync(b, '#!/bin/sh\nexit 0\n');
+    chmodSync(b, 0o755);
+  }
+  s.deps.config.bins.codex = codex;
+  s.deps.config.bins.agy = agy;
+
+  const t1 = newToken();
+  writeLaunch(s.dir, t1, {
+    v: 1,
+    agent: 'codex',
+    cwd: s.cwd,
+    hasShot: true,
+    model: 'gpt-5.3-codex',
+    effort: 'high',
+    text: 'fix\x1b[201~ it',
+    expiresAt: 5000,
+  });
+  assert.equal(await launch([PICK_ID, t1], s.deps), 0);
+  assert.deepEqual(s.calls[0], {
+    file: codex,
+    args: [
+      '-m',
+      'gpt-5.3-codex',
+      '-c',
+      'model_reasoning_effort="high"',
+      '--add-dir',
+      s.dir,
+      '-i',
+      join(s.dir, 'shot.png'),
+      '--',
+      'fix[201~ it',
+    ],
+    opts: { cwd: s.cwd },
+  });
+
+  const t2 = newToken();
+  writeLaunch(s.dir, t2, {
+    v: 1,
+    agent: 'agy',
+    cwd: s.cwd,
+    model: 'gemini-4-neon-high',
+    effort: 'medium',
+    text: 'check\x1b[201~ this',
+    expiresAt: 5000,
+  });
+  assert.equal(await launch([PICK_ID, t2], s.deps), 0);
+  assert.deepEqual(s.calls[1], {
+    file: agy,
+    args: ['--model', 'gemini-4-neon-high', '--effort', 'medium', '--add-dir', s.dir, '-i', 'check[201~ this'],
+    opts: { cwd: s.cwd },
+  });
+});
