@@ -20,7 +20,7 @@ const { cropRect, fitWithin, toBase64, guardImage, nativeError, createImageWaits
   globalThis.P2C;
 const { sendStatus, storedPick, pickBytes, openDb, savePick, getPick, deletePick, addSend, prune, pickUnused } =
   globalThis.P2C;
-const { getSend, restagePick, sessionOptions, cutLabel, targetLabel, basename } = globalThis.P2C;
+const { getSend, restagePick, cutLabel, targetLabel, basename } = globalThis.P2C;
 
 // tabId -> {token, shotUrl}: the screenshot a probe took, which the pick of that smart box reuses.
 const probes = new Map();
@@ -265,6 +265,9 @@ const only = (pages, fn) => async (msg, sender) => {
 // The target of a resend as the prompt would build it; the bridge validates it again.
 function resendTarget(t) {
   const isNew = t?.kind === 'new-session';
+  const cleanOpt = (v) => (typeof v === 'string' && /^[A-Za-z0-9._[\]-]{1,60}$/.test(v) ? v : undefined);
+  const model = isNew ? cleanOpt(t.model) : undefined;
+  const effort = isNew ? cleanOpt(t.effort) : undefined;
   return {
     kind: t?.kind,
     blockId: t?.blockId,
@@ -273,8 +276,10 @@ function resendTarget(t) {
     cwd: t?.cwd,
     label: cutLabel(String(t?.label ?? (isNew ? basename(t?.cwd) : targetLabel(t ?? {})) ?? '')),
     ...(t?.kind === 'desktop' && (t.mode === 'copy' || t.mode === 'link') && { mode: t.mode }),
+    ...(isNew && typeof t.agent === 'string' && { agent: t.agent.slice(0, 20) }),
     ...(isNew && typeof t.terminal === 'string' && { terminal: t.terminal.slice(0, 40) }),
-    ...(isNew && sessionOptions(t.model, t.effort)),
+    ...(model && { model }),
+    ...(effort && { effort }),
   };
 }
 
@@ -286,6 +291,7 @@ const TARGET_KEYS = [
   'blockId',
   'sessionId',
   'cwd',
+  'agent',
   'model',
   'effort',
   'terminal',

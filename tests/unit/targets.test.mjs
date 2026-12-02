@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 const {
+  agentsText,
   cutLabel,
   expandHome,
   isTempPath,
@@ -13,10 +14,12 @@ const {
   newSessionTargets,
   optionText,
   orderTargets,
+  pickAgent,
   pickTerminal,
   pingText,
   preselect,
   recentOf,
+  sessionOptions,
   targetKey,
   targetLabel,
   terminalsText,
@@ -292,5 +295,31 @@ test('fp-d: isTempPath filters OS temp roots out of auto-suggested newSessionTar
   assert.deepEqual(
     out.map((t) => t.cwd),
     ['/Users/me/proj'],
+  );
+});
+
+test('ag-ui-unit: pickAgent, agentsText, per-agent sessionOptions and non-Claude Rex pane prefix', () => {
+  const list = [
+    { id: 'claude', name: 'Claude Code' },
+    { id: 'codex', name: 'Codex' },
+    { id: 'agy', name: 'Antigravity' },
+  ];
+  assert.equal(pickAgent(list, 'codex'), 'codex');
+  assert.equal(pickAgent(list, 'missing'), 'claude');
+  assert.equal(pickAgent([], ''), 'claude');
+  assert.equal(agentsText(list), 'Found: Claude Code, Codex, Antigravity.');
+  assert.match(agentsText([]), /No coding agent CLI found/);
+  assert.deepEqual(sessionOptions('gpt-5.3-codex', 'xhigh', ['gpt-5.3-codex'], ['low', 'xhigh']), {
+    model: 'gpt-5.3-codex',
+    effort: 'xhigh',
+  });
+  assert.deepEqual(sessionOptions('sonnet', 'max', ['gpt-5.3-codex'], ['low', 'xhigh']), {});
+  assert.equal(
+    optionText({ ...pane('b1', 'idle', 'api', '/work/api'), agent: 'codex' }, ''),
+    'Codex · api — /work/api',
+  );
+  assert.equal(
+    optionText({ ...pane('b2', 'idle', 'web', '/work/web'), agent: 'agy' }, ''),
+    'Antigravity · web — /work/web',
   );
 });
