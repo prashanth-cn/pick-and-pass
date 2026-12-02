@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { makeFakeRex } from '../fixtures/fake-rex-setup.mjs';
-import { makeFakeClaude, makeFakeTmux } from '../fixtures/fake-term-setup.mjs';
+import { makeFakeClaude } from '../fixtures/fake-term-setup.mjs';
 import { launchWithExtension } from './harness.mjs';
 import { startServer } from './server.mjs';
 
@@ -14,7 +14,6 @@ let page;
 let fakeClaude;
 let fakeCodex;
 let fakeAgy;
-let fakeTmux;
 let workDir;
 
 const promptFrame = (p = page) => p.frames().find((f) => f.url().includes('/prompt.html'));
@@ -79,17 +78,22 @@ before(async () => {
   fakeClaude = makeFakeClaude();
   fakeCodex = makeFakeAgent('codex');
   fakeAgy = makeFakeAgent('agy');
-  fakeTmux = makeFakeTmux();
+  const fastTmux = join(p2cHome, 'fast-tmux');
+  writeFileSync(
+    fastTmux,
+    '#!/bin/sh\nif [ "$1" = "list-sessions" ]; then echo "$1"; exit 0; fi\nif [ "$1" = "new-window" ]; then /bin/sh -c "$2" >/dev/null 2>&1 & exit 0; fi\nexit 0\n',
+  );
+  chmodSync(fastTmux, 0o755);
   server = await startServer();
   h = await launchWithExtension({
     env: {
       PAP_HOME: p2cHome,
       PAP_LAUNCH_WAIT_MS: '5000',
+      PAP_TMUX_BIN: fastTmux,
       PAP_CODEX_BIN: fakeCodex.bin,
       PAP_AGY_BIN: fakeAgy.bin,
       ...fakeRex.env,
       ...fakeClaude.env,
-      ...fakeTmux.env,
     },
   });
   page = await h.context.newPage();

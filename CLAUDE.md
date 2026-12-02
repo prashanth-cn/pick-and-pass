@@ -1,6 +1,6 @@
 # pick-and-pass
 
-Chrome MV3 extension: pick an element on a page, type a prompt, send the prompt plus a screenshot and context to Claude (a Rex pane, a new Rex session, or Claude desktop). Plan: `tasks/plans/v1.md`.
+Chrome MV3 extension: pick an element on a page, type a prompt, and pass the prompt plus a screenshot and context to Claude Code, Codex, Antigravity (`agy`), Claude desktop, or the OS clipboard. Plans: `tasks/plans/v1.md`–`v4.md`.
 
 ## Layout
 
