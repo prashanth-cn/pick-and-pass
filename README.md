@@ -51,12 +51,24 @@ Supported browsers: Google Chrome, Chromium, Microsoft Edge, Brave, Vivaldi, Arc
 
 ### macOS
 
-1. Clone this repo and run `just setup`.
-2. Run `just install` (or `node bridge/install.mjs`). This installs the bridge to `~/Library/Application Support/pick-and-pass`, registers the native messaging host, and installs the Claude Code mod.
-3. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the `extension` folder.
-4. Add `Read(~/Library/Caches/pick-and-pass/**)` to `~/.claude/settings.json` so Claude Code can read staged picks.
+```bash
+# 1. Install prerequisites (Node.js 22+ and just)
+brew install node just
 
-> Check or customize shortcuts at `chrome://extensions/shortcuts`. Re-run `just install` after updating bridge code or installing a new agent/terminal.
+# 2. Clone and install the bridge + Claude Code mod
+git clone https://github.com/prashanth-cn/pick-and-pass.git
+cd pick-and-pass
+just setup
+just install
+```
+
+*(Without `just`, skip `just setup` and run `node bridge/install.mjs` directly — the bridge has zero npm runtime dependencies.)*
+
+Then finish in your browser & Claude settings:
+1. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the `extension` folder.
+2. Add `Read(~/Library/Caches/pick-and-pass/**)` to `~/.claude/settings.json` so Claude Code can read staged picks.
+
+> This installs the bridge to `~/Library/Application Support/pick-and-pass`, registers the native messaging host, and installs the Claude Code mod. Check or customize shortcuts at `chrome://extensions/shortcuts`, and re-run `just install` after updating bridge code or installing a new agent/terminal.
 >
 > Mod-only install from GitHub: `claude plugin marketplace add prashanth-cn/pick-and-pass` then `claude plugin install pick-and-pass@pick-and-pass`.
 
@@ -64,12 +76,26 @@ Supported browsers: Google Chrome, Chromium, Microsoft Edge, Brave, Vivaldi, Arc
 <summary>Linux (beta) and Windows (experimental)</summary>
 
 **Linux (beta)** — untested on a real machine; supports the Claude Code mod, new terminal sessions, and Copy to clipboard.
-1. Run `node bridge/install.mjs` (installs to `~/.local/share/pick-and-pass`, registers under `~/.config/<browser>/NativeMessagingHosts`, honors absolute `XDG_*` paths).
+```bash
+# Install Node.js 22+ (example for Debian/Ubuntu; or use your distro package manager / nvm)
+# Optional: install zenity or kdialog (folder picker) and wl-copy or xclip (clipboard)
+git clone https://github.com/prashanth-cn/pick-and-pass.git
+cd pick-and-pass
+node bridge/install.mjs
+```
+1. The installer copies the bridge to `~/.local/share/pick-and-pass`, registers under `~/.config/<browser>/NativeMessagingHosts`, and honors absolute `XDG_*` paths.
 2. Load `extension` unpacked at `chrome://extensions`.
 3. Add `Read(~/.cache/pick-and-pass/**)` (or the printed `XDG_CACHE_HOME` path) to `~/.claude/settings.json`.
 
 **Windows (experimental)** — untested on a real machine; supports the Claude Code mod, new sessions in Windows Terminal, WezTerm, Alacritty or Rio, and Copy to clipboard (requires native `claude.exe`, not `.cmd`).
-1. In PowerShell, run `node bridge/install.mjs` (installs to `%LOCALAPPDATA%\pick-and-pass`, registers under `HKCU`).
+```powershell
+# Install Node.js 22+ (PowerShell)
+winget install OpenJS.NodeJS.LTS
+git clone https://github.com/prashanth-cn/pick-and-pass.git
+cd pick-and-pass
+node bridge/install.mjs
+```
+1. The installer copies the bridge to `%LOCALAPPDATA%\pick-and-pass` and registers under `HKCU`.
 2. Load `extension` unpacked at `chrome://extensions`.
 3. Add the printed rule (e.g. `Read(~/AppData/Local/pick-and-pass-cache/**)`) to `~/.claude/settings.json`.
 
@@ -141,6 +167,13 @@ To uninstall, run `just uninstall` (or `node bridge/uninstall.mjs`) and remove t
 - **Tools:** Node.js 22.2+, `npm`, [`just`](https://github.com/casey/just) (optional — every recipe wraps a plain Node/Biome command), and Git with commit signing (`git commit -S`).
 - **Zero runtime dependencies:** `bridge/` uses only Node built-ins, `extension/` is vanilla MV3 HTML/CSS/JS, and `mod/` uses only the Claude Code mod `$` API.
 - **Dev dependencies** (installed via `just setup`): `@biomejs/biome` (format/lint) and `playwright` + Chromium (DOM & e2e suites).
+
+```bash
+# Quick dev setup (macOS)
+brew install node just
+just setup        # runs: npm ci && npx playwright install chromium
+just check        # runs: lint + unit + DOM + e2e tests
+```
 
 ### Folder structure
 
