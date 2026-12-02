@@ -49,6 +49,7 @@ let terminals = [];
 let savedTerminal = '';
 let desktop = false; // the bridge found Claude desktop
 const DESKTOP = { kind: 'desktop' };
+const DESKTOP_LINK = { kind: 'desktop', mode: 'link' };
 let newTargets = [];
 let home = '';
 let recent = {};
@@ -109,6 +110,7 @@ function renderTargets() {
     const app = document.createElement('optgroup');
     app.label = 'Claude desktop';
     option(app, targetKey(DESKTOP), 'Claude desktop (copy, then paste with Cmd+V)');
+    option(app, targetKey(DESKTOP_LINK), 'Claude desktop: new session (prompt filled in)');
     select.append(app);
   }
   if (select.options.length === 0) {
@@ -120,8 +122,8 @@ function renderTargets() {
     return;
   }
   // The newest used entry, else the first running pane, else the first new-session entry.
-  // The desktop entry only counts when it was used before.
-  const used = desktop && recent[targetKey(DESKTOP)] !== undefined ? [DESKTOP] : [];
+  // The desktop entries only count when they were used before.
+  const used = desktop ? [DESKTOP, DESKTOP_LINK].filter((t) => recent[targetKey(t)] !== undefined) : [];
   const first = preselect([...mods, ...panes, ...used], newTargets, recent);
   select.value = first ? targetKey(first) : terminals.length ? OTHER : select.options[0].value;
   select.disabled = false;
@@ -134,7 +136,8 @@ function renderTargets() {
 // A new session ignores "Press Enter after pasting" (the prompt is Claude's first message), so the box is hidden.
 function onTargetChange({ focus = false } = {}) {
   const isNew = select.value.startsWith('new:') || select.value === OTHER;
-  submitBox.parentElement.hidden = isNew || select.value === targetKey(DESKTOP);
+  const isDesktop = select.value === targetKey(DESKTOP) || select.value === targetKey(DESKTOP_LINK);
+  submitBox.parentElement.hidden = isNew || isDesktop;
   optsBox.hidden = !isNew;
   sendBtn.textContent = isNew ? 'Start session' : 'Send';
   folderBox.hidden = select.value !== OTHER;
@@ -151,6 +154,7 @@ function chosenTarget() {
     return { ...(newTargets[0]?.sessionId && { sessionId: newTargets[0].sessionId }), kind: 'new-session', cwd };
   }
   if (select.value === targetKey(DESKTOP)) return DESKTOP;
+  if (select.value === targetKey(DESKTOP_LINK)) return DESKTOP_LINK;
   return (
     newTargets.find((t) => targetKey(t) === select.value) ??
     mods.find((t) => targetKey(t) === select.value) ??
@@ -297,6 +301,7 @@ async function send() {
         sessionId: target.sessionId,
         cwd: target.cwd,
         label: cutLabel(isNew ? basename(target.cwd) : targetLabel(target)),
+        ...(target.mode && { mode: target.mode }),
         ...(isNew && { terminal: termSel.value, ...sessionOptions(modelSel.value, effortSel.value) }),
       },
     });

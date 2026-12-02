@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { buildMessage } from '../../bridge/message.mjs';
+import { buildMessage, stripControl } from '../../bridge/message.mjs';
 import { loadPick, safeName, stage } from '../../bridge/store.mjs';
 import { send as desktopSend } from '../../bridge/targets/desktop.mjs';
 import { validateRequest } from '../../bridge/validate.mjs';
@@ -498,15 +498,23 @@ test('inj-g: the desktop message.txt holds the built message: one block, no esca
     const text = build(base({ url: `https://e.com/${evil}` }), prompt);
     let seen;
     const ctx = {
-      run: async (file) => {
+      run: async (file, args) => {
         if (file === 'osascript') seen = readFileSync(join(dir, 'message.txt'), 'utf8');
+        if (file === 'open' && args[0]?.startsWith('claude://code/new?q='))
+          seenLink = decodeURIComponent(args[0].slice('claude://code/new?q='.length));
         return { code: 0, stdout: 'ok', stderr: '' };
       },
       config: { bins: { osascript: 'osascript', open: 'open' } },
     };
+    let seenLink;
     await desktopSend(ctx, { kind: 'desktop' }, { text, dir });
     assert.equal(typeof seen, 'string');
     assertSafe(seen, prompt);
+    await desktopSend(ctx, { kind: 'desktop', mode: 'link' }, { text, dir });
+    assert.equal(typeof seenLink, 'string');
+    assert.ok(seenLink.length <= 2000);
+    assert.equal(stripControl(seenLink), seenLink);
+    for (const c of CONTROLS) assert.ok(!seenLink.includes(c));
   }
 });
 
