@@ -1,6 +1,6 @@
 # Pick and Pass
 
-Pick an element on any web page, type what you want, and send it with a screenshot and page context to Claude Code.
+Pick an element on any web page, type what you want, and pass it with a screenshot and page context to Claude Code, Codex, Antigravity (agy), or your clipboard.
 
 <!-- DEMO: docs/demo.gif (owner records it before publishing) -->
 
@@ -8,7 +8,7 @@ Pick an element on any web page, type what you want, and send it with a screensh
 
 - **Pick.** Press a shortcut, then click an element or drag a region on the page.
 - **Prompt.** Type what you want in a small frame the page cannot read.
-- **Targets.** Send the prompt, a screenshot and the element context to a running Claude Code session, a Rex pane, a new session in Rex or a terminal, or Claude desktop. See [Targets](#targets) for what each OS supports.
+- **Targets.** Send the prompt, a screenshot and the element context to a running Claude Code session, a Rex pane (Claude Code, Codex or Antigravity), a new session in Rex or a terminal, Claude desktop, or your clipboard. See [Targets](#targets) for what each OS supports.
 - **Files stay local.** Each pick is saved in a private folder on your computer. The bridge deletes it after 7 days by default.
 - **Claude Code mod.** A small mod delivers the pick to a running Claude Code session as a message.
 
@@ -77,11 +77,14 @@ Windows is experimental. The owner has not run it on a real machine. Only the Cl
 ## Targets
 
 - **Claude Code session.** Needs the Claude Code mod. The pick arrives as a message in a session that is running.
-- **Rex pane.** Sends to a Rex pane where Claude is the foreground program.
-- **New session.** Starts a new Claude session with your prompt in the folder you choose, in Rex or a terminal. Choose the terminal in "Start in", next to the model and effort. The options page sets the first choice, and the prompt remembers the last one you used.
+- **Rex pane.** Sends to a Rex pane where Claude Code, Codex or Antigravity is the foreground program.
+- **New session.** Starts a new coding agent session (Claude Code, Codex or Antigravity) with your prompt in the folder you choose — pick from recent/open project folders or click **Browse…** for the native OS folder picker, then choose the agent, terminal ("Start in"), model and effort. The options page sets the default agent and terminal, and the prompt remembers the last ones you used.
+- **Copy to clipboard.** Copies the message to your OS clipboard so you can paste it into any desktop app (Codex app, Antigravity, Cursor, ChatGPT or Claude desktop).
 - **Claude desktop.** Copies the message to the clipboard and brings Claude desktop to the front (paste it with `Cmd+V`), or opens a new Claude desktop session with the prompt filled in.
 
 pick-and-pass never types into a terminal window. To reach a Claude session that already runs outside Rex, use the Claude Code mod.
+
+Agents for new sessions: Claude Code, Codex, Antigravity.
 
 Terminals for new sessions: Rex, iTerm2, Ghostty, kitty, WezTerm, tmux, GNOME Terminal, Konsole, Terminal, x-terminal-emulator, Windows Terminal.
 
@@ -101,6 +104,7 @@ The effort list is: `low`, `medium`, `high`, `xhigh`, `max`.
 | New session in tmux | yes (untested) | yes (beta) | no |
 | New session in GNOME Terminal, Konsole, x-terminal-emulator | no | yes (beta) | no |
 | New session in Windows Terminal | no | no | yes (experimental) |
+| Copy to clipboard | yes | yes (beta) | yes (experimental) |
 | Claude desktop | yes | no | no |
 
 ## Privacy and security
