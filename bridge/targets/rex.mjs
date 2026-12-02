@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { claudeUsable } from '../claude-bin.mjs';
+import { agentById, detectPaneAgent } from '../agent-list.mjs';
+import { binUsable } from '../claude-bin.mjs';
 import { bracketed, field } from '../message.mjs';
-import { promptArg, resolveCwd, sessionFlags } from '../session.mjs';
+import { agentArgv, resolveCwd, sessionFlags } from '../session.mjs';
 import { ensureDir } from '../store.mjs';
 
 export { sessionFlags };
@@ -175,13 +176,15 @@ export async function list(ctx) {
   const panes = await mapLimit(blocks, 8, async ({ s, b }) => {
     try {
       const proc = await call(ctx, s.sessionId, b.block_id, 'process');
-      if (!isClaude(proc.foreground)) return null;
+      const agent = detectPaneAgent(proc.foreground);
+      if (!agent) return null;
       const [title, status] = await Promise.all([
         call(ctx, s.sessionId, b.block_id, 'title'),
         call(ctx, s.sessionId, b.block_id, 'program_status'),
       ]);
       return {
         kind: 'rex-pane',
+        agent,
         blockId: b.block_id,
         sessionId: s.sessionId,
         session: s.label,
@@ -198,7 +201,7 @@ export async function list(ctx) {
 
 async function checkPane(ctx, sid, bid) {
   const proc = await call(ctx, sid, bid, 'process');
-  if (!isClaude(proc.foreground)) {
+  if (!detectPaneAgent(proc.foreground)) {
     throw new Error(`That pane is no longer running Claude Code (now: ${proc.foreground?.name ?? 'nothing'})`);
   }
   const status = await call(ctx, sid, bid, 'program_status');
@@ -245,31 +248,29 @@ export async function send(ctx, target, { text, submit, requireClaude = true }) 
   return { detail: queued ? `Queued in ${label} (Claude is working)` : `Sent to ${label}`, queued };
 }
 
-// A new Claude in the target's folder: a window in an existing session, or a new session when Rex has none.
-// text goes to claude as one argv element (no terminal paste); it is stripped again so no control byte survives.
-export async function newSession(ctx, target, { text }) {
-  const claudeBin = ctx.config.bins.claude;
-  if (!claudeUsable(claudeBin)) throw new Error('claude not found');
+// A new agent session in the target's folder: a window in an existing session, or a new session when Rex has none.
+// text goes to the agent CLI as argv (no terminal paste); it is stripped again so no control byte survives.
+export async function newSession(ctx, target, { text, dir } = {}) {
+  const agent = agentById(target.agent ?? 'claude');
+  if (!agent) throw new Error('target.agent is not supported');
+  const agentBin = ctx.config.bins[agent.id];
+  if (!binUsable(agentBin)) throw new Error(`${agent.bin} not found`);
   const { cwd, realCwd } = await resolveCwd(target.cwd);
-  const prompt = promptArg(text);
-  const flags = sessionFlags(target);
+  const hasShot = Boolean(dir && existsSync(join(dir, 'shot.png')));
+  const { argv } = agentArgv(target, { prompt: text, dir, hasShot });
   const { sessions = [] } = await rexJson(ctx, ['ls', '--json']);
   const sid = sessions.find((s) => s.session_id === target.sessionId)?.session_id ?? sessions[0]?.session_id;
   if (sid === undefined) {
-    await rex(
-      ctx,
-      ['new', 'claude', '-c', realCwd, '--json', '--', claudeBin, ...flags, prompt],
-      undefined,
-      NEW_TIMEOUT_MS,
-    );
+    await rex(ctx, ['new', agent.bin, '-c', realCwd, '--json', '--', agentBin, ...argv], undefined, NEW_TIMEOUT_MS);
   } else {
-    const label = `claude-${field(basename(realCwd) || realCwd, 100)}`;
+    const label = `${agent.bin}-${field(basename(realCwd) || realCwd, 100)}`;
     await rex(
       ctx,
-      ['window', 'new', '-s', sid, '-c', realCwd, '--json', label, '--', claudeBin, ...flags, prompt],
+      ['window', 'new', '-s', sid, '-c', realCwd, '--json', label, '--', agentBin, ...argv],
       undefined,
       NEW_TIMEOUT_MS,
     );
   }
-  return { detail: `Started Claude in ${field(basename(cwd) || cwd, 200)}` };
+  const name = agent.id === 'claude' ? 'Claude' : agent.name;
+  return { detail: `Started ${name} in ${field(basename(cwd) || cwd, 200)}` };
 }

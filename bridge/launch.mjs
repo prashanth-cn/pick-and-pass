@@ -1,12 +1,12 @@
-// Started by a terminal window the bridge opened for a new session: node launch.mjs <pickId> <token>. Takes the 0600 launch file from the pick folder, deletes it, and runs claude there with the prompt as one argv element (law L3).
+// Started by a terminal window the bridge opened for a new session: node launch.mjs <pickId> <token>. Takes the 0600 launch file from the pick folder, deletes it, and runs the chosen agent CLI there with the prompt as argv (law L3).
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { claudeUsable } from './claude-bin.mjs';
+import { binUsable } from './claude-bin.mjs';
 import { loadConfig } from './config.mjs';
 import { LAUNCH_TOKEN, takeLaunch } from './launch-file.mjs';
 import { field } from './message.mjs';
 import { runAttached as defaultRunAttached } from './run.mjs';
-import { promptArg, resolveCwd, sessionFlags } from './session.mjs';
+import { agentArgv, resolveCwd } from './session.mjs';
 import { pickDir } from './store.mjs';
 import { isPickId } from './validate.mjs';
 
@@ -44,9 +44,10 @@ export async function launch(argv, deps = {}) {
     await waitEnter();
     return 1;
   };
+  const dir = pickDir(config.home, pickId);
   let data = null;
   try {
-    data = takeLaunch(pickDir(config.home, pickId), token, now());
+    data = takeLaunch(dir, token, now());
   } catch {
     data = null;
   }
@@ -55,15 +56,21 @@ export async function launch(argv, deps = {}) {
       'pick-and-pass: nothing to start. The bridge stopped waiting for this window, or the launch is more than a minute old. Send the pick again from Chrome.',
     );
   }
-  let flags;
+  let built;
   try {
     if (typeof data.text !== 'string' || typeof data.cwd !== 'string') throw new Error('invalid');
-    flags = sessionFlags({ model: data.model, effort: data.effort });
+    if (data.agent !== undefined && typeof data.agent !== 'string') throw new Error('invalid');
+    built = agentArgv(
+      { agent: data.agent, model: data.model, effort: data.effort },
+      { prompt: data.text, dir, hasShot: data.hasShot === true },
+    );
   } catch {
     return fail('pick-and-pass: the launch file is not valid. Send the pick again from Chrome.');
   }
-  if (!claudeUsable(config.bins.claude)) {
-    return fail('pick-and-pass: claude not found. Install Claude Code, then run "just install" again.');
+  const { agent, argv: agentArgs } = built;
+  const bin = config.bins?.[agent.id];
+  if (!binUsable(bin)) {
+    return fail(`pick-and-pass: ${agent.bin} not found. Install ${agent.name}, then run "just install" again.`);
   }
   let realCwd;
   try {
@@ -74,10 +81,10 @@ export async function launch(argv, deps = {}) {
   const ignore = () => {};
   process.on('SIGINT', ignore);
   try {
-    const { code } = await runAttached(config.bins.claude, [...flags, promptArg(data.text)], { cwd: realCwd });
+    const { code } = await runAttached(bin, agentArgs, { cwd: realCwd });
     return code;
   } catch (err) {
-    return fail(`pick-and-pass: claude could not start: ${field(err.message, 300)}`);
+    return fail(`pick-and-pass: ${agent.bin} could not start: ${field(err.message, 300)}`);
   } finally {
     process.off('SIGINT', ignore);
   }

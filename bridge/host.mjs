@@ -28,7 +28,7 @@ const ERROR_CLASSES = [
   [/^No folder picker found /, 'folder picker missing'],
   [/^Folder picker is not supported /, 'folder picker unsupported'],
   [/^Could not open /, 'terminal did not open'],
-  [/ did not start Claude within \d+ s/, 'terminal did not start claude'],
+  [/ did not start (?:Claude|Codex|Antigravity) within \d+ s/, 'terminal did not start claude'],
   [/^macOS did not allow your browser to control /, 'automation not allowed'],
   [/^Cannot start a terminal: /, 'unsafe bridge path'],
   [/ could not run: timed out$/, 'a program timed out'],
@@ -45,6 +45,7 @@ const ERROR_CLASSES = [
   [/^That Claude Code session did not confirm /, 'mod did not confirm'],
   [/^That Claude Code session is no longer running /, 'mod not running'],
   [/^claude not found$/, 'claude not found'],
+  [/^(?:codex|agy) not found$/, 'agent not found'],
   [/^This pick no longer exists\.$/, 'pick not found'],
   [/^ENOENT\b/, 'file not found'],
 ];

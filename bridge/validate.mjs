@@ -1,5 +1,6 @@
 import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
+import { AGENT_IDS, agentById } from './agent-list.mjs';
 import { INVISIBLE } from './message.mjs';
 import { TERMINAL_IDS } from './terminal-list.mjs';
 
@@ -47,9 +48,14 @@ function validateTarget(t) {
     if (!isAbsolute(cwd)) throw new Error('target.cwd must be an absolute path');
   }
   if (t.kind !== 'new-session' && t.cwd !== undefined) str(t, 'cwd', 4096);
+  if (t.agent !== undefined) {
+    if (typeof t.agent !== 'string' || !AGENT_IDS.includes(t.agent)) throw new Error('target.agent is not supported');
+    if (t.kind !== 'new-session') throw new Error('target.agent is only for a new session');
+  }
+  const agentSpec = agentById(t.agent ?? 'claude');
   for (const [key, list] of [
-    ['model', MODELS],
-    ['effort', EFFORTS],
+    ['model', agentSpec.models],
+    ['effort', agentSpec.efforts],
     ['terminal', TERMINAL_IDS],
   ]) {
     if (t[key] === undefined) continue;
