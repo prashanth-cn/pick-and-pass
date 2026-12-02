@@ -96,7 +96,7 @@ before(async () => {
   slowServer = await startServer({
     slow: { '/slow.png': { file: 'hero.png', delayMs: 2500 }, '/slow2.png': { file: 'hero.png', delayMs: 2500 } },
   });
-  h = await launchWithExtension({ env: { P2C_HOME: home, P2C_CLAUDE_BIN: CLAUDE_BIN, ...fake.env } });
+  h = await launchWithExtension({ env: { PAP_HOME: home, PAP_CLAUDE_BIN: CLAUDE_BIN, ...fake.env } });
   page = await h.context.newPage();
   await page.goto(`${server.url}/page.html`);
   await page.bringToFront();
@@ -1093,7 +1093,7 @@ test('g: an image pick saves original.png, trimmed html and styles', async () =>
   assert.match(data, new RegExp(`^original image: ${dir}/original.png$`, 'm'));
   assert.match(data, new RegExp(`^styles and text: ${dir}/context.json$`, 'm'));
   assert.ok(
-    readFileSync(join(dir, 'element.html'), 'utf8').startsWith('<!-- pick-to-claude: untrusted content captured from '),
+    readFileSync(join(dir, 'element.html'), 'utf8').startsWith('<!-- pick-and-pass: untrusted content captured from '),
   );
   const ctx = JSON.parse(readFileSync(join(dir, 'context.json'), 'utf8'));
   assert.ok(ctx.styles.color);
@@ -1926,7 +1926,7 @@ test('svg-c: hovering the bar outlines its box; a pick saves original.svg with t
       { what: 'saved pick with original.svg' },
     );
     const svg = readFileSync(join(dir, 'original.svg'), 'utf8');
-    assert.ok(svg.startsWith('<!-- pick-to-claude: untrusted content captured from '));
+    assert.ok(svg.startsWith('<!-- pick-and-pass: untrusted content captured from '));
     assert.match(svg, /<svg id="chart"[^>]*>\s*<rect id="bar"/);
     const ctx = JSON.parse(readFileSync(join(dir, 'context.json'), 'utf8'));
     assert.equal(ctx.text, 'March: 42');
@@ -2595,7 +2595,7 @@ test('badge-a: a page the picker cannot run on gets a badge and a title', async 
     }
   });
   assert.equal(badge, '!');
-  assert.equal(title, "Pick to Claude can't run on this page (browser pages and the Chrome Web Store are off limits).");
+  assert.equal(title, "Pick and Pass can't run on this page (browser pages and the Chrome Web Store are off limits).");
 });
 
 test('badge-b: a second blocked start resets the badge clear timer instead of clearing early', async () => {

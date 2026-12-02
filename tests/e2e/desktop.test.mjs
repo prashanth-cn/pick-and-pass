@@ -62,11 +62,11 @@ before(async () => {
   server = await startServer();
   h = await launchWithExtension({
     env: {
-      P2C_HOME: p2cHome,
-      P2C_CLAUDE_BIN: claude,
-      P2C_OSASCRIPT_BIN: fakeBin('osascript', snapScript),
-      P2C_OPEN_BIN: fakeBin('open'),
-      P2C_DESKTOP_APP: dir,
+      PAP_HOME: p2cHome,
+      PAP_CLAUDE_BIN: claude,
+      PAP_OSASCRIPT_BIN: fakeBin('osascript', snapScript),
+      PAP_OPEN_BIN: fakeBin('open'),
+      PAP_DESKTOP_APP: dir,
       ...fake.env,
     },
   });

@@ -2,7 +2,7 @@
 
 ## Report a problem
 
-Report a vulnerability privately through GitHub: <https://github.com/prashanth-cn/pick-to-claude/security/advisories/new>
+Report a vulnerability privately through GitHub: <https://github.com/prashanth-cn/pick-and-pass/security/advisories/new>
 
 Do not open a public issue for a vulnerability.
 

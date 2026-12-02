@@ -8,6 +8,7 @@ import {
   modNotRemovedText,
   removeLegacy,
   uninstallHost,
+  uninstallLegacyRename,
   uninstallMod,
   uninstallSummary,
   unregisterWin,
@@ -19,10 +20,12 @@ async function main() {
   // Read the claude path before the installed config.json goes.
   const claude = loadConfig(process.env, join(APP_DIR, 'bridge')).bins.claude;
   const modRemoved = claudeUsable(claude) && (await uninstallMod({ claude }));
+  const nmhs = process.platform === 'win32' ? [] : allHostDirs().map((t) => t.dir);
   if (process.platform === 'win32') {
     await unregisterWin();
     uninstallHost({ base: APP_DIR });
-  } else uninstallHost({ base: APP_DIR, nmhs: allHostDirs().map((t) => t.dir) });
+  } else uninstallHost({ base: APP_DIR, nmhs });
+  await uninstallLegacyRename({ base: APP_DIR, nmhs, claude: claudeUsable(claude) ? claude : null });
   removeLegacy(REPO);
   if (!modRemoved) {
     console.log(modNotRemovedText());

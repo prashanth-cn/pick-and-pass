@@ -117,7 +117,7 @@ const modeOf = (path) => lstatSync(path).mode & 0o777;
 // the host manifest sits in the browser's own folder, readable by the browser, never writable by group or others.
 test('perm-b: installHost in a temp base gives a 0700 bridge folder, 0600 config.json, 0700 host.sh and no group/other write bits elsewhere', () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'p2c-permb-')));
-  const base = join(root, 'Application Support', 'pick-to-claude');
+  const base = join(root, 'Application Support', 'pick-and-pass');
   const nmh = join(root, 'NativeMessagingHosts');
   const config = { extensionId: 'a'.repeat(32), version: '1', home: join(root, 'home'), retentionDays: 7, bins: {} };
   const { dest, hostSh, manifestFile } = installHost({ src: SRC, base, nmh, node: process.execPath, config });

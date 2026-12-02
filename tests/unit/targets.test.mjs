@@ -79,7 +79,7 @@ test('orderTargets does not change its input', () => {
 test('nativeError explains a missing host and passes other errors through', () => {
   assert.equal(
     nativeError('Specified native messaging host not found.'),
-    'Bridge not installed. Run "just install" in the pick-to-claude folder.',
+    'Bridge not installed. Run "just install" in the pick-and-pass folder.',
   );
   assert.equal(nativeError('boom'), 'boom');
 });
@@ -227,7 +227,7 @@ test('newSessionTargets lists a mod cwd first and takes sessionId from rexSessio
 });
 
 test('mod texts say the pick is a message from the plugin and never claim it was typed by the user', () => {
-  assert.equal(MOD_NOTE, 'Arrives in Claude Code as a message from the pick-to-claude plugin.');
+  assert.equal(MOD_NOTE, 'Arrives in Claude Code as a message from the pick-and-pass plugin.');
   assert.equal(modQueuedText('Plan tool'), 'Queued in Plan tool. It will run when Claude finishes its current turn.');
   for (const text of [MOD_NOTE, modQueuedText('x')]) assert.doesNotMatch(text, /typed|your own|as you/i);
 });

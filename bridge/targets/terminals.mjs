@@ -19,7 +19,7 @@ const LINUX_GUI = new Set(['ghostty', 'kitty', 'wezterm', 'gnome-terminal', 'kon
 const SAFE_POSIX = /^\/[\p{L}\p{M}\p{N} _./@+,=-]*$/u;
 const SAFE_WIN = /^[A-Za-z]:\\[\p{L}\p{M}\p{N} _.\\()@+,=-]*$/u;
 export const UNSAFE_PATH =
-  'Cannot start a terminal: the node or bridge path holds a character a terminal command cannot carry (a quote, $, `, \\, ;, a line break or similar). Install Node.js and pick-to-claude under plain folder names, then run "just install" again.';
+  'Cannot start a terminal: the node or bridge path holds a character a terminal command cannot carry (a quote, $, `, \\, ;, a line break or similar). Install Node.js and pick-and-pass under plain folder names, then run "just install" again.';
 export const SPACE_PATH =
   'Cannot start a terminal: x-terminal-emulator splits its command at spaces, and the node or bridge path has one. Choose another terminal.';
 

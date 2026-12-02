@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { extensionId as idFromKey } from '../../bridge/extension-id.mjs';
 
-const NAME = 'com.pick_to_claude.bridge';
+const NAME = 'com.pick_and_pass.bridge';
 const BRIDGE = new URL('../../bridge/host.mjs', import.meta.url).pathname;
 const SRC = new URL('../../extension/', import.meta.url).pathname;
 
@@ -14,7 +14,7 @@ export async function launchWithExtension({ env: extraEnv = {}, headless = true,
   const root = mkdtempSync(join(tmpdir(), 'p2c-e2e-'));
   // A Mac with Claude desktop installed must not add the desktop entry to the other tests.
   // A Mac's own Terminal and iTerm2 must not show up in tests.
-  const env = { P2C_DESKTOP_APP: '/nonexistent/Claude.app', P2C_APP_DIRS: '', ...extraEnv };
+  const env = { PAP_DESKTOP_APP: '/nonexistent/Claude.app', PAP_APP_DIRS: '', ...extraEnv };
   const extDir = join(root, 'extension');
   const userDataDir = join(root, 'profile');
   cpSync(SRC, extDir, { recursive: true });

@@ -538,7 +538,7 @@
     const hint = 'Move the dialog: drag it or use the arrow keys. Double-click puts it back next to the pick.';
     grip.setAttribute('aria-label', hint);
     grip.title = hint;
-    grip.textContent = '⠿  Pick to Claude';
+    grip.textContent = '⠿  Pick and Pass';
     grip.style.cssText = `height:${PROMPT.grip}px;box-sizing:border-box;padding:0 8px;cursor:grab;touch-action:none;user-select:none;color:#fff;font:11px/${PROMPT.grip}px system-ui,sans-serif;background:linear-gradient(90deg,#d97757,#e9a17c)`;
     const iframe = document.createElement('iframe');
     iframe.src = `${chrome.runtime.getURL('prompt.html')}?tab=${tabId}#n=${nonce}`;

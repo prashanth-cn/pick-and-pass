@@ -29,13 +29,13 @@ const cwd = mkdtempSync(join(tmpdir(), 'p2c-smoke-launch-'));
 writeLaunch(dir, token, {
   v: 1,
   cwd,
-  text: 'pick-to-claude smoke: reply with the word pong.',
+  text: 'pick-and-pass smoke: reply with the word pong.',
   expiresAt: now.getTime() + 600000,
 });
 
 console.log('Paste this into a terminal:');
 console.log(
-  `P2C_HOME=${sq(config.home)} P2C_CLAUDE_BIN=${sq(config.bins.claude)} ${sq(process.execPath)} ${sq(LAUNCH)} ${pickId} ${token}`,
+  `PAP_HOME=${sq(config.home)} PAP_CLAUDE_BIN=${sq(config.bins.claude)} ${sq(process.execPath)} ${sq(LAUNCH)} ${pickId} ${token}`,
 );
 
 const deadline = Date.now() + 600000;

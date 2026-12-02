@@ -39,6 +39,7 @@ import {
   stableNode,
   terminalsLine,
   uninstallHost,
+  uninstallLegacyRename,
   uninstallMod,
   uninstallSummary,
   versionAtLeast,
@@ -56,10 +57,10 @@ const json = (name) =>
   );
 
 test('the host manifest names the host, the script and only the extension origin', () => {
-  assert.deepEqual(hostManifest({ hostSh: '/a b/pick-to-claude/bridge/host.sh', id: 'abc' }), {
-    name: 'com.pick_to_claude.bridge',
-    description: 'pick-to-claude bridge',
-    path: '/a b/pick-to-claude/bridge/host.sh',
+  assert.deepEqual(hostManifest({ hostSh: '/a b/pick-and-pass/bridge/host.sh', id: 'abc' }), {
+    name: 'com.pick_and_pass.bridge',
+    description: 'pick-and-pass bridge',
+    path: '/a b/pick-and-pass/bridge/host.sh',
     type: 'stdio',
     allowed_origins: ['chrome-extension://abc/'],
   });
@@ -77,15 +78,15 @@ test('the mod install and uninstall argv are exact and use the names in mod/.cla
   assert.deepEqual(modInstallArgs('/r'), [
     'plugin',
     'install',
-    'pick-to-claude',
+    'pick-and-pass',
     '--marketplace',
     '/r',
     '--scope',
     'user',
   ]);
   assert.deepEqual(modUninstallArgs(), [
-    ['plugin', 'uninstall', 'pick-to-claude@pick-to-claude', '--scope', 'user'],
-    ['plugin', 'marketplace', 'remove', 'pick-to-claude'],
+    ['plugin', 'uninstall', 'pick-and-pass@pick-and-pass', '--scope', 'user'],
+    ['plugin', 'marketplace', 'remove', 'pick-and-pass'],
   ]);
 });
 
@@ -104,9 +105,9 @@ test('installMod runs claude once through run() and says picks come from the plu
   assert.deepEqual(r.calls, [{ file: '/bin/claude', args: modInstallArgs('/r'), opts: { timeoutMs: 120000 } }]);
   assert.equal(
     lines[0],
-    'Installed the Claude Code mod "pick-to-claude". New Claude Code sessions load it; in an open one run /reload-plugins.',
+    'Installed the Claude Code mod "pick-and-pass". New Claude Code sessions load it; in an open one run /reload-plugins.',
   );
-  assert.equal(lines[1], 'Picks reach Claude Code as a message from the pick-to-claude plugin.');
+  assert.equal(lines[1], 'Picks reach Claude Code as a message from the pick-and-pass plugin.');
   assert.doesNotMatch(lines.join('\n'), /typed|your own/i);
 });
 
@@ -119,7 +120,7 @@ test('installMod warns with the first 300 characters of stderr and the manual co
   assert.equal(more.length, 0);
   assert.equal(
     line,
-    `Warning: the Claude Code mod was not installed (${'e'.repeat(300)}). To install it yourself: claude plugin install pick-to-claude --marketplace /r --scope user`,
+    `Warning: the Claude Code mod was not installed (${'e'.repeat(300)}). To install it yourself: claude plugin install pick-and-pass --marketplace /r --scope user`,
   );
   const thrown = await installMod({
     claude: '/bin/claude',
@@ -169,7 +170,7 @@ const RUNTIME = [
 // A temp root whose name has a space, resolved so /var vs /private/var cannot upset host.mjs's main check.
 function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'p2c inst-')));
-  const base = join(root, 'Application Support', 'pick-to-claude');
+  const base = join(root, 'Application Support', 'pick-and-pass');
   const nmh = join(root, 'NativeMessagingHosts');
   const home = join(root, 'home');
   const config = { extensionId: ID, version: VERSION, home, retentionDays: 7, bins: {} };
@@ -200,7 +201,7 @@ test('installHost copies the runtime files, writes config.json, host.sh and the 
 
 function callSh(hostSh, origin, req, home) {
   const child = spawn(hostSh, [origin], {
-    env: { ...process.env, P2C_HOME: home },
+    env: { ...process.env, PAP_HOME: home },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   child.stdin.end(encode(req));
@@ -229,7 +230,7 @@ test('reinstall replaces the copy and touches nothing outside it', () => {
   assert.equal(existsSync(join(f.base, 'keep.txt')), true);
 });
 
-test('installHost and uninstallHost refuse a base not named pick-to-claude', () => {
+test('installHost and uninstallHost refuse a base not named pick-and-pass', () => {
   const f = fixture();
   const other = join(f.root, 'other');
   assert.throws(() => installHost({ ...f.args, base: other }), /refusing to use/);
@@ -268,11 +269,11 @@ test('install and uninstall text', () => {
   );
   assert.equal(
     uninstallSummary(true),
-    'Removed the native messaging host, the bridge copy in ~/Library/Application Support/pick-to-claude and the Claude Code mod. Picks stay in ~/Library/Caches/pick-to-claude.',
+    'Removed the native messaging host, the bridge copy in ~/Library/Application Support/pick-and-pass and the Claude Code mod. Picks stay in ~/Library/Caches/pick-and-pass.',
   );
   assert.equal(
     uninstallSummary(false),
-    'Removed the native messaging host and the bridge copy in ~/Library/Application Support/pick-to-claude. Picks stay in ~/Library/Caches/pick-to-claude.',
+    'Removed the native messaging host and the bridge copy in ~/Library/Application Support/pick-and-pass. Picks stay in ~/Library/Caches/pick-and-pass.',
   );
   for (const d of ['Documents', 'Desktop', 'Downloads']) assert.equal(protectedNode(`/h/${d}/n/node`, '/h'), true);
   assert.equal(protectedNode('/opt/homebrew/bin/node', '/h'), false);
@@ -340,14 +341,14 @@ test('plat-d: whichArgs per platform', () => {
 
 test('the printed Read rule shows ~ for the home folder on every OS', () => {
   assert.equal(
-    readRule('/Users/me/Library/Caches/pick-to-claude', '/Users/me'),
-    'Read(~/Library/Caches/pick-to-claude/**)',
+    readRule('/Users/me/Library/Caches/pick-and-pass', '/Users/me'),
+    'Read(~/Library/Caches/pick-and-pass/**)',
   );
-  assert.equal(readRule('/home/me/.cache/pick-to-claude', '/home/me'), 'Read(~/.cache/pick-to-claude/**)');
-  assert.equal(readRule('/c/pick-to-claude', '/home/me'), 'Read(/c/pick-to-claude/**)');
+  assert.equal(readRule('/home/me/.cache/pick-and-pass', '/home/me'), 'Read(~/.cache/pick-and-pass/**)');
+  assert.equal(readRule('/c/pick-and-pass', '/home/me'), 'Read(/c/pick-and-pass/**)');
   assert.equal(
-    readRule('C:\\Users\\me\\AppData\\Local\\pick-to-claude-cache', 'C:\\Users\\me'),
-    'Read(~/AppData/Local/pick-to-claude-cache/**)',
+    readRule('C:\\Users\\me\\AppData\\Local\\pick-and-pass-cache', 'C:\\Users\\me'),
+    'Read(~/AppData/Local/pick-and-pass-cache/**)',
   );
 });
 
@@ -583,4 +584,34 @@ test('inst-t-c: terminalsLine, both texts exactly', () => {
     terminalsLine([]),
     'Warning: no terminal found for new sessions. Install one, then run "just install" again.',
   );
+});
+
+test('rename-a: uninstallLegacyRename removes pre-v4 pick-to-claude manifest, app dir and mod', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'p2c-leg-'));
+  const nmh = join(root, 'nmh');
+  const legacyDir = join(root, 'pick-to-claude');
+  const currentDir = join(root, 'pick-and-pass');
+  mkdirSync(nmh, { recursive: true });
+  mkdirSync(legacyDir, { recursive: true });
+  mkdirSync(currentDir, { recursive: true });
+  writeFileSync(join(nmh, 'com.pick_to_claude.bridge.json'), '{}');
+  writeFileSync(join(nmh, 'com.pick_and_pass.bridge.json'), '{}');
+  const calls = [];
+  await uninstallLegacyRename({
+    base: currentDir,
+    nmhs: [nmh],
+    claude: '/bin/claude',
+    runCmd: async (file, args) => {
+      calls.push([file, args]);
+      return { code: 0, stdout: '', stderr: '' };
+    },
+  });
+  assert.equal(existsSync(join(nmh, 'com.pick_to_claude.bridge.json')), false);
+  assert.equal(existsSync(join(nmh, 'com.pick_and_pass.bridge.json')), true);
+  assert.equal(existsSync(legacyDir), false);
+  assert.equal(existsSync(currentDir), true);
+  assert.deepEqual(calls, [
+    ['/bin/claude', ['plugin', 'uninstall', 'pick-to-claude@pick-to-claude', '--scope', 'user']],
+    ['/bin/claude', ['plugin', 'marketplace', 'remove', 'pick-to-claude']],
+  ]);
 });

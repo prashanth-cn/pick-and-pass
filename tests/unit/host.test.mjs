@@ -19,7 +19,7 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 
 function callHost(origin, req, home, env = {}) {
   const child = spawn(process.execPath, [HOST, origin], {
-    env: { ...process.env, P2C_HOME: home, ...env },
+    env: { ...process.env, PAP_HOME: home, ...env },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   child.stdin.end(encode(req));
@@ -234,10 +234,10 @@ test('ping version matches the extension manifest', async () => {
 test('ping says claude is usable only for an absolute, executable path', async () => {
   const home = mkdtempSync(join(tmpdir(), 'p2c-host-'));
   const id = loadConfig().extensionId;
-  const [bare] = await callHost(`chrome-extension://${id}/`, { op: 'ping' }, home, { P2C_CLAUDE_BIN: 'claude' });
+  const [bare] = await callHost(`chrome-extension://${id}/`, { op: 'ping' }, home, { PAP_CLAUDE_BIN: 'claude' });
   assert.equal(bare.claude, false);
   const [real] = await callHost(`chrome-extension://${id}/`, { op: 'ping' }, home, {
-    P2C_CLAUDE_BIN: process.execPath,
+    PAP_CLAUDE_BIN: process.execPath,
   });
   assert.equal(real.claude, true);
 });
@@ -324,7 +324,7 @@ test('att-log: a refused attach logs a fixed error, never the file name (L6)', a
 // An installed copy of the bridge (so config.json is read) with the given config; returns its host.mjs path.
 function installedHost(config) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'p2c ids-')));
-  const base = join(root, 'pick-to-claude');
+  const base = join(root, 'pick-and-pass');
   const { dest } = installHost({
     src: fileURLToPath(new URL('../../bridge/', import.meta.url)),
     base,
@@ -337,7 +337,7 @@ function installedHost(config) {
 
 function callInstalled(hostMjs, origin, home) {
   const child = spawn(process.execPath, [hostMjs, origin], {
-    env: { ...process.env, P2C_HOME: home },
+    env: { ...process.env, PAP_HOME: home },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   child.stdin.end(encode({ op: 'ping' }));

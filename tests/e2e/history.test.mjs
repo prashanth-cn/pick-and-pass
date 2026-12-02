@@ -72,7 +72,7 @@ before(async () => {
   writeFileSync(claude, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   fake = makeFakeRex();
   server = await startServer();
-  h = await launchWithExtension({ env: { P2C_HOME: home, P2C_CLAUDE_BIN: claude, ...fake.env } });
+  h = await launchWithExtension({ env: { PAP_HOME: home, PAP_CLAUDE_BIN: claude, ...fake.env } });
   page = await h.context.newPage();
   await page.goto(`${server.url}/page.html`);
   await page.bringToFront();
@@ -312,8 +312,8 @@ test('page-a: rows newest first with the exact status labels', async () => {
     },
   ]);
   await openHistory();
-  assert.equal(await hp.title(), 'Pick to Claude history');
-  assert.equal(await hp.locator('h1').textContent(), 'Pick to Claude history');
+  assert.equal(await hp.title(), 'Pick and Pass history');
+  assert.equal(await hp.locator('h1').textContent(), 'Pick and Pass history');
   assert.deepEqual(await rowTexts('.row .prompt'), ['five', 'four', 'three', 'two', 'one']);
   assert.deepEqual(await rowTexts('.row .status-badge'), ['Failed', 'Unconfirmed', 'Queued', 'Delivered', 'Sent']);
   assert.equal(await hp.locator('.row .badge.failed').getAttribute('title'), 'Claude is waiting');

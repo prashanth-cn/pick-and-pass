@@ -13,7 +13,7 @@ let home;
 before(async () => {
   home = mkdtempSync(join(tmpdir(), 'p2c-home-'));
   server = await startServer();
-  h = await launchWithExtension({ env: { P2C_HOME: home } });
+  h = await launchWithExtension({ env: { PAP_HOME: home } });
 });
 
 after(async () => {
@@ -41,7 +41,7 @@ test('sendNativeMessage reaches the bridge host (ping)', async () => {
   const reply = await h.sw.evaluate(
     () =>
       new Promise((resolve) =>
-        chrome.runtime.sendNativeMessage('com.pick_to_claude.bridge', { op: 'ping' }, (r) =>
+        chrome.runtime.sendNativeMessage('com.pick_and_pass.bridge', { op: 'ping' }, (r) =>
           resolve(r ?? { lastError: chrome.runtime.lastError?.message }),
         ),
       ),

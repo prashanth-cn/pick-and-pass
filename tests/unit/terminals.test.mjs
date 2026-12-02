@@ -70,10 +70,10 @@ test('td-b: terminalBins is [tmux] on darwin; linux CLIs on linux; wezterm, wt o
   assert.deepEqual(terminalBins('win32'), ['wezterm', 'wt']);
 });
 
-test("td-c: binEnv('gnome-terminal') is P2C_GNOME_TERMINAL_BIN", () => {
-  assert.equal(binEnv('gnome-terminal'), 'P2C_GNOME_TERMINAL_BIN');
-  assert.equal(binEnv('tmux'), 'P2C_TMUX_BIN');
-  assert.equal(binEnv('x-terminal-emulator'), 'P2C_X_TERMINAL_EMULATOR_BIN');
+test("td-c: binEnv('gnome-terminal') is PAP_GNOME_TERMINAL_BIN", () => {
+  assert.equal(binEnv('gnome-terminal'), 'PAP_GNOME_TERMINAL_BIN');
+  assert.equal(binEnv('tmux'), 'PAP_TMUX_BIN');
+  assert.equal(binEnv('x-terminal-emulator'), 'PAP_X_TERMINAL_EMULATOR_BIN');
 });
 
 test('td-d: darwin finds iTerm.app and Terminal.app in a temp appDir, in TERMINALS order, with the bundle path', () => {
@@ -183,13 +183,13 @@ const TOKEN = '0123456789abcdef';
 test('tc-a: shellCommand is exactly the two quoted paths, the pick id and the token', () => {
   const cmd = shellCommand({
     node: '/opt/homebrew/bin/node',
-    launch: '/Users/me/Library/Application Support/pick-to-claude/bridge/launch.mjs',
+    launch: '/Users/me/Library/Application Support/pick-and-pass/bridge/launch.mjs',
     pickId: PICK_ID,
     token: TOKEN,
   });
   assert.equal(
     cmd,
-    `'/opt/homebrew/bin/node' '/Users/me/Library/Application Support/pick-to-claude/bridge/launch.mjs' ${PICK_ID} ${TOKEN}`,
+    `'/opt/homebrew/bin/node' '/Users/me/Library/Application Support/pick-and-pass/bridge/launch.mjs' ${PICK_ID} ${TOKEN}`,
   );
 });
 
@@ -355,7 +355,7 @@ test('tc-d: commandFor gives the exact via, file and args for every row of the t
     bins,
     platform: 'win32',
     node: 'C:\\Program Files\\nodejs\\node.exe',
-    launch: 'C:\\Users\\me\\AppData\\Local\\pick-to-claude\\bridge\\launch.mjs',
+    launch: 'C:\\Users\\me\\AppData\\Local\\pick-and-pass\\bridge\\launch.mjs',
     pickId: PICK_ID,
     token: TOKEN,
   };

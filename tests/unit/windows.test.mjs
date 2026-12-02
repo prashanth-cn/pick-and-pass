@@ -18,8 +18,8 @@ import {
 } from '../../bridge/install.mjs';
 import { listTargets, sendTo } from '../../bridge/targets/index.mjs';
 
-const KEY = 'NativeMessagingHosts\\com.pick_to_claude.bridge';
-const MANIFEST = 'C:\\Users\\me\\AppData\\Local\\pick-to-claude\\com.pick_to_claude.bridge.json';
+const KEY = 'NativeMessagingHosts\\com.pick_and_pass.bridge';
+const MANIFEST = 'C:\\Users\\me\\AppData\\Local\\pick-and-pass\\com.pick_and_pass.bridge.json';
 const WIN = [
   ['chrome', `HKCU\\Software\\Google\\Chrome\\${KEY}`],
   ['chromium', `HKCU\\Software\\Chromium\\${KEY}`],
@@ -29,8 +29,8 @@ const WIN = [
 
 test('win-a: hostCmd text, and a path with a cmd metacharacter is refused', () => {
   assert.equal(
-    hostCmd('C:\\Program Files\\nodejs\\node.exe', 'C:\\Users\\me\\AppData\\Local\\pick-to-claude\\bridge'),
-    '@echo off\r\n"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\me\\AppData\\Local\\pick-to-claude\\bridge\\host.mjs" %*\r\n',
+    hostCmd('C:\\Program Files\\nodejs\\node.exe', 'C:\\Users\\me\\AppData\\Local\\pick-and-pass\\bridge'),
+    '@echo off\r\n"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\me\\AppData\\Local\\pick-and-pass\\bridge\\host.mjs" %*\r\n',
   );
   for (const c of ['"', '%', '^', '&', '|', '<', '>', '\r', '\n', '!']) {
     assert.throws(() => hostCmd(`C:\\a${c}b\\node.exe`, 'C:\\b'), /cannot go into host\.cmd/, c);
@@ -109,7 +109,7 @@ test('win-c: uninstall deletes exactly the keys install wrote and ignores failur
 
 test('win-d: a .cmd or .bat claude is refused with the exact warning', () => {
   const w = (p) =>
-    `Warning: claude at ${p} is a script; pick-to-claude needs the native claude.exe because it never runs commands through a shell.`;
+    `Warning: claude at ${p} is a script; pick-and-pass needs the native claude.exe because it never runs commands through a shell.`;
   assert.equal(claudeScriptWarning('C:\\n\\claude.cmd'), w('C:\\n\\claude.cmd'));
   assert.equal(claudeScriptWarning('C:\\n\\CLAUDE.BAT'), w('C:\\n\\CLAUDE.BAT'));
   assert.equal(claudeScriptWarning('C:\\Users\\me\\.local\\bin\\claude.exe'), null);
@@ -118,13 +118,13 @@ test('win-d: a .cmd or .bat claude is refused with the exact warning', () => {
 
 test('win-e: installHost on win32 writes host.cmd and the manifest in the app folder, no folders for browsers', () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'p2c win-')));
-  const base = join(root, 'pick-to-claude');
+  const base = join(root, 'pick-and-pass');
   const src = fileURLToPath(new URL('../../bridge', import.meta.url));
   const config = { extensionId: 'a'.repeat(32), version: '1.0.0', home: join(root, 'h'), retentionDays: 7, bins: {} };
   const r = installHost({ src, base, node: '/n/node', config, platform: 'win32' });
   assert.equal(r.hostSh, join(base, 'bridge', 'host.cmd'));
   assert.equal(readFileSync(r.hostSh, 'utf8'), hostCmd('/n/node', join(base, 'bridge')));
-  assert.equal(r.manifestFile, join(base, 'com.pick_to_claude.bridge.json'));
+  assert.equal(r.manifestFile, join(base, 'com.pick_and_pass.bridge.json'));
   assert.equal(JSON.parse(readFileSync(r.manifestFile, 'utf8')).path, r.hostSh);
   assert.equal(existsSync(join(base, 'bridge', 'host.sh')), false);
 });

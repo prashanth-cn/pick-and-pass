@@ -13,5 +13,5 @@ if (!available(ctx)) {
   process.exit(1);
 }
 const dir = mkdtempSync(join(tmpdir(), 'p2c-smoke-'));
-const r = await send(ctx, { kind: 'desktop' }, { text: 'pick-to-claude smoke: reply with the word pong.', dir });
+const r = await send(ctx, { kind: 'desktop' }, { text: 'pick-and-pass smoke: reply with the word pong.', dir });
 console.log(r.detail);

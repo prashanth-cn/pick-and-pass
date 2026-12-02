@@ -11,7 +11,7 @@ import { startServer } from './server.mjs';
 const M_ID = '00000000-0000-4000-8000-000000000001';
 const Z_ID = '00000000-0000-4000-8000-000000000002';
 const Q_ID = '00000000-0000-4000-8000-000000000003';
-const RAN_NOTE = 'Arrives in Claude Code as a message from the pick-to-claude plugin.';
+const RAN_NOTE = 'Arrives in Claude Code as a message from the pick-and-pass plugin.';
 const NEW_SESSION = [
   'New session in /tmp/p2c-a',
   'New session in /tmp/p2c-c',
@@ -86,14 +86,14 @@ async function closePrompt(frame) {
 
 before(async () => {
   fakeHome = mkdtempSync(join(tmpdir(), 'p2c-mod-home-'));
-  p2cHome = join(fakeHome, 'Library', 'Caches', 'pick-to-claude');
+  p2cHome = join(fakeHome, 'Library', 'Caches', 'pick-and-pass');
   mkdirSync(p2cHome, { recursive: true });
   CLAUDE_BIN = join(fakeHome, 'claude');
   writeFileSync(CLAUDE_BIN, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   fake = makeFakeRex();
   server = await startServer();
   h = await launchWithExtension({
-    env: { P2C_HOME: p2cHome, P2C_CLAUDE_BIN: CLAUDE_BIN, P2C_ACK_TIMEOUT_MS: '2000', ...fake.env },
+    env: { PAP_HOME: p2cHome, PAP_CLAUDE_BIN: CLAUDE_BIN, PAP_ACK_TIMEOUT_MS: '2000', ...fake.env },
   });
   M = fakeSession({ home: fakeHome, sessionId: M_ID, cwd: '/tmp/p2c-a', rexBlock: ids().A, auto: true, scale: 0.2 });
   Z = fakeSession({ home: fakeHome, sessionId: Z_ID, cwd: '/tmp/zeta', auto: true, scale: 0.2 });
@@ -181,7 +181,7 @@ test('c: a session that does not answer gives a timeout that does not claim non-
   await frame.locator('#prompt').press('Enter');
   await statusIs(
     frame,
-    'Failed: That Claude Code session is no longer running (no heartbeat from the pick-to-claude mod).',
+    'Failed: That Claude Code session is no longer running (no heartbeat from the pick-and-pass mod).',
   );
   await closePrompt(frame);
 });

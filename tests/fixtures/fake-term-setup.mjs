@@ -18,7 +18,7 @@ export function makeFakeClaude() {
     bin,
     log,
     dir,
-    env: { P2C_CLAUDE_BIN: bin, FAKE_CLAUDE_LOG: log },
+    env: { PAP_CLAUDE_BIN: bin, FAKE_CLAUDE_LOG: log },
     calls: () =>
       readFileSync(log, 'utf8')
         .split('\n')
@@ -45,7 +45,7 @@ export function makeFakeTmux(mode = 'run') {
     log,
     stateFile,
     dir,
-    env: { P2C_TMUX_BIN: bin, FAKE_TMUX_LOG: log, FAKE_TMUX_STATE: stateFile },
+    env: { PAP_TMUX_BIN: bin, FAKE_TMUX_LOG: log, FAKE_TMUX_STATE: stateFile },
     setMode: (next) => writeFileSync(stateFile, JSON.stringify({ mode: next })),
     calls: () =>
       readFileSync(log, 'utf8')
