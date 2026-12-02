@@ -53,6 +53,15 @@ test('manifests agree and match the extension version', () => {
   assert.equal(plugin.version, json(join(REPO, 'extension/manifest.json')).version);
 });
 
+test('plugin icon is a 512x512 PNG under 2 MB', () => {
+  const buf = readFileSync(join(REPO, 'mod/.claude-plugin/icon.png'));
+  assert.deepEqual([...buf.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  assert.equal(buf.subarray(12, 16).toString('ascii'), 'IHDR');
+  assert.equal(buf.readUInt32BE(16), 512);
+  assert.equal(buf.readUInt32BE(20), 512);
+  assert.ok(buf.length < 2 * 1024 * 1024);
+});
+
 test('a non-interactive session starts no timer and writes no heartbeat', async () => {
   const { s, beatPath } = setup();
   await s.start({ isInteractive: false });
