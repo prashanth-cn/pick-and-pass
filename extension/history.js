@@ -30,6 +30,7 @@ const KIND_LABELS = {
   'rex-pane': 'Rex pane',
   'new-session': 'New session',
   desktop: 'Claude desktop',
+  clipboard: 'Clipboard',
 };
 
 const content = $('content');
@@ -214,6 +215,7 @@ function resendChoices(
     add({ kind: 'desktop' }, deskCopy);
     add({ kind: 'desktop', mode: 'link' }, deskLink);
   }
+  add({ kind: 'clipboard' }, 'Copy to clipboard');
   return out;
 }
 
@@ -270,7 +272,7 @@ function buildResend(s, box, choices, terminals = [], savedTerminal = '') {
   const onChange = () => {
     const kind = chosen()?.target.kind;
     opts.hidden = kind !== 'new-session';
-    submitLabel.hidden = kind === 'new-session' || kind === 'desktop';
+    submitLabel.hidden = kind === 'new-session' || kind === 'desktop' || kind === 'clipboard';
     send.textContent = kind === 'new-session' ? 'Start session' : 'Send';
   };
   select.addEventListener('change', onChange);

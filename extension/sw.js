@@ -131,7 +131,8 @@ chrome.action.onClicked.addListener((tab) => startFrom(tab));
 // Every request carries the owner's keep-picks setting (options page) as retentionDays.
 async function native(msg) {
   const { retentionDays } = await chrome.storage.local.get({ retentionDays: 7 });
-  return nativeCall({ ...msg, retentionDays }, msg.op === 'send' ? NATIVE_SEND_TIMEOUT_MS : NATIVE_TIMEOUT_MS);
+  const timeout = msg.op === 'pick-folder' ? 125000 : msg.op === 'send' ? NATIVE_SEND_TIMEOUT_MS : NATIVE_TIMEOUT_MS;
+  return nativeCall({ ...msg, retentionDays }, timeout);
 }
 
 function nativeCall(msg, timeoutMs = NATIVE_TIMEOUT_MS) {
@@ -591,6 +592,7 @@ const handlers = {
     return { ok: true, pick };
   }),
   ping: only(['options.html'], async () => ({ ok: true, ...(await native({ op: 'ping' })) })),
+  pickFolder: promptOnly(async () => ({ ok: true, ...(await native({ op: 'pick-folder' })) })),
   // history.html is not web-accessible; prompt.html is, so it must present the tab's per-pick nonce.
   targets: async (msg, sender) => {
     if (!fromPage(sender, 'history.html') && !(await fromPrompt(msg, sender))) throw new Error(NOT_ALLOWED);

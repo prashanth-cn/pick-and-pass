@@ -57,7 +57,8 @@ before(async () => {
     chmodSync(f, 0o755);
     return f;
   };
-  const snapScript = `"${process.execPath}" -e 'const fs=require("fs");const f=process.argv[1];fs.copyFileSync(f,process.argv[2]);fs.writeFileSync(process.argv[3],String(fs.statSync(f).mode&0o777));' "$5" "${join(dir, 'seen-message.txt')}" "${join(dir, 'seen-mode.txt')}"\n`;
+  const snapScript = `"${process.execPath}" -e 'const fs=require("fs");const f=process.argv[1];if(!f){console.log("${join(dir, 'picked-dir')}");process.exit(0);}fs.copyFileSync(f,process.argv[2]);fs.writeFileSync(process.argv[3],String(fs.statSync(f).mode&0o777));' "$5" "${join(dir, 'seen-message.txt')}" "${join(dir, 'seen-mode.txt')}"\n`;
+  mkdirSync(join(dir, 'picked-dir'), { recursive: true });
   const fake = makeFakeRex();
   server = await startServer();
   h = await launchWithExtension({
@@ -84,7 +85,7 @@ test('desk-d: choosing desktop logs both calls and shows "Copied. Paste in Claud
   const frame = await pickCard(page);
   assert.deepEqual(
     await frame.$$eval('#target optgroup', (gs) => gs.map((g) => g.label)).then((l) => l.at(-1)),
-    'Claude desktop',
+    'Clipboard & apps',
   );
   assert.notEqual(await frame.locator('#target').inputValue(), 'desktop');
   await frame.locator('#target').selectOption('desktop');
@@ -136,4 +137,24 @@ test('desk-e: choosing desktop-link opens claude://code/new?q=..., hides submit,
   await waitFor(() => !promptFrame(page), { timeout: 3000, what: 'iframe to close' });
   const again = await pickCard(page);
   assert.equal(await again.locator('#target').inputValue(), 'desktop-link');
+  await again.locator('#close').click();
+  await waitFor(() => !promptFrame(page), { timeout: 3000, what: 'iframe to close' });
+});
+
+test('clip-e2e: Copy to clipboard copies text without opening Claude desktop; Browse selects picked folder', async () => {
+  const openBefore = logOf('open.log').length;
+  const frame = await pickCard(page);
+  await frame.locator('#target').selectOption('new-session');
+  await frame.locator('#pick-folder').click();
+  await frame.waitForFunction(
+    (want) => document.querySelector('#folder-select').value === want,
+    join(dir, 'picked-dir'),
+  );
+  await frame.locator('#target').selectOption('clipboard');
+  assert.equal(await frame.locator('#submit').evaluate((e) => e.parentElement.hidden), true);
+  await frame.locator('#prompt').fill('copy this anywhere');
+  await frame.locator('#prompt').press('Enter');
+  await frame.waitForFunction(() => document.querySelector('#status').textContent === 'Copied to clipboard.');
+  assert.equal(logOf('open.log').length, openBefore);
+  assert.ok(readFileSync(join(dir, 'seen-message.txt'), 'utf8').startsWith('copy this anywhere\n\n<picked-element'));
 });
