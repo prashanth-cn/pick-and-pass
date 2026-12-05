@@ -29,6 +29,7 @@ const STATUS_LABELS = {
 const KIND_LABELS = {
   mod: 'Claude Code',
   'rex-pane': 'Rex pane',
+  'herdr-pane': 'Herdr',
   'new-session': 'New session',
   desktop: 'Claude desktop',
   clipboard: 'Clipboard',
@@ -297,7 +298,7 @@ function buildResend(s, box, choices, terminals = [], savedTerminal = '', agents
   const onChange = () => {
     const kind = chosen()?.target.kind;
     opts.hidden = kind !== 'new-session';
-    submitLabel.hidden = kind === 'new-session' || kind === 'desktop' || kind === 'clipboard';
+    submitLabel.hidden = kind === 'new-session' || kind === 'herdr-pane' || kind === 'desktop' || kind === 'clipboard';
     send.textContent = kind === 'new-session' ? 'Start session' : 'Send';
   };
   select.addEventListener('change', onChange);
@@ -318,10 +319,11 @@ function buildResend(s, box, choices, terminals = [], savedTerminal = '', agents
       const r = await chrome.runtime.sendMessage({
         type: 'resend',
         id: s.id,
-        submit: submit.checked,
+        submit: isNew || t.kind === 'herdr-pane' || submit.checked,
         target: {
           kind: t.kind,
           blockId: t.blockId,
+          herdrId: t.herdrId,
           modId: t.modId,
           sessionId: t.sessionId,
           cwd: t.cwd,

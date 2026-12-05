@@ -46,6 +46,7 @@ import {
   whichAllArgs,
   whichArgs,
 } from '../../bridge/install.mjs';
+import { platformPaths } from '../../bridge/platform.mjs';
 import { encode, readOne } from '../../bridge/protocol.mjs';
 
 const json = (name) =>
@@ -162,6 +163,7 @@ const RUNTIME = [
   'store.mjs',
   'targets/clipboard.mjs',
   'targets/desktop.mjs',
+  'targets/herdr.mjs',
   'targets/index.mjs',
   'targets/mod.mjs',
   'targets/rex.mjs',
@@ -270,13 +272,19 @@ test('install and uninstall text', () => {
     installNote('/A S/bridge'),
     'The bridge runs from a copy in /A S/bridge. After changing bridge code, run "just install" again.',
   );
+  const mac = platformPaths({ platform: 'darwin', home: '/h' });
   assert.equal(
-    uninstallSummary(true),
+    uninstallSummary(true, mac, '/h'),
     'Removed the native messaging host, the bridge copy in ~/Library/Application Support/pick-and-pass and the Claude Code mod. Picks stay in ~/Library/Caches/pick-and-pass.',
   );
   assert.equal(
-    uninstallSummary(false),
+    uninstallSummary(false, mac, '/h'),
     'Removed the native messaging host and the bridge copy in ~/Library/Application Support/pick-and-pass. Picks stay in ~/Library/Caches/pick-and-pass.',
+  );
+  const linux = platformPaths({ platform: 'linux', env: {}, home: '/h' });
+  assert.equal(
+    uninstallSummary(true, linux, '/h'),
+    'Removed the native messaging host, the bridge copy in ~/.local/share/pick-and-pass and the Claude Code mod. Picks stay in ~/.cache/pick-and-pass.',
   );
   for (const d of ['Documents', 'Desktop', 'Downloads']) assert.equal(protectedNode(`/h/${d}/n/node`, '/h'), true);
   assert.equal(protectedNode('/opt/homebrew/bin/node', '/h'), false);

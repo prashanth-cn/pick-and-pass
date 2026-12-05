@@ -271,6 +271,7 @@ function resendTarget(t) {
   return {
     kind: t?.kind,
     blockId: t?.blockId,
+    herdrId: t?.herdrId,
     modId: t?.modId,
     sessionId: t?.sessionId,
     cwd: t?.cwd,
@@ -289,6 +290,7 @@ const TARGET_KEYS = [
   'label',
   'modId',
   'blockId',
+  'herdrId',
   'sessionId',
   'cwd',
   'agent',
@@ -654,7 +656,7 @@ const handlers = {
       throw new Error(`This entry's page data is no longer kept. History keeps it for ${historyDays} days.`);
     }
     const target = resendTarget(msg.target);
-    const submit = target.kind === 'new-session' || msg.submit === true;
+    const submit = target.kind === 'new-session' || target.kind === 'herdr-pane' || msg.submit === true;
     const staged = await native({ op: 'stage', pick: restagePick(stored.pick, { cleanScene, guardImage }) });
     let reply;
     let failure;

@@ -170,11 +170,19 @@ function renderTargets() {
     for (const t of orderTargets(mods, recent)) option(modGroup, targetKey(t), optionText(t, home));
     select.append(modGroup);
   }
-  if (panes.length) {
+  const rexPanes = panes.filter((t) => t.kind === 'rex-pane');
+  const herdrPanes = panes.filter((t) => t.kind === 'herdr-pane');
+  if (rexPanes.length) {
     const running = document.createElement('optgroup');
     running.label = 'Claude in Rex panes';
-    for (const t of orderTargets(panes, recent)) option(running, targetKey(t), optionText(t, home));
+    for (const t of orderTargets(rexPanes, recent)) option(running, targetKey(t), optionText(t, home));
     select.append(running);
+  }
+  if (herdrPanes.length) {
+    const herdrGroup = document.createElement('optgroup');
+    herdrGroup.label = 'Agents in Herdr';
+    for (const t of orderTargets(herdrPanes, recent)) option(herdrGroup, targetKey(t), optionText(t, home));
+    select.append(herdrGroup);
   }
   folderSel.textContent = '';
   if (terminals.length) {
@@ -219,14 +227,15 @@ function renderTargets() {
     setStatus('No running Claude sessions found. You can start a new one.');
 }
 
-// A new session or clipboard/desktop send ignores "Press Enter after pasting", so the box is hidden.
+// A new session, Herdr pane, or clipboard/desktop send ignores "Press Enter after pasting", so the box is hidden.
 function onTargetChange({ focus = false } = {}) {
   const isNew = select.value === NEW_KEY;
+  const isHerdr = select.value.startsWith('herdr:');
   const isCopy =
     select.value === targetKey(CLIPBOARD) ||
     select.value === targetKey(DESKTOP) ||
     select.value === targetKey(DESKTOP_LINK);
-  submitBox.parentElement.hidden = isNew || isCopy;
+  submitBox.parentElement.hidden = isNew || isHerdr || isCopy;
   folderRow.hidden = !isNew;
   folderBox.hidden = !isNew || folderSel.value !== OTHER_FOLDER;
   optsBox.hidden = !isNew;
@@ -390,11 +399,12 @@ async function send() {
       type: 'send',
       pickId: pick.pickId,
       prompt: text,
-      submit: isNew || submitBox.checked,
+      submit: isNew || target.kind === 'herdr-pane' || submitBox.checked,
       attachments: attached.map(({ name, bytes }) => ({ name, bytes })),
       target: {
         kind: target.kind,
         blockId: target.blockId,
+        herdrId: target.herdrId,
         modId: target.modId,
         sessionId: target.sessionId,
         cwd: target.cwd,

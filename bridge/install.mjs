@@ -101,8 +101,10 @@ export function installHost({
   try {
     mkdirSync(next, { recursive: true, mode: 0o700 });
     for (const f of files) {
-      mkdirSync(dirname(join(next, f)), { recursive: true });
-      copyFileSync(join(src, f), join(next, f));
+      const target = join(next, f);
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(join(src, f), target);
+      if (!win) chmodSync(target, 0o644);
     }
     // config.json is private to this user (L7): mode 0600 at creation, then chmod because the creation mode is masked by umask.
     const configFile = join(next, 'config.json');
@@ -135,7 +137,8 @@ export function installHost({
   const manifestFiles = (win ? [base] : nmhs).map((dir) => {
     mkdirSync(dir, { recursive: true });
     const file = join(dir, `${NAME}.json`);
-    writeFileSync(file, text);
+    writeFileSync(file, text, { mode: 0o644 });
+    if (!win) chmodSync(file, 0o644);
     return file;
   });
   return { dest, hostSh, manifestFile: manifestFiles[0], manifestFiles };
@@ -410,6 +413,8 @@ async function main() {
   const manifest = JSON.parse(readFileSync(join(REPO, 'extension', 'manifest.json'), 'utf8'));
   const id = extensionId(manifest.key);
   const rex = win ? null : await which('rex'); // Rex is macOS-only
+  const herdr = win ? null : ((await which('herdr-core')) ?? (await which('hc')));
+  const herdrApp = win ? null : await which('herdr-app');
   const terms = await whichAll(terminalBins(process.platform));
   const extraAgents = await whichAll(extraAgentBins());
   let claude = await which('claude');
@@ -434,7 +439,14 @@ async function main() {
     version: manifest.version,
     home,
     retentionDays: 7,
-    bins: { ...terms, ...extraAgents, ...(rex && { rex }), ...(claude && { claude }) },
+    bins: {
+      ...terms,
+      ...extraAgents,
+      ...(rex && { rex }),
+      ...(herdr && { herdr }),
+      ...(herdrApp && { herdrApp }),
+      ...(claude && { claude }),
+    },
   };
   const { dest, manifestFile } = installHost({
     src: join(REPO, 'bridge'),
@@ -453,6 +465,7 @@ async function main() {
   console.log(
     terminalsLine([
       ...(rex ? ['Rex'] : []),
+      ...(herdr ? ['Herdr'] : []),
       ...findTerminals(process.platform, { appDirs: DEFAULT_APP_DIRS, bins: terms }).map((t) => t.name),
     ]),
   );

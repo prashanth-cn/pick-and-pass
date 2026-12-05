@@ -53,11 +53,15 @@ export function loadConfig(env = process.env, dir = HERE) {
     ackTimeoutMs: Number(env.PAP_ACK_TIMEOUT_MS) || 8000,
     launchWaitMs: Number(env.PAP_LAUNCH_WAIT_MS) || 20000,
     bins: {
-      ...Object.fromEntries(TERMINALS.filter((t) => t.bin).map((t) => [t.id, env[binEnv(t.id)] ?? bins[t.id]])),
+      ...Object.fromEntries(
+        TERMINALS.filter((t) => t.bin).map((t) => [t.id, env[binEnv(t.id)] ?? bins[t.id] ?? bins[t.bin]]),
+      ),
       ...Object.fromEntries(
         AGENTS.filter((a) => a.id !== 'claude').map((a) => [a.id, env[agentBinEnv(a.id)] ?? bins[a.id]]),
       ),
       rex: env.PAP_REX_BIN ?? bins.rex ?? 'rex',
+      herdr: env.PAP_HERDR_BIN ?? bins.herdr,
+      herdrApp: env.PAP_HERDR_APP_BIN ?? bins.herdrApp,
       claude: env.PAP_CLAUDE_BIN ?? bins.claude ?? 'claude',
       osascript: env.PAP_OSASCRIPT_BIN ?? bins.osascript ?? '/usr/bin/osascript',
       open: env.PAP_OPEN_BIN ?? bins.open ?? '/usr/bin/open',

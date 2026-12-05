@@ -9,6 +9,7 @@
   function targetKey(t) {
     if (t.kind === 'mod') return `mod:${t.modId}`;
     if (t.kind === 'rex-pane') return `rex:${t.blockId}`;
+    if (t.kind === 'herdr-pane') return `herdr:${t.herdrId}`;
     if (t.kind === 'new-session') return `new:${t.cwd}`;
     if (t.kind === 'clipboard') return 'clipboard';
     return t.mode === 'link' ? 'desktop-link' : 'desktop';
@@ -72,10 +73,11 @@
 
   const AGENT_LABELS = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
 
-  // The text of a Claude Code session or Rex pane entry in the target list: optional agent prefix, label, folder, session name, state.
+  // The text of a Claude Code session or Rex/Herdr pane entry in the target list: optional agent prefix, label, folder, session name, state.
   function optionText(t, home) {
-    const prefix =
-      t.kind === 'rex-pane' && t.agent && t.agent !== 'claude' ? `${AGENT_LABELS[t.agent] ?? t.agent} · ` : '';
+    const showAgent =
+      (t.kind === 'rex-pane' && t.agent && t.agent !== 'claude') || (t.kind === 'herdr-pane' && t.agent);
+    const prefix = showAgent ? `${AGENT_LABELS[t.agent] ?? t.agent} · ` : '';
     const state = t.state === 'working' ? ' · working' : t.state === 'blocked' ? ' · waiting for you' : '';
     return `${prefix}${targetLabel(t)} — ${tildePath(t.cwd, home)}${t.session ? ` · ${t.session}` : ''}${state}`;
   }

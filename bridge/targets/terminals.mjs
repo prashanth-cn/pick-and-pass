@@ -1,7 +1,8 @@
 // Detecting terminals that can start a new Claude session (D6). No PATH search at run time: macOS apps are found
 // as bundles in config.appDirs, and CLIs only as absolute executable paths in config.bins (written by install or env).
-import { existsSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { chmodSync, existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentById } from '../agent-list.mjs';
 import { binUsable } from '../claude-bin.mjs';
@@ -15,7 +16,23 @@ const LAUNCH = fileURLToPath(new URL('../launch.mjs', import.meta.url));
 const POLL_MS = 100;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const LINUX_GUI = new Set(['ghostty', 'kitty', 'wezterm', 'alacritty', 'rio', 'gnome-terminal', 'konsole']);
+const LINUX_GUI = new Set([
+  'ghostty',
+  'warp',
+  'kitty',
+  'wezterm',
+  'alacritty',
+  'rio',
+  'contour',
+  'foot',
+  'ptyxis',
+  'kgx',
+  'gnome-terminal',
+  'konsole',
+  'xfce4-terminal',
+  'terminator',
+  'tilix',
+]);
 
 const SAFE_POSIX = /^\/[\p{L}\p{M}\p{N} _./@+,=-]*$/u;
 const SAFE_WIN = /^[A-Za-z]:\\[\p{L}\p{M}\p{N} _.\\()@+,=-]*$/u;
@@ -38,6 +55,34 @@ export function shellCommand({ node, launch, pickId, token }) {
   return `'${node}' '${launch}' ${pickId} ${token}`;
 }
 
+export function warpLaunchDir(platform = process.platform, env = process.env, home = homedir()) {
+  if (platform === 'darwin') return join(home, '.warp', 'launch_configurations');
+  if (platform === 'linux') {
+    const xdg = env.XDG_DATA_HOME && isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : join(home, '.local', 'share');
+    return join(xdg, 'warp-terminal', 'launch_configurations');
+  }
+  return null;
+}
+
+// Warp launch configuration YAML (L7 exception): holds only shellCommand() (SAFE_POSIX node/launch paths + pickId +
+// token) and never prompt text or folder paths.
+export function warpYaml({ node, launch, pickId, token }) {
+  const cmd = shellCommand({ node, launch, pickId, token });
+  return `---\nname: pap-${token}\nwindows:\n  - tabs:\n      - layout:\n          commands:\n            - exec: "${cmd}"\n`;
+}
+
+function writeWarpConfig(dir, token, yaml) {
+  if (existsSync(dir) && lstatSync(dir).isSymbolicLink()) {
+    throw new Error('Could not open Warp: launch_configurations is a symlink');
+  }
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, `pap-${token}.yaml`);
+  rmSync(file, { force: true });
+  writeFileSync(file, yaml, { mode: 0o600, flag: 'wx' });
+  chmodSync(file, 0o600);
+  return file;
+}
+
 export const TERMINAL_JXA =
   "function run(argv){const t=Application('Terminal');t.activate();t.doScript(argv[0]);return 'ok'}";
 export const ITERM_JXA =
@@ -45,6 +90,7 @@ export const ITERM_JXA =
 
 export function commandFor(found, { platform, bins, node, launch, pickId, token }) {
   if (found.id === 'rex') throw new Error('Rex starts through rex.newSession');
+  if (found.id === 'herdr') throw new Error('Herdr starts through herdr.newSession');
   checkPaths(platform, [node, launch]);
   if (!isPickId(pickId) || !LAUNCH_TOKEN.test(token)) throw new Error('launch id is invalid');
   const argv = [node, launch, pickId, token];
@@ -65,6 +111,9 @@ export function commandFor(found, { platform, bins, node, launch, pickId, token 
   if (found.id === 'ghostty' && platform === 'darwin') {
     return { via: 'run', file: bins.open, args: ['-na', found.app, '--args', '-e', ...argv] };
   }
+  if (found.id === 'warp' && platform === 'darwin') {
+    return { via: 'run', file: bins.open, args: [`warp://launch/pap-${token}`] };
+  }
   if (found.id === 'kitty' && platform === 'darwin') {
     return { via: 'run', file: bins.open, args: ['-na', found.app, '--args', ...argv] };
   }
@@ -74,6 +123,16 @@ export function commandFor(found, { platform, bins, node, launch, pickId, token 
   if ((found.id === 'alacritty' || found.id === 'rio') && platform === 'darwin') {
     return { via: 'run', file: bins.open, args: ['-na', found.app, '--args', '-e', ...argv] };
   }
+  if (found.id === 'contour' && platform === 'darwin') {
+    return { via: 'run', file: bins.open, args: ['-na', found.app, '--args', '--', ...argv] };
+  }
+  if (found.id === 'cmux' && platform === 'darwin') {
+    return {
+      via: 'run',
+      file: found.bin,
+      args: ['new-workspace', '--command', shellCommand({ node, launch, pickId, token })],
+    };
+  }
   if (found.id === 'tmux' && (platform === 'darwin' || platform === 'linux')) {
     return { via: 'run', file: found.bin, args: ['new-window', shellCommand({ node, launch, pickId, token })] };
   }
@@ -82,6 +141,9 @@ export function commandFor(found, { platform, bins, node, launch, pickId, token 
     return { via: 'run', file: found.bin, args: ['--session', found.session, 'action', 'new-pane', '--', ...argv] };
   }
   if (found.id === 'ghostty' && platform === 'linux') return { via: 'detach', file: found.bin, args: ['-e', ...argv] };
+  if (found.id === 'warp' && platform === 'linux') {
+    return { via: 'detach', file: found.bin, args: [`warp://launch/pap-${token}`] };
+  }
   if (found.id === 'kitty' && platform === 'linux') return { via: 'detach', file: found.bin, args: argv };
   if (found.id === 'wezterm' && (platform === 'linux' || platform === 'win32')) {
     return { via: 'detach', file: found.bin, args: ['start', '--', ...argv] };
@@ -89,8 +151,20 @@ export function commandFor(found, { platform, bins, node, launch, pickId, token 
   if ((found.id === 'alacritty' || found.id === 'rio') && (platform === 'linux' || platform === 'win32')) {
     return { via: 'detach', file: found.bin, args: ['-e', ...argv] };
   }
-  if (found.id === 'gnome-terminal' && platform === 'linux') {
+  if (found.id === 'contour' && (platform === 'linux' || platform === 'win32')) {
     return { via: 'detach', file: found.bin, args: ['--', ...argv] };
+  }
+  if (found.id === 'tilix' && platform === 'linux') {
+    return { via: 'detach', file: found.bin, args: ['-e', shellCommand({ node, launch, pickId, token })] };
+  }
+  if (
+    (found.id === 'foot' || found.id === 'ptyxis' || found.id === 'kgx' || found.id === 'gnome-terminal') &&
+    platform === 'linux'
+  ) {
+    return { via: 'detach', file: found.bin, args: ['--', ...argv] };
+  }
+  if ((found.id === 'xfce4-terminal' || found.id === 'terminator') && platform === 'linux') {
+    return { via: 'detach', file: found.bin, args: ['-x', ...argv] };
   }
   if (found.id === 'konsole' && platform === 'linux') return { via: 'detach', file: found.bin, args: ['-e', ...argv] };
   if (found.id === 'x-terminal-emulator' && platform === 'linux') {
@@ -107,13 +181,13 @@ export function findTerminals(platform, config) {
   const found = [];
   const appDirs = config.appDirs ?? [];
   for (const t of TERMINALS) {
-    if (t.id === 'rex' || !t.os.includes(platform)) continue;
+    if (t.id === 'rex' || t.id === 'herdr' || !t.os.includes(platform)) continue;
     if (platform === 'darwin' && t.app) {
       const app = appDirs.map((dir) => join(dir, t.app)).find((p) => existsSync(p));
       if (app) found.push({ id: t.id, name: t.name, app });
       continue;
     }
-    const bin = config.bins?.[t.id];
+    const bin = config.bins?.[t.id] ?? config.bins?.[t.bin];
     if (binUsable(bin, platform)) found.push({ id: t.id, name: t.name, bin });
   }
   const hasLinuxGui = found.some((t) => LINUX_GUI.has(t.id));
@@ -136,11 +210,23 @@ export function parseZellijSession(stdout) {
 
 export async function detectTerminals(ctx) {
   let found = findTerminals(ctx.platform ?? process.platform, ctx.config);
+  const cmux = found.find((t) => t.id === 'cmux');
   const tmux = found.find((t) => t.id === 'tmux');
   const zellij = found.find((t) => t.id === 'zellij');
   const checks = [];
+  let cmuxLive = false;
   let tmuxLive = false;
   let zellijSession = null;
+  if (cmux) {
+    checks.push(
+      ctx
+        .run(cmux.bin, ['ping'], { timeoutMs: 1000 })
+        .then((r) => {
+          cmuxLive = r.code === 0;
+        })
+        .catch(() => {}),
+    );
+  }
   if (tmux) {
     checks.push(
       ctx
@@ -162,6 +248,7 @@ export async function detectTerminals(ctx) {
     );
   }
   if (checks.length) await Promise.all(checks);
+  if (cmux && !cmuxLive) found = found.filter((t) => t.id !== 'cmux');
   if (tmux && !tmuxLive) found = found.filter((t) => t.id !== 'tmux');
   if (zellij) {
     found = zellijSession
@@ -206,7 +293,22 @@ export async function start(ctx, target, { text, dir, pickId }) {
     expiresAt: (ctx.now ? ctx.now().getTime() : Date.now()) + LAUNCH_TTL_MS,
   });
   const wait = ctx.config.launchWaitMs ?? 20000;
+  let warpFile = null;
   try {
+    if (found.id === 'warp') {
+      const wDir = ctx.warpDir ?? warpLaunchDir(platform);
+      if (!wDir) throw new Error(`Unsupported terminal warp on ${platform}`);
+      warpFile = writeWarpConfig(
+        wDir,
+        token,
+        warpYaml({
+          node: ctx.node ?? process.execPath,
+          launch: ctx.launch ?? LAUNCH,
+          pickId,
+          token,
+        }),
+      );
+    }
     if (cmd.via === 'run') {
       const r = await ctx.run(cmd.file, cmd.args, { timeoutMs: wait });
       if (r.code !== 0 && launchPending(dir, token)) {
@@ -233,5 +335,6 @@ export async function start(ctx, target, { text, dir, pickId }) {
     return { detail };
   } finally {
     cancelLaunch(dir, token);
+    if (warpFile) rmSync(warpFile, { force: true });
   }
 }

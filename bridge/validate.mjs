@@ -9,9 +9,10 @@ const ATTACH_FILE = /^[1-5]-[A-Za-z0-9._-]{1,80}$/;
 export const MODELS = ['best', 'opus', 'sonnet', 'haiku', 'fable', 'opus[1m]', 'sonnet[1m]', 'opusplan'];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const DESKTOP_MODES = ['copy', 'link'];
-export const KINDS = ['rex-pane', 'new-session', 'desktop', 'mod', 'clipboard'];
+export const KINDS = ['rex-pane', 'herdr-pane', 'new-session', 'desktop', 'mod', 'clipboard'];
 const PICK_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
 const BLOCK_ID = /^block:[0-9a-f-]{36}$/;
+const HERDR_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/;
 const SESSION_ID = /^session:[0-9a-f-]{36}$/;
 const MOD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -36,6 +37,9 @@ function validateTarget(t) {
   if (!KINDS.includes(t.kind)) throw new Error('target.kind is not supported');
   if (t.kind === 'rex-pane') {
     if (typeof t.blockId !== 'string' || !BLOCK_ID.test(t.blockId)) throw new Error('target.blockId is invalid');
+  }
+  if (t.kind === 'herdr-pane') {
+    if (typeof t.herdrId !== 'string' || !HERDR_ID.test(t.herdrId)) throw new Error('target.herdrId is invalid');
   }
   if (t.kind === 'mod' && !isModId(t.modId)) throw new Error('target.modId is invalid');
   if (t.kind === 'rex-pane' || (t.kind === 'new-session' && t.sessionId !== undefined)) {

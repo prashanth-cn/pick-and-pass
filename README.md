@@ -12,7 +12,7 @@ Pick any element or region on a web page, write a prompt, and pass it—with a c
 flowchart LR
     A["1. Pick on page (Alt+Shift+C)"] --> B["2. Type prompt in isolated modal"]
     B --> C["3. Local Bridge (Chrome Native Messaging)"]
-    C --> D["Running session (Claude mod / Rex)"]
+    C --> D["Running session (Claude mod / Rex / Herdr)"]
     C --> E["New terminal session (Claude / Codex / Agy)"]
     C --> F["Clipboard or Claude desktop"]
 ```
@@ -28,7 +28,7 @@ flowchart TD
     Prompt -->|"Chrome Native Messaging (stdio, no sockets)"| Bridge["bridge/host.mjs"]
     Bridge --> Store["Private 0700/0600 pick folder: shot.png, context.json, element.html, attachments"]
     Store --> Mod["Claude Code mod: inbox JSON under cache dir"]
-    Store --> Rex["Rex pane: bracketed paste to verified foreground agent"]
+    Store --> Rex["Rex / Herdr pane: verified foreground agent send"]
     Store --> Launch["New session: 0600 launch token -> terminal -> launch.mjs -> agent CLI argv"]
     Store --> Clip["Clipboard / Claude desktop: copy message and clean up temp file"]
 ```
@@ -43,7 +43,7 @@ flowchart TD
 | Browser | Chrome 120 (or Chromium-based) |
 | Node.js | Node.js 22.2 |
 | Coding agents | Optional: Claude Code 2.1.292 (mod needs 2.1.287+), Codex, or Antigravity (`agy`) |
-| Tools | Optional: Rex (for live pane sends), `just` (`node bridge/install.mjs` works directly) |
+| Tools | Optional: Rex or Herdr (for live pane sends), `just` (`node bridge/install.mjs` works directly) |
 
 Supported browsers: Google Chrome, Chromium, Microsoft Edge, Brave, Vivaldi, Arc.
 
@@ -75,10 +75,10 @@ Then finish in your browser & Claude settings:
 <details>
 <summary>Linux (beta) and Windows (experimental)</summary>
 
-**Linux (beta)** — untested on a real machine; supports the Claude Code mod, new terminal sessions, and Copy to clipboard.
+**Linux (beta)** — tested on Ubuntu (Wayland); supports the Claude Code mod, Herdr live panes, new terminal sessions, and Copy to clipboard.
 ```bash
 # Install Node.js 22+ (example for Debian/Ubuntu; or use your distro package manager / nvm)
-# Optional: install zenity or kdialog (folder picker) and wl-copy or xclip (clipboard)
+# Optional: install zenity or kdialog (folder picker) and wl-copy, xclip or xsel (clipboard)
 git clone https://github.com/prashanth-cn/pick-and-pass.git
 cd pick-and-pass
 node bridge/install.mjs
@@ -113,12 +113,12 @@ node bridge/install.mjs
 
 Agents for new sessions: Claude Code, Codex, Antigravity.
 
-Terminals for new sessions: Rex, iTerm2, Ghostty, kitty, WezTerm, Alacritty, Rio, tmux, Zellij, GNOME Terminal, Konsole, Terminal, x-terminal-emulator, Windows Terminal.
+Terminals for new sessions: Rex, Herdr, iTerm2, Ghostty, Warp, kitty, WezTerm, Alacritty, Rio, Contour, Foot, cmux, tmux, Zellij, Ptyxis, GNOME Console, GNOME Terminal, Konsole, Xfce Terminal, Terminator, Tilix, Terminal, x-terminal-emulator, Windows Terminal.
 
 The model list is: `best`, `opus`, `sonnet`, `haiku`, `fable`, `opus[1m]`, `sonnet[1m]`, `opusplan`.
 The effort list is: `low`, `medium`, `high`, `xhigh`, `max`.
 
-- **Running sessions:** Claude Code mod sessions appear first; Rex panes running Claude Code, Codex, or Antigravity appear next. Pick and Pass never types into non-Rex terminal windows.
+- **Running sessions:** Claude Code mod sessions appear first; Rex and Herdr panes running Claude Code, Codex, or Antigravity appear next. Pick and Pass never types into non-Rex/Herdr terminal windows.
 - **New session:** Pick a recent/open folder or click **Browse…** for the native OS folder picker, then choose the agent, terminal, model, and effort. macOS apps are auto-detected; CLI terminals and agents are discovered on `just install` (tmux and Zellij appear while a session is active; `x-terminal-emulator` is a Linux fallback).
 - **Clipboard & desktop apps:** **Copy to clipboard** works everywhere so you can paste into Cursor, Antigravity, Codex app, or Claude desktop; macOS also offers direct Claude desktop shortcuts.
 
@@ -126,12 +126,14 @@ The effort list is: `low`, `medium`, `high`, `xhigh`, `max`.
 |---|---|---|---|
 | Claude Code session (mod) | yes | yes (beta) | yes (experimental) |
 | Rex pane | yes | untested (`rex` required) | no |
+| Herdr pane | yes (untested) | yes (beta) | no |
 | New session in Rex | yes | untested (`rex` required) | no |
-| New session in Terminal, iTerm2 | yes (untested) | no | no |
-| New session in Ghostty, kitty | yes (untested) | yes (beta) | no |
-| New session in WezTerm, Alacritty, Rio | yes (untested) | yes (beta) | yes (experimental) |
+| New session in Herdr | yes (untested) | yes (beta) | no |
+| New session in Terminal, iTerm2, cmux | yes (untested) | no | no |
+| New session in Ghostty, Warp, kitty | yes (untested) | yes (beta) | no |
+| New session in WezTerm, Alacritty, Rio, Contour | yes (untested) | yes (beta) | yes (experimental) |
 | New session in tmux, Zellij | yes (untested) | yes (beta) | no |
-| New session in GNOME Terminal, Konsole, x-terminal-emulator | no | yes (beta) | no |
+| New session in Foot, Ptyxis, GNOME Console, GNOME Terminal, Konsole, Xfce Terminal, Terminator, Tilix, x-terminal-emulator | no | yes (beta) | no |
 | New session in Windows Terminal | no | no | yes (experimental) |
 | Copy to clipboard | yes | yes (beta) | yes (experimental) |
 | Claude desktop | yes | no | no |
@@ -169,10 +171,9 @@ To uninstall, run `just uninstall` (or `node bridge/uninstall.mjs`) and remove t
 - **Dev dependencies** (installed via `just setup`): `@biomejs/biome` (format/lint) and `playwright` + Chromium (DOM & e2e suites).
 
 ```bash
-# Quick dev setup (macOS)
-brew install node just
-just setup        # runs: npm ci && npx playwright install chromium
-just check        # runs: lint + unit + DOM + e2e tests
+# Quick cross-platform dev setup (macOS, Linux, Windows)
+node scripts/setup.mjs   # or: just setup / npm run setup (Linux: add --with-deps if Chromium lacks system libs)
+just check               # or: npm run check (runs: lint + unit + DOM + e2e tests)
 ```
 
 ### Folder structure
@@ -191,7 +192,7 @@ pick-and-pass/
 
 | Command | What it does |
 |---|---|
-| `just setup` | Install dev dependencies (`npm ci`) and Playwright Chromium |
+| `just setup` | Cross-platform dev setup (`node scripts/setup.mjs`): checks prerequisites, runs `npm ci`, and installs Playwright Chromium |
 | `just fmt` / `just lint` | Format or lint the repo with Biome |
 | `just test` | Run Node unit tests (`tests/unit`) |
 | `just test-dom` | Run Playwright DOM tests (`tests/dom`) |

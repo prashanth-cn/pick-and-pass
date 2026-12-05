@@ -7,7 +7,9 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,6 +29,8 @@ import {
   TERMINAL_JXA,
   terminalList,
   UNSAFE_PATH,
+  warpLaunchDir,
+  warpYaml,
 } from '../../bridge/targets/terminals.mjs';
 import { binEnv, TERMINAL_IDS, TERMINALS, terminalBins } from '../../bridge/terminal-list.mjs';
 
@@ -40,16 +44,26 @@ function makeBin(dir, name, mode = 0o755) {
 test('td-a: TERMINALS ids, names, os, app and bin are exactly the table', () => {
   assert.deepEqual(TERMINALS, [
     { id: 'rex', name: 'Rex', os: ['darwin', 'linux'] },
+    { id: 'herdr', name: 'Herdr', os: ['darwin', 'linux'] },
     { id: 'iterm2', name: 'iTerm2', os: ['darwin'], app: 'iTerm.app' },
     { id: 'ghostty', name: 'Ghostty', os: ['darwin', 'linux'], app: 'Ghostty.app', bin: 'ghostty' },
+    { id: 'warp', name: 'Warp', os: ['darwin', 'linux'], app: 'Warp.app', bin: 'warp-terminal' },
     { id: 'kitty', name: 'kitty', os: ['darwin', 'linux'], app: 'kitty.app', bin: 'kitty' },
     { id: 'wezterm', name: 'WezTerm', os: ['darwin', 'linux', 'win32'], app: 'WezTerm.app', bin: 'wezterm' },
     { id: 'alacritty', name: 'Alacritty', os: ['darwin', 'linux', 'win32'], app: 'Alacritty.app', bin: 'alacritty' },
     { id: 'rio', name: 'Rio', os: ['darwin', 'linux', 'win32'], app: 'Rio.app', bin: 'rio' },
+    { id: 'contour', name: 'Contour', os: ['darwin', 'linux', 'win32'], app: 'Contour.app', bin: 'contour' },
+    { id: 'foot', name: 'Foot', os: ['linux'], bin: 'foot' },
+    { id: 'cmux', name: 'cmux', os: ['darwin'], bin: 'cmux' },
     { id: 'tmux', name: 'tmux', os: ['darwin', 'linux'], bin: 'tmux' },
     { id: 'zellij', name: 'Zellij', os: ['darwin', 'linux'], bin: 'zellij' },
+    { id: 'ptyxis', name: 'Ptyxis', os: ['linux'], bin: 'ptyxis' },
+    { id: 'kgx', name: 'GNOME Console', os: ['linux'], bin: 'kgx' },
     { id: 'gnome-terminal', name: 'GNOME Terminal', os: ['linux'], bin: 'gnome-terminal' },
     { id: 'konsole', name: 'Konsole', os: ['linux'], bin: 'konsole' },
+    { id: 'xfce4-terminal', name: 'Xfce Terminal', os: ['linux'], bin: 'xfce4-terminal' },
+    { id: 'terminator', name: 'Terminator', os: ['linux'], bin: 'terminator' },
+    { id: 'tilix', name: 'Tilix', os: ['linux'], bin: 'tilix' },
     { id: 'terminal', name: 'Terminal', os: ['darwin'], app: 'Terminal.app' },
     { id: 'x-terminal-emulator', name: 'x-terminal-emulator', os: ['linux'], bin: 'x-terminal-emulator' },
     { id: 'wt', name: 'Windows Terminal', os: ['win32'], bin: 'wt' },
@@ -60,21 +74,29 @@ test('td-a: TERMINALS ids, names, os, app and bin are exactly the table', () => 
   );
 });
 
-test('td-b: terminalBins is [tmux, zellij] on darwin; linux CLIs on linux; wezterm, alacritty, rio, wt on win32', () => {
-  assert.deepEqual(terminalBins('darwin'), ['tmux', 'zellij']);
+test('td-b: terminalBins is [cmux, tmux, zellij] on darwin; linux CLIs on linux; wezterm, alacritty, rio, contour, wt on win32', () => {
+  assert.deepEqual(terminalBins('darwin'), ['cmux', 'tmux', 'zellij']);
   assert.deepEqual(terminalBins('linux'), [
     'ghostty',
+    'warp-terminal',
     'kitty',
     'wezterm',
     'alacritty',
     'rio',
+    'contour',
+    'foot',
     'tmux',
     'zellij',
+    'ptyxis',
+    'kgx',
     'gnome-terminal',
     'konsole',
+    'xfce4-terminal',
+    'terminator',
+    'tilix',
     'x-terminal-emulator',
   ]);
-  assert.deepEqual(terminalBins('win32'), ['wezterm', 'alacritty', 'rio', 'wt']);
+  assert.deepEqual(terminalBins('win32'), ['wezterm', 'alacritty', 'rio', 'contour', 'wt']);
 });
 
 test("td-c: binEnv('gnome-terminal') is PAP_GNOME_TERMINAL_BIN", () => {
@@ -166,6 +188,26 @@ test('td-z: zellij counts only when list-sessions has a live (non-EXITED) sessio
   );
   assert.deepEqual(await detectTerminals(mkCtx({ zellij }, { code: 1, stdout: '', stderr: 'no active sessions' })), []);
   assert.deepEqual(await detectTerminals(mkCtx({ zellij }, new Error('timed out'))), []);
+});
+
+test('td-cmux: cmux counts only when ping exits 0', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p2c-cmux-'));
+  const cmux = makeBin(dir, 'cmux');
+  const calls = [];
+  const mkCtx = (reply) => ({
+    platform: 'darwin',
+    config: { appDirs: [], bins: { cmux } },
+    run: async (file, args, opts) => {
+      calls.push({ file, args, opts });
+      if (reply instanceof Error) throw reply;
+      return reply;
+    },
+  });
+  const live = await detectTerminals(mkCtx({ code: 0, stdout: 'pong\n', stderr: '' }));
+  assert.deepEqual(live, [{ id: 'cmux', name: 'cmux', bin: cmux }]);
+  assert.deepEqual(calls[0], { file: cmux, args: ['ping'], opts: { timeoutMs: 1000 } });
+  assert.deepEqual(await detectTerminals(mkCtx({ code: 1, stdout: '', stderr: 'socket closed' })), []);
+  assert.deepEqual(await detectTerminals(mkCtx(new Error('timed out'))), []);
 });
 
 test('td-g: x-terminal-emulator only when no other Linux GUI terminal is found', () => {
@@ -339,6 +381,11 @@ test('tc-d: commandFor gives the exact via, file and args for every row of the t
     file: bins.open,
     args: ['-na', '/Applications/Ghostty.app', '--args', '-e', ...argv],
   });
+  assert.deepEqual(commandFor({ id: 'warp', app: '/Applications/Warp.app' }, { ...base, platform: 'darwin' }), {
+    via: 'run',
+    file: bins.open,
+    args: [`warp://launch/pap-${TOKEN}`],
+  });
   assert.deepEqual(commandFor({ id: 'kitty', app: '/Applications/kitty.app' }, { ...base, platform: 'darwin' }), {
     via: 'run',
     file: bins.open,
@@ -362,6 +409,16 @@ test('tc-d: commandFor gives the exact via, file and args for every row of the t
     file: bins.open,
     args: ['-na', '/Applications/Rio.app', '--args', '-e', ...argv],
   });
+  assert.deepEqual(commandFor({ id: 'contour', app: '/Applications/Contour.app' }, { ...base, platform: 'darwin' }), {
+    via: 'run',
+    file: bins.open,
+    args: ['-na', '/Applications/Contour.app', '--args', '--', ...argv],
+  });
+  assert.deepEqual(commandFor({ id: 'cmux', bin: '/usr/local/bin/cmux' }, { ...base, platform: 'darwin' }), {
+    via: 'run',
+    file: '/usr/local/bin/cmux',
+    args: ['new-workspace', '--command', cmd],
+  });
   for (const platform of ['darwin', 'linux']) {
     assert.deepEqual(commandFor({ id: 'tmux', bin: '/usr/bin/tmux' }, { ...base, platform }), {
       via: 'run',
@@ -378,6 +435,11 @@ test('tc-d: commandFor gives the exact via, file and args for every row of the t
     via: 'detach',
     file: '/usr/bin/ghostty',
     args: ['-e', ...argv],
+  });
+  assert.deepEqual(commandFor({ id: 'warp', bin: '/usr/bin/warp-terminal' }, { ...base, platform: 'linux' }), {
+    via: 'detach',
+    file: '/usr/bin/warp-terminal',
+    args: [`warp://launch/pap-${TOKEN}`],
   });
   assert.deepEqual(commandFor({ id: 'kitty', bin: '/usr/bin/kitty' }, { ...base, platform: 'linux' }), {
     via: 'detach',
@@ -399,6 +461,26 @@ test('tc-d: commandFor gives the exact via, file and args for every row of the t
     file: '/usr/bin/rio',
     args: ['-e', ...argv],
   });
+  assert.deepEqual(commandFor({ id: 'contour', bin: '/usr/bin/contour' }, { ...base, platform: 'linux' }), {
+    via: 'detach',
+    file: '/usr/bin/contour',
+    args: ['--', ...argv],
+  });
+  assert.deepEqual(commandFor({ id: 'foot', bin: '/usr/bin/foot' }, { ...base, platform: 'linux' }), {
+    via: 'detach',
+    file: '/usr/bin/foot',
+    args: ['--', ...argv],
+  });
+  assert.deepEqual(commandFor({ id: 'ptyxis', bin: '/usr/bin/ptyxis' }, { ...base, platform: 'linux' }), {
+    via: 'detach',
+    file: '/usr/bin/ptyxis',
+    args: ['--', ...argv],
+  });
+  assert.deepEqual(commandFor({ id: 'kgx', bin: '/usr/bin/kgx' }, { ...base, platform: 'linux' }), {
+    via: 'detach',
+    file: '/usr/bin/kgx',
+    args: ['--', ...argv],
+  });
   assert.deepEqual(
     commandFor({ id: 'gnome-terminal', bin: '/usr/bin/gnome-terminal' }, { ...base, platform: 'linux' }),
     {
@@ -411,6 +493,24 @@ test('tc-d: commandFor gives the exact via, file and args for every row of the t
     via: 'detach',
     file: '/usr/bin/konsole',
     args: ['-e', ...argv],
+  });
+  assert.deepEqual(
+    commandFor({ id: 'xfce4-terminal', bin: '/usr/bin/xfce4-terminal' }, { ...base, platform: 'linux' }),
+    {
+      via: 'detach',
+      file: '/usr/bin/xfce4-terminal',
+      args: ['-x', ...argv],
+    },
+  );
+  assert.deepEqual(commandFor({ id: 'terminator', bin: '/usr/bin/terminator' }, { ...base, platform: 'linux' }), {
+    via: 'detach',
+    file: '/usr/bin/terminator',
+    args: ['-x', ...argv],
+  });
+  assert.deepEqual(commandFor({ id: 'tilix', bin: '/usr/bin/tilix' }, { ...base, platform: 'linux' }), {
+    via: 'detach',
+    file: '/usr/bin/tilix',
+    args: ['-e', cmd],
   });
   const noSpace = { ...base, node: '/usr/bin/node', launch: '/opt/p2c/launch.mjs', platform: 'linux' };
   assert.deepEqual(commandFor({ id: 'x-terminal-emulator', bin: '/usr/bin/x-terminal-emulator' }, noSpace), {
@@ -440,6 +540,11 @@ test('tc-d: commandFor gives the exact via, file and args for every row of the t
     via: 'detach',
     file: 'C:\\Rio\\rio.exe',
     args: ['-e', winBase.node, winBase.launch, PICK_ID, TOKEN],
+  });
+  assert.deepEqual(commandFor({ id: 'contour', bin: 'C:\\Contour\\contour.exe' }, winBase), {
+    via: 'detach',
+    file: 'C:\\Contour\\contour.exe',
+    args: ['--', winBase.node, winBase.launch, PICK_ID, TOKEN],
   });
   assert.deepEqual(commandFor({ id: 'wt', bin: 'C:\\WindowsApps\\wt.exe' }, winBase), {
     via: 'detach',
@@ -473,9 +578,11 @@ test('tc-f: win32 accepts C:\\Program Files (x86)\\nodejs\\node.exe and refuses 
   }
 });
 
-// Extract the 16-hex launch token from either argv (last arg) or a single command string (last space-delimited word).
+// Extract the 16-hex launch token from argv, warp://launch/pap-<token>, or a single command string.
 const tokenFromArgs = (args) => {
   const last = args.at(-1) ?? '';
+  const warp = /^warp:\/\/launch\/pap-([0-9a-f]{16})$/.exec(last);
+  if (warp) return warp[1];
   return last.trim().split(/\s+/).at(-1);
 };
 
@@ -492,14 +599,16 @@ function startSetup({ platform = 'darwin', apps = ['iTerm.app', 'Terminal.app'],
   if (claude) bins.claude = makeBin(root, 'claude');
   for (const n of cliNames) bins[n] = makeBin(root, n);
   const calls = [];
+  const warpDir = join(root, 'warp-launch');
   const ctx = {
     platform,
+    warpDir,
     config: { appDirs: [appDir], bins, launchWaitMs: 300 },
     now: () => new Date(10000),
     sleep: async () => {},
     run: async (file, args, opts) => {
       calls.push({ via: 'run', file, args, opts });
-      if (args[0] === 'list-sessions') return { code: 0, stdout: '$1\n', stderr: '' };
+      if (args[0] === 'list-sessions' || args[0] === 'ping') return { code: 0, stdout: '$1\n', stderr: '' };
       return { code: 0, stdout: 'ok', stderr: '' };
     },
     spawnDetached: async (file, args) => {
@@ -608,25 +717,37 @@ test('ts-f: for every row of the table, hostile cwd and prompt never appear in a
     ['darwin', 'terminal', { apps: ['Terminal.app'] }],
     ['darwin', 'iterm2', { apps: ['iTerm.app'] }],
     ['darwin', 'ghostty', { apps: ['Ghostty.app'] }],
+    ['darwin', 'warp', { apps: ['Warp.app'] }],
     ['darwin', 'kitty', { apps: ['kitty.app'] }],
     ['darwin', 'wezterm', { apps: ['WezTerm.app'] }],
     ['darwin', 'alacritty', { apps: ['Alacritty.app'] }],
     ['darwin', 'rio', { apps: ['Rio.app'] }],
+    ['darwin', 'contour', { apps: ['Contour.app'] }],
+    ['darwin', 'cmux', { apps: [], cliNames: ['cmux'] }],
     ['darwin', 'tmux', { apps: [], cliNames: ['tmux'] }],
     ['darwin', 'zellij', { apps: [], cliNames: ['zellij'] }],
     ['linux', 'tmux', { apps: [], cliNames: ['tmux'] }],
     ['linux', 'zellij', { apps: [], cliNames: ['zellij'] }],
     ['linux', 'ghostty', { apps: [], cliNames: ['ghostty'] }],
+    ['linux', 'warp', { apps: [], cliNames: ['warp'] }],
     ['linux', 'kitty', { apps: [], cliNames: ['kitty'] }],
     ['linux', 'wezterm', { apps: [], cliNames: ['wezterm'] }],
     ['linux', 'alacritty', { apps: [], cliNames: ['alacritty'] }],
     ['linux', 'rio', { apps: [], cliNames: ['rio'] }],
+    ['linux', 'contour', { apps: [], cliNames: ['contour'] }],
+    ['linux', 'foot', { apps: [], cliNames: ['foot'] }],
+    ['linux', 'ptyxis', { apps: [], cliNames: ['ptyxis'] }],
+    ['linux', 'kgx', { apps: [], cliNames: ['kgx'] }],
     ['linux', 'gnome-terminal', { apps: [], cliNames: ['gnome-terminal'] }],
     ['linux', 'konsole', { apps: [], cliNames: ['konsole'] }],
+    ['linux', 'xfce4-terminal', { apps: [], cliNames: ['xfce4-terminal'] }],
+    ['linux', 'terminator', { apps: [], cliNames: ['terminator'] }],
+    ['linux', 'tilix', { apps: [], cliNames: ['tilix'] }],
     ['linux', 'x-terminal-emulator', { apps: [], cliNames: ['x-terminal-emulator'] }],
     ['win32', 'wezterm', { apps: [], cliNames: ['wezterm'] }],
     ['win32', 'alacritty', { apps: [], cliNames: ['alacritty'] }],
     ['win32', 'rio', { apps: [], cliNames: ['rio'] }],
+    ['win32', 'contour', { apps: [], cliNames: ['contour'] }],
     ['win32', 'wt', { apps: [], cliNames: ['wt'] }],
   ];
   for (const [platform, id, opts] of rows) {
@@ -643,7 +764,7 @@ test('ts-f: for every row of the table, hostile cwd and prompt never appear in a
     const evilPrompt = 'hello \x1b[201~ $(id) world';
     let taken;
     s.ctx.run = async (file, args) => {
-      if (args[0] === 'list-sessions') return { code: 0, stdout: '$1\n', stderr: '' };
+      if (args[0] === 'list-sessions' || args[0] === 'ping') return { code: 0, stdout: '$1\n', stderr: '' };
       s.calls.push({ file, args });
       taken = takeLaunch(s.dir, tokenFromArgs(args), 10000);
       return { code: 0, stdout: 'ok', stderr: '' };
@@ -727,5 +848,59 @@ test('ts-h: model and effort reach the launch file; an unknown model is refused 
     /target\.model is not supported/,
   );
   assert.equal(s.calls.length, 0);
+  assert.deepEqual(readdirSync(s.dir), []);
+});
+
+test('ts-warp: Warp writes 0600 YAML with only shellCommand, cleans it up in finally, finds warp-terminal, and refuses symlinked dir', async () => {
+  assert.equal(warpLaunchDir('darwin', {}, '/Users/u'), '/Users/u/.warp/launch_configurations');
+  assert.equal(warpLaunchDir('linux', {}, '/home/u'), '/home/u/.local/share/warp-terminal/launch_configurations');
+  assert.equal(
+    warpLaunchDir('linux', { XDG_DATA_HOME: '/data' }, '/home/u'),
+    '/data/warp-terminal/launch_configurations',
+  );
+  assert.equal(warpLaunchDir('win32', {}, 'C:\\Users\\u'), null);
+
+  const yaml = warpYaml({ node: '/usr/bin/node', launch: '/opt/pap/launch.mjs', pickId: PICK_ID, token: TOKEN });
+  assert.match(yaml, new RegExp(`^---\\nname: pap-${TOKEN}\\n`));
+  assert.ok(yaml.includes(`- exec: "'/usr/bin/node' '/opt/pap/launch.mjs' ${PICK_ID} ${TOKEN}"`));
+
+  // Linux findTerminals resolves Warp when config.bins has 'warp-terminal' (from install's whichAll)
+  const s = startSetup({ platform: 'linux', apps: [], cliNames: ['warp-terminal'] });
+  assert.deepEqual(
+    findTerminals('linux', { bins: { 'warp-terminal': s.bins['warp-terminal'] } }).map((t) => t.id),
+    ['warp'],
+  );
+
+  // start() writes 0600 pap-<token>.yaml, launches warp-terminal with warp://launch/pap-<token>, then removes the YAML
+  let seenYaml;
+  let seenMode;
+  s.ctx.spawnDetached = async (file, args) => {
+    const tok = tokenFromArgs(args);
+    const yamlPath = join(s.ctx.warpDir, `pap-${tok}.yaml`);
+    seenYaml = readFileSync(yamlPath, 'utf8');
+    seenMode = lstatSync(yamlPath).mode & 0o777;
+    s.calls.push({ file, args });
+    takeLaunch(s.dir, tok, 10000);
+  };
+  const r = await start(
+    s.ctx,
+    { kind: 'new-session', terminal: 'warp', cwd: s.cwd },
+    { text: 'secret prompt', dir: s.dir, pickId: PICK_ID },
+  );
+  assert.equal(r.detail, 'Started Claude in proj (Warp)');
+  assert.equal(seenMode, 0o600);
+  assert.ok(!seenYaml.includes('secret prompt'));
+  assert.ok(!seenYaml.includes(s.cwd));
+  assert.deepEqual(readdirSync(s.ctx.warpDir), []);
+  assert.deepEqual(readdirSync(s.dir), []);
+
+  // Refuses a symlinked launch_configurations directory
+  const linkDir = join(s.root, 'warp-link');
+  symlinkSync(s.ctx.warpDir, linkDir);
+  s.ctx.warpDir = linkDir;
+  await assert.rejects(
+    start(s.ctx, { kind: 'new-session', terminal: 'warp', cwd: s.cwd }, { text: 'hi', dir: s.dir, pickId: PICK_ID }),
+    /launch_configurations is a symlink/,
+  );
   assert.deepEqual(readdirSync(s.dir), []);
 });

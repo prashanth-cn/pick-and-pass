@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { agentList, detectAgents } from './agent-list.mjs';
-import { claudeUsable } from './claude-bin.mjs';
+import { binUsable, claudeUsable } from './claude-bin.mjs';
 import { loadConfig, VERSION } from './config.mjs';
 import { PICK_FOLDER_TIMEOUT_MS, pickFolder } from './folder-picker.mjs';
 import { sweepLaunches } from './launch-file.mjs';
@@ -23,6 +23,12 @@ const ERROR_CLASSES = [
   [/^rex not found$/, 'rex not found'],
   [/^rex \S+ failed: /, 'rex failed'],
   [/^rex \S+ returned text that is not JSON$/, 'rex output is not JSON'],
+  [/^herdr not found$/, 'herdr not found'],
+  [/^herdr \S+ failed: /, 'herdr failed'],
+  [/^herdr \S+ returned text that is not JSON$/, 'herdr output is not JSON'],
+  [/^That Herdr terminal id is not valid\.$/, 'herdr id invalid'],
+  [/^That Herdr terminal is no longer running /, 'herdr not running agent'],
+  [/^The agent in that Herdr terminal is waiting /, 'herdr blocked'],
   [/ is not available on this computer\.$/, 'terminal not available'],
   [/^Could not open the folder picker\.$/, 'folder picker failed'],
   [/^No folder picker found /, 'folder picker missing'],
@@ -67,6 +73,7 @@ async function dispatch(req, ctx) {
         home: config.home,
         terminals: [
           ...(existsSync(config.bins.rex) ? [{ id: 'rex', name: 'Rex' }] : []),
+          ...(binUsable(config.bins.herdr) ? [{ id: 'herdr', name: 'Herdr' }] : []),
           ...terminalList(await detectTerminals(ctx)),
         ],
         agents: agentList(detectAgents(config.bins)),
