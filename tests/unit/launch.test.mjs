@@ -182,8 +182,6 @@ test('ln-j: launch starts codex and agy with verified CLI flags and strips contr
       'gpt-5.3-codex',
       '-c',
       'model_reasoning_effort="high"',
-      '--add-dir',
-      s.dir,
       '-i',
       join(s.dir, 'shot.png'),
       '--',

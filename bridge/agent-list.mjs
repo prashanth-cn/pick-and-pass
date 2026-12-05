@@ -27,10 +27,10 @@ export const AGENTS = [
     models: ['gpt-5.3-codex', 'gpt-5.2-codex', 'gpt-5.2', 'o3', 'o4-mini'],
     efforts: ['low', 'medium', 'high', 'xhigh'],
     buildArgv({ model, effort, prompt, dir, hasShot }) {
+      // Omit --add-dir: Codex treats it as an additional writable root and exits 1 in untrusted (read-only) folders.
       return [
         ...(model ? ['-m', model] : []),
         ...(effort ? ['-c', `model_reasoning_effort="${effort}"`] : []),
-        ...(dir ? ['--add-dir', dir] : []),
         ...(dir && hasShot ? ['-i', join(dir, 'shot.png')] : []),
         '--',
         prompt,

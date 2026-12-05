@@ -140,11 +140,10 @@ test('ag-e2e-a: prompt lists Claude Code, Codex and Antigravity; switching agent
   });
   assert.equal(codexCalls[0].cwd, workDir);
   assert.deepEqual(codexCalls[0].argv.slice(0, 4), ['-m', 'gpt-5.3-codex', '-c', 'model_reasoning_effort="high"']);
-  assert.equal(codexCalls[0].argv[4], '--add-dir');
-  assert.equal(codexCalls[0].argv[6], '-i');
-  assert.ok(codexCalls[0].argv[7].endsWith('/shot.png'));
-  assert.equal(codexCalls[0].argv[8], '--');
-  assert.ok(codexCalls[0].argv[9].startsWith('inspect card\n\n<picked-element'));
+  assert.equal(codexCalls[0].argv[4], '-i');
+  assert.ok(codexCalls[0].argv[5].endsWith('/shot.png'));
+  assert.equal(codexCalls[0].argv[6], '--');
+  assert.ok(codexCalls[0].argv[7].startsWith('inspect card\n\n<picked-element'));
 
   // Next pick remembers codex, then switch to Antigravity (agy).
   const frame2 = await pickCard();

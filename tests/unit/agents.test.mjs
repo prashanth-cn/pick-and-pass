@@ -29,18 +29,7 @@ test('ag-a: AGENTS defines claude, codex and agy with verified CLI argv shapes',
   ]);
   assert.deepEqual(
     agentById('codex').buildArgv({ model: 'gpt-5.3-codex', effort: 'high', prompt: 'hi', dir: '/p/1', hasShot: true }),
-    [
-      '-m',
-      'gpt-5.3-codex',
-      '-c',
-      'model_reasoning_effort="high"',
-      '--add-dir',
-      '/p/1',
-      '-i',
-      '/p/1/shot.png',
-      '--',
-      'hi',
-    ],
+    ['-m', 'gpt-5.3-codex', '-c', 'model_reasoning_effort="high"', '-i', '/p/1/shot.png', '--', 'hi'],
   );
   assert.deepEqual(
     agentById('agy').buildArgv({ model: 'gemini-4-neon-high', effort: 'medium', prompt: 'hi', dir: '/p/1' }),
