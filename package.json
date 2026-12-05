@@ -6,6 +6,19 @@
   "engines": {
     "node": ">=22.2"
   },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "fmt": "biome format --write .",
+    "lint": "biome ci .",
+    "test": "node --test \"tests/unit/**/*.test.mjs\"",
+    "test:dom": "node --test --test-timeout=60000 \"tests/dom/**/*.test.mjs\"",
+    "e2e": "node --test --test-timeout=120000 \"tests/e2e/**/*.test.mjs\"",
+    "check": "npm run lint && npm test && npm run test:dom && npm run e2e",
+    "icons": "node scripts/icons.mjs",
+    "package": "node scripts/package.mjs",
+    "install:bridge": "node bridge/install.mjs",
+    "uninstall:bridge": "node bridge/uninstall.mjs"
+  },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "playwright": "1.65.1"

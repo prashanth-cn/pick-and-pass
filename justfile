@@ -9,9 +9,9 @@ default:
 
 # --- develop ---
 
-# Once: install the packages and the Playwright Chromium the DOM and e2e tests use
-setup:
-    npm ci && npx playwright install chromium
+# Once: check prerequisites, install npm dev dependencies and Playwright Chromium (cross-platform)
+setup *args:
+    node scripts/setup.mjs "$@"
 
 # Format the code
 fmt:
@@ -41,7 +41,7 @@ e2e:
 check:
     npx biome ci . && just test && just test-dom && just e2e
 
-# Copy the bridge to ~/Library/Application Support/pick-and-pass, register the native messaging host, print the setup steps (owner only; builders never run this)
+# Copy the bridge to the OS app folder, register the native messaging host, print the setup steps (owner only; builders never run this)
 install:
     node bridge/install.mjs
 

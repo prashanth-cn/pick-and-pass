@@ -2,15 +2,15 @@
 
 ## Setup
 
-You need Node.js 22.2 or newer and [just](https://github.com/casey/just). The owner develops on macOS. The Linux and Windows code has unit tests with a fake platform, and the owner has not run it on a real machine.
+You need Node.js 22.2 or newer. [just](https://github.com/casey/just) is optional (`npm run ...` and `node scripts/setup.mjs` work on macOS, Linux, and Windows without `just`).
 
-1. Run `just setup` to install the packages and the Playwright Chromium.
-2. Run `just check` to confirm that everything passes.
+1. Run `node scripts/setup.mjs` (or `just setup` / `npm run setup`) to check prerequisites, install dev dependencies, and install Playwright Chromium. On a fresh Linux machine missing browser shared libraries, pass `--with-deps`.
+2. Run `just check` (or `npm run check`) to confirm that lint and all test suites pass.
 
 ## Recipes
 
 - `just default`: List the recipes
-- `just setup`: Once: install the packages and the Playwright Chromium the DOM and e2e tests use
+- `just setup`: Once: check prerequisites, install npm dev dependencies and Playwright Chromium (`node scripts/setup.mjs`; supports `--dry-run`, `--with-deps`, `--skip-playwright`, `--install-bridge`, `--check`)
 - `just fmt`: Format the code
 - `just lint`: Lint the code
 - `just test`: Unit tests (logic)
