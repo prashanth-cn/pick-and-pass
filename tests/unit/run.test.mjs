@@ -46,3 +46,12 @@ test('run-g: runAttached passes the exit code on and runs in cwd', async () => {
   );
   assert.deepEqual(r, { code: 7 });
 });
+
+test('run-h: detachOutput resolves on parent exit without waiting on a forked background child', async () => {
+  const t0 = Date.now();
+  const script =
+    "const {spawn}=require('child_process');const c=spawn(process.execPath,['-e','setTimeout(()=>{},3000)'],{detached:true,stdio:'ignore'});c.unref();process.exit(0);";
+  const r = await run(process.execPath, ['-e', script], { input: 'hello', timeoutMs: 3000, detachOutput: true });
+  assert.deepEqual(r, { code: 0, stdout: '', stderr: '' });
+  assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
+});

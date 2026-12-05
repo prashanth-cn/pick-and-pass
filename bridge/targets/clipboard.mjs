@@ -20,16 +20,18 @@ export async function copyText(ctx, { text, dir }) {
     ]) {
       let r;
       try {
-        r = await ctx.run(bin, args, { input: text });
+        r = await ctx.run(bin, args, { input: text, detachOutput: true });
       } catch (err) {
         if (err.code === 'ENOENT') continue;
         throw err;
       }
       if (r.code !== 0)
         throw new Error(
-          `Could not copy to the clipboard: ${String(r.stderr ?? '')
-            .trim()
-            .slice(0, 300)}`,
+          `Could not copy to the clipboard: ${
+            String(r.stderr ?? '')
+              .trim()
+              .slice(0, 300) || `exit code ${r.code}`
+          }`,
         );
       return;
     }

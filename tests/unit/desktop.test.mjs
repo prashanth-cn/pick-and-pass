@@ -16,7 +16,7 @@ function setup(results = [], onCall) {
     return results[calls.length - 1] ?? { code: 0, stdout: 'ok', stderr: '' };
   };
   const dir = mkdtempSync(join(tmpdir(), 'p2c-desk-'));
-  return { calls, dir, ctx: { run, config: { bins, desktopApp: tmpdir() } } };
+  return { calls, dir, ctx: { platform: 'darwin', run, config: { bins, desktopApp: tmpdir() } } };
 }
 
 test('desk-a: exact osascript and open argv; message.txt is 0600 and deleted after send', async () => {

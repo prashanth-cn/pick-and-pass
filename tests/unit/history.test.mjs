@@ -85,11 +85,14 @@ test('hist-c: pruneSelect by days, by count, by bytes, and orphan picks', () => 
   });
 });
 
-test('hist-h: README states what history keeps', () => {
+test('hist-h: README and privacy policy state what history keeps', () => {
   const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
+  const privacy = readFileSync(new URL('../../docs/privacy.md', import.meta.url), 'utf8');
+  assert.match(readme, /local browser history \(IndexedDB\) is optional and deletable anytime/i);
+  assert.ok(readme.includes('docs/privacy.md'));
   assert.ok(
-    readme.includes(
-      'History stays in this browser profile (IndexedDB): prompts, targets, the page address, thumbnails, screenshots and the picked page data. It keeps 30 days by default (1 to 365), at most 500 sends and 200 MB. Turn it off in the options (new sends are then not kept; kept ones still expire after the set days), or delete entries on the history page.',
+    privacy.includes(
+      'It is kept for 30 days by default (you can set 1 to 365), at most 500 sends and 200 MB. You can turn history off on the options page and delete entries on the history page.',
     ),
   );
 });

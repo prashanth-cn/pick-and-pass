@@ -276,6 +276,7 @@ let hp;
 const openHistory = async () => {
   hp ??= await h.context.newPage();
   await hp.goto(`chrome-extension://${h.extensionId}/history.html`);
+  await hp.bringToFront();
   await hp.waitForFunction(() => document.querySelector('#content').getAttribute('aria-busy') === 'false');
   return hp;
 };
@@ -788,9 +789,9 @@ test('page-o: re-renders read each thumbnail once', async () => {
     };
   });
   await reloadHistory();
-  await hp.waitForTimeout(400);
+  await hp.waitForFunction(() => document.querySelectorAll('.thumb img').length === 2);
   await reloadHistory();
-  await hp.waitForTimeout(400);
+  await hp.waitForFunction(() => document.querySelectorAll('.thumb img').length === 2);
   assert.equal(await hp.evaluate(() => window.__gets), 0);
   assert.equal(await hp.locator('.thumb img').count(), 2);
 });

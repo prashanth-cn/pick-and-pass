@@ -1,7 +1,38 @@
 import { execFile, spawn } from 'node:child_process';
 
 // The only place the bridge starts another program: argv array, no shell.
-export function run(file, args, { input, timeoutMs = 5000 } = {}) {
+// detachOutput: ignore stdout/stderr and resolve on parent exit so clipboard daemons (wl-copy, xclip) that fork and
+// keep serving selections never hold pipes open until timeoutMs.
+export function run(file, args, { input, timeoutMs = 5000, detachOutput = false } = {}) {
+  if (detachOutput) {
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const child = spawn(file, args, { stdio: ['pipe', 'ignore', 'ignore'] });
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        try {
+          child.kill('SIGKILL');
+        } catch {}
+        reject(new Error(`${file} could not run: timed out`));
+      }, timeoutMs);
+      child.once('error', (err) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        reject(Object.assign(new Error(`${file} could not run: ${err.message}`), { code: err.code }));
+      });
+      child.once('exit', (code, signal) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (code === null) reject(new Error(`${file} could not run: killed by ${signal}`));
+        else resolve({ code, stdout: '', stderr: '' });
+      });
+      child.stdin.on('error', () => {});
+      child.stdin.end(input);
+    });
+  }
   return new Promise((resolve, reject) => {
     const child = execFile(
       file,

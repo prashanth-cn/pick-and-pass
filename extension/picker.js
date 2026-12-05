@@ -580,7 +580,8 @@
     if (src) info.imageUrl = imageLabel(src);
     // The image is fetched while the pick is staged; it follows as its own message so the prompt never waits for it.
     const imagePromise = src ? captureImage(src) : undefined;
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    // Two frames plus a short compositor beat so the overlay-free frame is committed before captureVisibleTab (Linux/Wayland).
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50))));
     if (removed) return;
     let reply;
     try {
@@ -948,7 +949,8 @@
     setCue(false);
     outline.style.display = 'none';
     label.style.display = 'none';
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    // Two frames plus a short compositor beat so the overlay-free frame is committed before captureVisibleTab (Linux/Wayland).
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50))));
     let reply;
     try {
       reply = await chrome.runtime.sendMessage(info);

@@ -48,7 +48,9 @@ async function waitFor(fn, { timeout = 5000, what = 'condition' } = {}) {
 async function startPicker(base) {
   const t0 = Date.now();
   await h.sw.evaluate(async (pattern) => {
-    const [tab] = await chrome.tabs.query({ url: pattern });
+    const [tab] = (await chrome.tabs.query({ url: pattern, active: true })).length
+      ? await chrome.tabs.query({ url: pattern, active: true })
+      : await chrome.tabs.query({ url: pattern });
     await startPicker(tab.id);
   }, `${base}/*`);
   return Date.now() - t0;
@@ -1925,8 +1927,10 @@ test('cue-a: starting pick mode shows the viewport shimmer border and picking hi
 test('resize-a: dragging the bottom-right corner resizes the modal, persists size, and grip double-click resets it', async () => {
   await clearAnchor();
   const page = await glowPage();
+  await page.setViewportSize({ width: 1280, height: 800 });
   try {
     const { frame } = await pickCard(page, server.url);
+    await page.waitForTimeout(200);
     const [l0, t0, w0, h0] = await dialogOf(page);
     const ta0 = await frame.locator('#prompt').boundingBox();
     const x = l0 + w0 - 4;
@@ -1950,6 +1954,7 @@ test('resize-a: dragging the bottom-right corner resizes the modal, persists siz
     await closePrompt(page, frame);
 
     const again = await glowPage();
+    await again.setViewportSize({ width: 1280, height: 800 });
     try {
       const second = await pickCard(again, server.url);
       const [l2, t2, w2, h2] = await dialogOf(again);

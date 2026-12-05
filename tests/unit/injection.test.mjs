@@ -498,6 +498,7 @@ test('inj-g: the desktop message.txt holds the built message: one block, no esca
     const text = build(base({ url: `https://e.com/${evil}` }), prompt);
     let seen;
     const ctx = {
+      platform: 'darwin',
       run: async (file, args) => {
         if (file === 'osascript') seen = readFileSync(join(dir, 'message.txt'), 'utf8');
         if (file === 'open' && args[0]?.startsWith('claude://code/new?q='))

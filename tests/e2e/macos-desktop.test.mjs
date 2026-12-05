@@ -7,6 +7,8 @@ import { makeFakeRex } from '../fixtures/fake-rex-setup.mjs';
 import { launchWithExtension } from './harness.mjs';
 import { startServer } from './server.mjs';
 
+const IS_DARWIN = process.platform === 'darwin';
+
 let h;
 let server;
 let page;
@@ -46,6 +48,7 @@ async function pickCard(p) {
 }
 
 before(async () => {
+  if (!IS_DARWIN) return;
   dir = mkdtempSync(join(tmpdir(), 'p2c-desk-e2e-'));
   p2cHome = join(dir, 'home');
   mkdirSync(p2cHome, { recursive: true });
@@ -57,8 +60,7 @@ before(async () => {
     chmodSync(f, 0o755);
     return f;
   };
-  const snapScript = `"${process.execPath}" -e 'const fs=require("fs");const f=process.argv[1];if(!f){console.log("${join(dir, 'picked-dir')}");process.exit(0);}fs.copyFileSync(f,process.argv[2]);fs.writeFileSync(process.argv[3],String(fs.statSync(f).mode&0o777));' "$5" "${join(dir, 'seen-message.txt')}" "${join(dir, 'seen-mode.txt')}"\n`;
-  mkdirSync(join(dir, 'picked-dir'), { recursive: true });
+  const snapScript = `"${process.execPath}" -e 'const fs=require("fs");const f=process.argv[1];fs.copyFileSync(f,process.argv[2]);fs.writeFileSync(process.argv[3],String(fs.statSync(f).mode&0o777));' "$5" "${join(dir, 'seen-message.txt')}" "${join(dir, 'seen-mode.txt')}"\n`;
   const fake = makeFakeRex();
   server = await startServer();
   h = await launchWithExtension({
@@ -81,7 +83,9 @@ after(async () => {
   await server?.close();
 });
 
-test('desk-d: choosing desktop logs both calls and shows "Copied. Paste in Claude with Cmd+V"', async () => {
+test('desk-d: choosing desktop logs both calls and shows "Copied. Paste in Claude with Cmd+V"', {
+  skip: !IS_DARWIN && 'Claude desktop target is macOS-only',
+}, async () => {
   const frame = await pickCard(page);
   assert.deepEqual(
     await frame.$$eval('#target optgroup', (gs) => gs.map((g) => g.label)).then((l) => l.at(-1)),
@@ -117,7 +121,9 @@ test('desk-d: choosing desktop logs both calls and shows "Copied. Paste in Claud
   await waitFor(() => !promptFrame(page), { timeout: 3000, what: 'iframe to close' });
 });
 
-test('desk-e: choosing desktop-link opens claude://code/new?q=..., hides submit, and preselects desktop-link next', async () => {
+test('desk-e: choosing desktop-link opens claude://code/new?q=..., hides submit, and preselects desktop-link next', {
+  skip: !IS_DARWIN && 'Claude desktop target is macOS-only',
+}, async () => {
   const frame = await pickCard(page);
   await frame.locator('#target').selectOption('desktop-link');
   assert.equal(await frame.locator('#submit').evaluate((e) => e.parentElement.hidden), true);
@@ -139,22 +145,4 @@ test('desk-e: choosing desktop-link opens claude://code/new?q=..., hides submit,
   assert.equal(await again.locator('#target').inputValue(), 'desktop-link');
   await again.locator('#close').click();
   await waitFor(() => !promptFrame(page), { timeout: 3000, what: 'iframe to close' });
-});
-
-test('clip-e2e: Copy to clipboard copies text without opening Claude desktop; Browse selects picked folder', async () => {
-  const openBefore = logOf('open.log').length;
-  const frame = await pickCard(page);
-  await frame.locator('#target').selectOption('new-session');
-  await frame.locator('#pick-folder').click();
-  await frame.waitForFunction(
-    (want) => document.querySelector('#folder-select').value === want,
-    join(dir, 'picked-dir'),
-  );
-  await frame.locator('#target').selectOption('clipboard');
-  assert.equal(await frame.locator('#submit').evaluate((e) => e.parentElement.hidden), true);
-  await frame.locator('#prompt').fill('copy this anywhere');
-  await frame.locator('#prompt').press('Enter');
-  await frame.waitForFunction(() => document.querySelector('#status').textContent === 'Copied to clipboard.');
-  assert.equal(logOf('open.log').length, openBefore);
-  assert.ok(readFileSync(join(dir, 'seen-message.txt'), 'utf8').startsWith('copy this anywhere\n\n<picked-element'));
 });

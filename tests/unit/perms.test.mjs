@@ -59,7 +59,7 @@ test('perm-a: after stage, attach, desktop message.txt and a mod send in a temp 
     return { code: 0, stdout: 'ok', stderr: '' };
   };
   const config = { home, ackTimeoutMs: 300, bins: { osascript: 'osascript', open: 'open' }, desktopApp: tmpdir() };
-  await sendTo({ run, config }, { kind: 'desktop' }, { text: 'hi', dir });
+  await sendTo({ platform: 'darwin', run, config }, { kind: 'desktop' }, { text: 'hi', dir });
   assert.ok(
     duringDesktop.some(([rel]) => rel === `picks/${pickId}/message.txt`),
     'desktop message.txt was seen during osascript',
