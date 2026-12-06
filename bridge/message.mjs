@@ -60,6 +60,35 @@ function sceneLine(s) {
   return '';
 }
 
+const FW_LABEL = { react: 'React', vue: 'Vue', svelte: 'Svelte', angular: 'Angular', astro: 'Astro' };
+
+function formatLoc(file, line, col) {
+  if (!file) return '';
+  if (line && col) return `${file}:${line}:${col}`;
+  if (line) return `${file}:${line}`;
+  return file;
+}
+
+function componentLines(c) {
+  if (!c || typeof c !== 'object') return [];
+  const label = FW_LABEL[c.framework];
+  if (!label || !c.name) return [];
+  const out = [`component: ${field(`${c.name} (${label})`, 200)}`];
+  const loc = formatLoc(c.file, c.line, c.col);
+  if (loc) out.push(`source: ${field(loc, 340)}`);
+  if (Array.isArray(c.stack) && c.stack.length > 1) {
+    const chain = c.stack
+      .slice(0, 8)
+      .map((f) => {
+        const floc = formatLoc(f.file, f.line);
+        return floc ? `${f.name} (${floc})` : String(f.name);
+      })
+      .join(' ← ');
+    out.push(`component stack: ${field(chain, 500)}`);
+  }
+  return out;
+}
+
 export function buildMessage({ prompt, ctx, dir }) {
   const w = Math.round(ctx.rect.width);
   const h = Math.round(ctx.rect.height);
@@ -74,6 +103,7 @@ export function buildMessage({ prompt, ctx, dir }) {
           200,
         )
       : `size: ${w}x${h} css px${clipped}`,
+    ...(ctx.component ? componentLines(ctx.component) : []),
     ...(ctx.canvas ? [canvasLine(ctx.canvas)] : []),
     ...(ctx.scene && sceneLine(ctx.scene) ? [`object: ${field(sceneLine(ctx.scene), 300)}`] : []),
     `screenshot: ${field(`${dir}/shot.png`, 600)}`,
@@ -81,7 +111,8 @@ export function buildMessage({ prompt, ctx, dir }) {
   if (ctx.frame) lines.splice(3, 0, `frame: ${field(ctx.frame.selectors.join(' then '), 300, { keepGt: true })}`);
   if (ctx.files?.original) lines.push(`original image: ${field(`${dir}/${ctx.files.original}`, 600)}`);
   if (ctx.files?.html) lines.push(`html: ${field(`${dir}/element.html`, 600)}`);
-  if (ctx.styles || ctx.text) lines.push(`styles and text: ${field(`${dir}/context.json`, 600)}`);
+  if (ctx.styles || ctx.text || ctx.component?.props)
+    lines.push(`styles and text: ${field(`${dir}/context.json`, 600)}`);
   lines.push('</picked-element>');
   if (ctx.attachments?.length) {
     lines.push(

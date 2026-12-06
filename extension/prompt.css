@@ -157,6 +157,31 @@ body {
   min-width: 0;
 }
 
+.preview-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.component-badge {
+  display: inline-block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 11px / 1.3 var(--font-mono);
+  color: var(--fg);
+  background: var(--control);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+
+.component-badge[hidden] {
+  display: none;
+}
+
 #thumb {
   height: 26px;
   max-width: 88px;

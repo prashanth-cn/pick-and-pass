@@ -5,6 +5,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const submitBox = $('submit');
 const sceneBox = $('scene');
+const componentBox = $('component');
 const daysInput = $('days');
 const daysNote = $('days-note');
 const historyBox = $('history');
@@ -210,6 +211,8 @@ submitBox.addEventListener('change', () => chrome.storage.local.set({ submit: su
 
 sceneBox.addEventListener('change', () => chrome.storage.local.set({ sceneAdapters: sceneBox.checked }));
 
+componentBox.addEventListener('change', () => chrome.storage.local.set({ componentInspector: componentBox.checked }));
+
 daysInput.addEventListener('change', async () => {
   const n = Number(daysInput.value);
   if (!Number.isInteger(n) || n < 1 || n > 30) {
@@ -266,11 +269,13 @@ async function init() {
     submit: true,
     retentionDays: 7,
     sceneAdapters: true,
+    componentInspector: true,
     historyOn: true,
     historyDays: 30,
   });
   submitBox.checked = saved.submit;
   sceneBox.checked = saved.sceneAdapters;
+  componentBox.checked = saved.componentInspector;
   daysInput.value = saved.retentionDays;
   historyBox.checked = saved.historyOn;
   historyDays.value = saved.historyDays;

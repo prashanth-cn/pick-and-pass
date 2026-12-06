@@ -566,13 +566,13 @@
       // A canvas with no content area or no backing store has no canvas coordinates (they would be Infinity or NaN).
       if (box.cssWidth > 0 && box.cssHeight > 0 && box.width > 0 && box.height > 0) info.canvas = box;
     }
-    // The service worker asks the page's own chart library what is at this point (top document only).
-    if (el.ownerDocument === document && (el.localName === 'canvas' || el.closest?.('svg'))) {
-      // The click point (top-window css px) for a plain click; the region's centre (a drag region or a smart box's
-      // centre, r) otherwise, and the element's centre for a key press. rect lets the page check the point is on el.
+    // The service worker asks the page's own chart library / framework what is at this point (top document only).
+    if (el.ownerDocument === document) {
       const at = !dragged && point ? point : { x: r.left + r.width / 2, y: r.top + r.height / 2 };
       const er = rectOf(el);
-      info.sceneAt = { x: at.x, y: at.y, rect: { x: er.left, y: er.top, width: er.width, height: er.height } };
+      const loc = { x: at.x, y: at.y, rect: { x: er.left, y: er.top, width: er.width, height: er.height } };
+      info.componentAt = loc;
+      if (el.localName === 'canvas' || el.closest?.('svg')) info.sceneAt = loc;
     }
     if (el.ownerDocument !== document) {
       info.frame = { selectors: frameChain(el).map(cssSelector), url: el.ownerDocument.location.href };

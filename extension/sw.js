@@ -7,8 +7,10 @@ importScripts(
   'lib/imagewait.js',
   'lib/segment.js',
   'lib/scene.js',
+  'lib/component.js',
   'lib/history.js',
   'scene-main.js',
+  'component-main.js',
 );
 
 const HOST = 'com.pick_and_pass.bridge';
@@ -16,8 +18,17 @@ const NATIVE_TIMEOUT_MS = 15000;
 const NATIVE_SEND_TIMEOUT_MS = 35000; // a send to Rex can take the host up to 25 s; it stops pasting by then
 // The picker's fetch gives up after 3 s; this leaves room for encoding and the message hop.
 const IMAGE_WAIT_MS = 4500;
-const { cropRect, fitWithin, toBase64, guardImage, nativeError, createImageWaits, smartBox, cleanScene } =
-  globalThis.P2C;
+const {
+  cropRect,
+  fitWithin,
+  toBase64,
+  guardImage,
+  nativeError,
+  createImageWaits,
+  smartBox,
+  cleanScene,
+  cleanComponent,
+} = globalThis.P2C;
 const { sendStatus, storedPick, pickBytes, openDb, savePick, getPick, deletePick, addSend, prune, pickUnused } =
   globalThis.P2C;
 const { getSend, restagePick, cutLabel, targetLabel, basename } = globalThis.P2C;
@@ -61,6 +72,48 @@ async function sceneFor(tabId, at) {
     run.catch(() => {});
     try {
       return cleanScene((await Promise.race([run, late]))?.[0]?.result);
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+// What the page's frontend framework (React/Vue/Svelte/Angular/Astro) says owns the picked element, or undefined.
+// Only the selector, optional same-origin frame selectors and fallback point/rect go to the page, never the prompt.
+async function componentFor(tabId, info) {
+  if (!info || typeof info.selector !== 'string') return undefined;
+  const frameSelectors = Array.isArray(info.frame?.selectors) ? info.frame.selectors : null;
+  const at = info.componentAt;
+  const safeAt =
+    !frameSelectors &&
+    at &&
+    isCoord(at.x) &&
+    isCoord(at.y) &&
+    at.rect &&
+    ['x', 'y', 'width', 'height'].every((k) => isCoord(at.rect[k]))
+      ? {
+          x: at.x,
+          y: at.y,
+          rect: { x: at.rect.x, y: at.rect.y, width: at.rect.width, height: at.rect.height },
+        }
+      : null;
+  try {
+    if (!(await chrome.storage.local.get({ componentInspector: true })).componentInspector) return undefined;
+    let timer;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(resolve, SCENE_TIMEOUT_MS);
+    });
+    const run = chrome.scripting.executeScript({
+      target: { tabId, frameIds: [0] },
+      world: 'MAIN',
+      func: p2cComponent,
+      args: [info.selector, frameSelectors, safeAt],
+    });
+    run.catch(() => {});
+    try {
+      return cleanComponent((await Promise.race([run, late]))?.[0]?.result);
     } finally {
       clearTimeout(timer);
     }
@@ -352,6 +405,7 @@ pruneHistory();
 // Crops the screenshot, stages it through the bridge and records the pick for the prompt page.
 async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
   const scenePromise = sceneFor(tabId, sceneAt);
+  const componentPromise = componentFor(tabId, info);
   const bitmap = await createImageBitmap(await (await fetch(shotUrl)).blob());
   let crop;
   let png;
@@ -367,6 +421,7 @@ async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
   const rest = (info.html?.length ?? 0) + (info.text?.length ?? 0) + JSON.stringify(info.styles ?? {}).length;
   const image = await imagePromise;
   const scene = await scenePromise;
+  const component = await componentPromise;
   const pick = {
     url: info.url,
     selector: info.selector,
@@ -379,6 +434,7 @@ async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
     regionSource: info.regionSource,
     canvas: info.canvas,
     scene,
+    component,
     frame: info.frame,
     shotPng,
     html: info.html,
@@ -396,6 +452,16 @@ async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
     pickId: staged.pickId,
     thumb: `data:image/jpeg;base64,${toBase64(await thumbBlob.arrayBuffer())}`,
     size: { width: Math.round(info.rect.width), height: Math.round(info.rect.height) },
+    ...(component
+      ? {
+          component: {
+            framework: component.framework,
+            name: component.name,
+            ...(component.file ? { file: component.file } : {}),
+            ...(component.line ? { line: component.line } : {}),
+          },
+        }
+      : {}),
     nonce: info.nonce, // the secret of the prompt frame (survives a worker restart); never sent to a page or the prompt
     token: info.token, // the picker's name for this pick; a cancel from it carries the same
   };
@@ -657,7 +723,10 @@ const handlers = {
     }
     const target = resendTarget(msg.target);
     const submit = target.kind === 'new-session' || target.kind === 'herdr-pane' || msg.submit === true;
-    const staged = await native({ op: 'stage', pick: restagePick(stored.pick, { cleanScene, guardImage }) });
+    const staged = await native({
+      op: 'stage',
+      pick: restagePick(stored.pick, { cleanScene, cleanComponent, guardImage }),
+    });
     let reply;
     let failure;
     try {

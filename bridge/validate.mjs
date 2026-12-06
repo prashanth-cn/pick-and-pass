@@ -132,6 +132,47 @@ function validateScene(s) {
   if (!ok) throw new Error('pick.scene is invalid');
 }
 
+const FRAMEWORKS = ['react', 'vue', 'svelte', 'angular', 'astro'];
+const COMP_STR = (v, max) => typeof v === 'string' && v.length >= 1 && v.length <= max && !CONTROL.test(v);
+const COMP_INT = (v, max) => Number.isInteger(v) && v >= 1 && v <= max;
+const COMP_FRAME_KEYS = ['name', 'file', 'line', 'col'];
+const COMP_TOP_KEYS = ['framework', 'name', 'file', 'line', 'col', 'stack', 'props'];
+
+function validCompFrame(f, allowedKeys) {
+  return (
+    isObject(f) &&
+    Object.keys(f).every((k) => allowedKeys.includes(k)) &&
+    COMP_STR(f.name, 120) &&
+    (!('file' in f) || COMP_STR(f.file, 300)) &&
+    (!('line' in f) || COMP_INT(f.line, 1e7)) &&
+    (!('col' in f) || COMP_INT(f.col, 1e6))
+  );
+}
+
+// The rules of extension/lib/component.js cleanComponent, applied strictly: its output passes, anything else is refused.
+function validateComponent(c) {
+  if (!isObject(c)) throw new Error('pick.component is invalid');
+  const stackOk =
+    !('stack' in c) ||
+    (Array.isArray(c.stack) &&
+      c.stack.length >= 1 &&
+      c.stack.length <= 8 &&
+      c.stack.every((f) => validCompFrame(f, COMP_FRAME_KEYS)));
+  const propsOk =
+    !('props' in c) ||
+    (isObject(c.props) &&
+      Object.keys(c.props).length >= 1 &&
+      Object.keys(c.props).length <= 10 &&
+      Object.entries(c.props).every(([k, v]) => COMP_STR(k, 60) && COMP_STR(v, 80)));
+  const ok =
+    typeof c.framework === 'string' &&
+    FRAMEWORKS.includes(c.framework) &&
+    validCompFrame(c, COMP_TOP_KEYS) &&
+    stackOk &&
+    propsOk;
+  if (!ok) throw new Error('pick.component is invalid');
+}
+
 function validatePick(p) {
   if (!isObject(p)) throw new Error('pick must be an object');
   const url = str(p, 'url', 4096, { min: 1 });
@@ -157,6 +198,7 @@ function validatePick(p) {
     throw new Error('pick.regionSource is invalid');
   if (p.canvas !== undefined) validateCanvas(p.canvas);
   if (p.scene !== undefined) validateScene(p.scene);
+  if (p.component !== undefined) validateComponent(p.component);
   const png = str(p, 'shotPng', 40_000_000, { min: 1 });
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(png)) throw new Error('pick.shotPng is not base64');
   if (!Buffer.from(png.slice(0, 12), 'base64').subarray(0, 8).equals(PNG)) throw new Error('pick.shotPng is not a PNG');

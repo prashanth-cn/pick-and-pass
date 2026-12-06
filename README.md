@@ -23,7 +23,7 @@ flowchart LR
 flowchart TD
     Start["Press Alt+Shift+C"] --> Cue["Closed Shadow DOM overlay + viewport shimmer cue"]
     Cue --> Capture["Click element, drag region, or smart-pick canvas/SVG"]
-    Capture --> SW["Service worker: captureVisibleTab crop + DOM/CSS/chart data"]
+    Capture --> SW["Service worker: captureVisibleTab crop + DOM/CSS/component/chart data"]
     SW --> Prompt["Isolated extension iframe (page scripts cannot read prompt)"]
     Prompt -->|"Chrome Native Messaging (stdio, no sockets)"| Bridge["bridge/host.mjs"]
     Bridge --> Store["Private 0700/0600 pick folder: shot.png, context.json, element.html, attachments"]
@@ -104,7 +104,7 @@ node bridge/install.mjs
 ## Using Pick and Pass
 
 1. **Start picking** with `Alt+Shift+C` (the viewport edges shimmer to show pick mode is live).
-2. **Select** by clicking an element, dragging a region, or clicking a canvas/video to smart-outline an object (`ArrowUp`/`ArrowDown` walk parents/children; `Enter` confirms; `Esc` cancels). Chart.js, Konva, lottie-web and D3 objects are named automatically (toggleable in Options).
+2. **Select** by clicking an element, dragging a region, or clicking a canvas/video to smart-outline an object (`ArrowUp`/`ArrowDown` walk parents/children; `Enter` confirms; `Esc` cancels). React (18/19), Vue, Svelte, Angular and Astro component stacks & source `file:line` plus Chart.js, Konva, lottie-web and D3 objects are detected automatically (both toggleable in Options).
 3. **Write & route** in the floating modal (draggable from the top bar, resizable from the left/right/bottom edges; double-click the top bar to reset).
 4. **Attach files** (optional) via **Attach**, drag-and-drop, or paste—up to 5 files, 10 MB each / 20 MB total (images, PDF, text).
 5. **Send** with `Enter` (`Shift+Enter` adds a newline). Click **History** to review or resend previous picks.

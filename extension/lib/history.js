@@ -55,14 +55,16 @@
   ]; // prettier-ignore
 
   // A stored pick, treated as untrusted page data (an older version may have written it): only the known fields of a
-  // fresh pick go on, the scene goes through cleanScene again and the image through guardImage; the bridge validates the rest.
-  function restagePick(stored, { cleanScene, guardImage }) {
+  // fresh pick go on, scene/component go through their cleaners again and the image through guardImage; the bridge validates the rest.
+  function restagePick(stored, { cleanScene, cleanComponent, guardImage }) {
     const p = stored ?? {};
     const out = {};
     for (const k of RESEND_KEYS) if (p[k] !== undefined) out[k] = p[k];
     out.shotPng = p.shotPng;
     const scene = p.scene === undefined ? undefined : cleanScene(p.scene);
     if (scene) out.scene = scene;
+    const component = p.component === undefined || !cleanComponent ? undefined : cleanComponent(p.component);
+    if (component) out.component = component;
     if (p.image !== undefined) {
       const rest = (p.html?.length ?? 0) + (p.text?.length ?? 0) + JSON.stringify(p.styles ?? {}).length;
       out.image = guardImage(p.image, (p.shotPng?.length ?? 0) + rest);

@@ -917,11 +917,26 @@ async function init() {
   effortSel.value = sessionOptions('', saved.sessionEffort).effort ?? '';
   savedTerminal = saved.sessionTerminal;
   recent = saved.recent;
+  const FW_LABEL = { react: 'React', vue: 'Vue', svelte: 'Svelte', angular: 'Angular', astro: 'Astro' };
   const gotPick = ask({ type: 'getPick' }).then((r) => {
     if (!r?.ok) throw new Error(r?.error ?? 'No answer from the extension');
     pick = r.pick;
     $('thumb').src = r.pick.thumb;
     $('size').textContent = `${r.pick.size.width}x${r.pick.size.height} css px`;
+    const badge = $('component-badge');
+    const c = r.pick.component;
+    if (c?.name && FW_LABEL[c.framework]) {
+      const shortFile = c.file ? `${basename(c.file)}${c.line ? `:${c.line}` : ''}` : '';
+      badge.textContent = shortFile
+        ? `${FW_LABEL[c.framework]} · ${c.name} · ${shortFile}`
+        : `${FW_LABEL[c.framework]} · ${c.name}`;
+      badge.title = c.file
+        ? `${FW_LABEL[c.framework]} ${c.name} (${c.file}${c.line ? `:${c.line}` : ''})`
+        : `${FW_LABEL[c.framework]} ${c.name}`;
+      badge.hidden = false;
+    } else {
+      badge.hidden = true;
+    }
   });
   const gotTargets = loadTargets({ preserve: false });
   await Promise.all(

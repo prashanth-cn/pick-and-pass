@@ -1,10 +1,10 @@
 # pick-and-pass
 
-Chrome MV3 extension: pick an element on a page, type a prompt, and pass the prompt plus a screenshot and context to Claude Code, Codex, Antigravity (`agy`), Claude desktop, or the OS clipboard. Plans: `tasks/plans/v1.md`–`v4.md`.
+Chrome MV3 extension: pick an element on a page, type a prompt, and pass the prompt plus a screenshot and context to Claude Code, Codex, Antigravity (`agy`), Claude desktop, or the OS clipboard. Plans: `tasks/plans/v1.md`–`v5-component-context.md`.
 
 ## Layout
 
-- `extension/`: MV3, loaded unpacked. `manifest.json`, `sw.js` (service worker), `picker.js` (content script, injected on demand), `scene-main.js` (the MAIN-world chart adapters), `prompt.html/.js/.css`, `options.html/.js` (F6), `lib/*.js` (pure helpers, CommonJS guard at the end so `node --test` can `require` them).
+- `extension/`: MV3, loaded unpacked. `manifest.json`, `sw.js` (service worker), `picker.js` (content script, injected on demand), `scene-main.js` (the MAIN-world chart adapters), `component-main.js` (the MAIN-world React/Vue/Svelte/Angular/Astro component & source inspector), `prompt.html/.js/.css`, `options.html/.js` (F6), `lib/*.js` (pure helpers, CommonJS guard at the end so `node --test` can `require` them).
 - `extension/icons/`: `icon.svg` and `icon-16.svg` (sources) and the four `icon-<size>.png` rendered by `scripts/icons.mjs` (`just icons`, which also renders `mod/.claude-plugin/icon.png`).
 - `mod/`: Claude Code mod (plugin), `.claude-plugin/{plugin.json,icon.png}` (the root `.claude-plugin/marketplace.json` lists the mod, `source: "./mod"`), `hooks/hooks.json`, `hooks/register.mjs` (plain JS, only `$`, no Node; tests run it under `tests/fixtures/fake-mod.mjs`).
 - `bridge/`: Node `.mjs`, zero runtime dependencies. `host.mjs` is the native messaging host (one request per process); `protocol, validate, store, message, run, config, log, extension-id, claude-bin, session, launch-file, terminal-list, agent-list, folder-picker`; `targets/{clipboard,desktop,rex,mod,terminals,index}.mjs`; `install.mjs`, `uninstall.mjs`. `launch.mjs` is a second entry point: a terminal window the bridge opened runs it to start the chosen coding agent (`claude`, `codex`, or `agy`); install copies it and its imports. `install.mjs` copies `host.mjs` and its imports to `~/Library/Application Support/pick-and-pass/bridge/` (macOS keeps Chrome out of ~/Documents) and points Chrome's host manifest there; `uninstall.mjs` removes it.
