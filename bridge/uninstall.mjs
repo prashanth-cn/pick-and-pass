@@ -16,7 +16,7 @@ import {
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 
-async function main() {
+export async function runUninstall() {
   // Read the claude path before the installed config.json goes.
   const claude = loadConfig(process.env, join(APP_DIR, 'bridge')).bins.claude;
   const modRemoved = claudeUsable(claude) && (await uninstallMod({ claude }));
@@ -34,7 +34,7 @@ async function main() {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((err) => {
+  runUninstall().catch((err) => {
     console.error(`Uninstall failed: ${err.message}`);
     process.exit(1);
   });

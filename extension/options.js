@@ -1,6 +1,6 @@
 // Options page: capture defaults, new-session agent/terminal selectors, storage retention, shortcut, bridge status.
 const $ = (id) => document.getElementById(id);
-const { agentsText, pingText, terminalsText } = globalThis.P2C;
+const { agentsText, pingText, terminalsText, INSTALL_CMD } = globalThis.P2C;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const submitBox = $('submit');
@@ -19,6 +19,9 @@ const terminalsNote = $('terminals');
 const bridge = $('bridge');
 const bridgeDot = $('bridge-dot');
 const recheckBtn = $('recheck-bridge');
+const bridgeSetup = $('bridge-setup');
+const bridgeSetupCmd = $('bridge-setup-cmd');
+const copyBridgeBtn = $('copy-bridge-cmd');
 
 function makeSvg(shapes, className = 'opt-icon') {
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -164,12 +167,14 @@ async function checkBridge() {
   bridgeDot.dataset.state = 'checking';
   bridge.className = '';
   bridge.textContent = 'Checking the bridge...';
+  bridgeSetup.hidden = true;
   try {
     const r = await chrome.runtime.sendMessage({ type: 'ping' });
     if (seq !== bridgeSeq) return;
     if (r?.ok) {
       bridgeDot.dataset.state = 'ok';
       bridge.textContent = pingText(r);
+      bridgeSetup.hidden = true;
       const list = r.terminals ?? [];
       const agentList = r.agents ?? [];
       const { sessionTerminal, sessionAgent } = await chrome.storage.local.get({
@@ -184,7 +189,12 @@ async function checkBridge() {
     } else {
       bridgeDot.dataset.state = 'error';
       bridge.className = 'error';
-      bridge.textContent = r?.error ?? 'No answer from the extension';
+      const errText = r?.error ?? 'No answer from the extension';
+      bridge.textContent = errText;
+      if (errText.startsWith('Bridge not installed.')) {
+        bridgeSetupCmd.textContent = INSTALL_CMD;
+        bridgeSetup.hidden = false;
+      }
     }
   } catch (err) {
     if (seq !== bridgeSeq) return;
@@ -249,6 +259,16 @@ $('open-history').addEventListener('click', () => chrome.tabs.create({ url: chro
 $('change-shortcut').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
 
 recheckBtn.addEventListener('click', () => checkBridge());
+
+copyBridgeBtn.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(INSTALL_CMD);
+    copyBridgeBtn.textContent = 'Copied';
+    setTimeout(() => {
+      copyBridgeBtn.textContent = 'Copy command';
+    }, 1500);
+  } catch {}
+});
 
 agentSel.addEventListener('change', () =>
   agentSel.value

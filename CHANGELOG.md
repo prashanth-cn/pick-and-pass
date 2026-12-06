@@ -7,7 +7,7 @@ All notable changes to this project are written here. The format follows [Keep a
 ### Added
 - **Chrome MV3 extension (`Pick and Pass`):** on-demand closed Shadow DOM picker (`Alt+Shift+C`) with viewport shimmer cue, element/region selection, arrow-key parent/child & SVG navigation, cross-frame picking, smart canvas/video object outlining, region handle adjustment, opt-in React 18/19, Vue, Svelte, Angular & Astro component stack + source `file:line` inspection (with safe redacted prop summaries in `context.json` and prompt preview badge), and opt-in Chart.js / Konva / lottie-web / D3 scene adapters.
 - **Isolated prompt modal:** draggable, resizable extension iframe (unreadable by page scripts) with file attachments (button, drag-and-drop, paste), target/agent/model/effort selectors, native OS **Browse…** folder picker, local IndexedDB send history with resend and delete controls, and an Options page.
-- **Zero-socket local bridge (`bridge/`):** Chrome Native Messaging stdio host with strict argv-only process spawning (`bridge/run.mjs`), private `0700`/`0600` pick staging and auto-sweep, and sanitized structured logging.
+- **Zero-socket local bridge (`bridge/`):** Chrome Native Messaging stdio host with strict argv-only process spawning (`bridge/run.mjs`), private `0700`/`0600` pick staging and auto-sweep, sanitized structured logging, `npx pick-and-pass install [--configure-claude]` CLI (`bridge/cli.mjs`), in-extension bridge setup banner, and zero-bridge browser clipboard fallback.
 - **Multi-agent & multi-terminal targets:**
   - Live Claude Code sessions via the `pick-and-pass` Claude Code mod (`mod/`).
   - Live Rex and Herdr panes running Claude Code, Codex, or Antigravity (`agy`).

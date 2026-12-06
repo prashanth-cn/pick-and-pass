@@ -21,7 +21,7 @@ const {
   pickAgent,
   pickTerminal,
 } = globalThis.P2C;
-const { toBase64 } = globalThis.P2C;
+const { toBase64, INSTALL_CMD, formatLocalClipboard } = globalThis.P2C;
 const NEW_KEY = 'new-session';
 const OTHER_FOLDER = '__other__';
 // The same limits and texts as the bridge (bridge/store.mjs); the bridge checks them again.
@@ -47,6 +47,9 @@ const termSel = $('terminal');
 const modelSel = $('model');
 const effortSel = $('effort');
 const status = $('status');
+const setupBanner = $('setup-banner');
+const setupCmdEl = $('setup-cmd');
+const copySetupBtn = $('copy-setup-cmd');
 const chipsBox = $('chips');
 const dropBox = $('drop');
 const fileInput = $('files');
@@ -515,6 +518,49 @@ function renderTargets({ prev = null, manual = false } = {}) {
   else if (manual) setStatus('Sessions refreshed.');
 }
 
+function showLocalOnlyMode() {
+  setupCmdEl.textContent = INSTALL_CMD;
+  setupBanner.hidden = false;
+  clearSelect(select);
+  const group = document.createElement('optgroup');
+  group.label = 'Browser clipboard (no bridge)';
+  option(group, targetKey(CLIPBOARD), 'Copy to clipboard (browser)', { icon: 'clipboard' });
+  select.append(group);
+  select.disabled = false;
+  select.value = targetKey(CLIPBOARD);
+  onTargetChange();
+  syncHeight();
+}
+
+async function copyLocally({ button = false } = {}) {
+  const text = promptBox.value;
+  if (!text.trim()) {
+    setStatus('Enter a prompt first.', true);
+    promptBox.focus();
+    return;
+  }
+  sending = true;
+  refresh();
+  setStatus('Copying…');
+  try {
+    const payload = formatLocalClipboard({ prompt: text, ctx: pick.localCtx });
+    await navigator.clipboard.writeText(payload);
+    sent = true;
+    $('close').setAttribute('aria-label', 'Close');
+    if (button) {
+      copyBtn.dataset.copied = 'true';
+      if (copyLabel) copyLabel.textContent = 'Copied';
+    }
+    setStatus('Copied to clipboard (install bridge for screenshots & direct sends).');
+    refresh();
+    setTimeout(() => ask({ type: 'close', pickId: pick.pickId }), 1400);
+  } catch (err) {
+    failure(err?.message ?? 'Could not copy to clipboard');
+    sending = false;
+    refresh();
+  }
+}
+
 async function loadTargets({ preserve = false } = {}) {
   if (refreshing || sending || sent) return;
   refreshing = true;
@@ -522,7 +568,19 @@ async function loadTargets({ preserve = false } = {}) {
   refresh();
   try {
     const r = await ask({ type: 'targets' });
-    if (!r?.ok) throw new Error(r?.error ?? 'No answer from the extension');
+    if (!r?.ok) {
+      const msg = r?.error ?? 'No answer from the extension';
+      if (msg.startsWith('Bridge not installed.')) {
+        showLocalOnlyMode();
+        return;
+      }
+      throw new Error(msg);
+    }
+    setupBanner.hidden = true;
+    if (pick?.localOnly) {
+      setStatus('Bridge connected! Pick again to send directly to sessions.');
+      return;
+    }
     const prev = preserve
       ? {
           target: select.value,
@@ -593,12 +651,13 @@ function chosenTarget() {
 
 function refresh() {
   const busy = sending || sent;
+  const local = pick?.localOnly === true;
   sendBtn.disabled = busy || uploads > 0 || !pick || select.disabled;
   copyBtn.disabled = busy || uploads > 0 || !pick;
   refreshBtn.disabled = busy || refreshing || !pick;
-  $('attach').disabled = busy || !pick;
+  $('attach').disabled = busy || !pick || local;
   $('history').disabled = !pick;
-  submitBox.disabled = !pick;
+  submitBox.disabled = !pick || local;
   for (const b of chipsBox.querySelectorAll('button')) b.disabled = busy;
 }
 
@@ -751,6 +810,7 @@ async function deliver({ target, submit, updateRecent = true, isNew = false, pen
 async function send() {
   const text = promptBox.value;
   if (sendBtn.disabled || !text.trim()) return;
+  if (pick?.localOnly) return copyLocally();
   const target = chosenTarget();
   if (!target) {
     setStatus('Enter the folder path first.', true);
@@ -783,6 +843,7 @@ async function send() {
 
 async function copyToClipboard() {
   if (copyBtn.disabled) return;
+  if (pick?.localOnly) return copyLocally({ button: true });
   if (!promptBox.value.trim()) {
     setStatus('Enter a prompt first.', true);
     promptBox.focus();
@@ -886,6 +947,17 @@ refreshBtn.addEventListener('click', () => {
   });
 });
 copyBtn.addEventListener('click', copyToClipboard);
+copySetupBtn.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(INSTALL_CMD);
+    copySetupBtn.textContent = 'Copied';
+    setTimeout(() => {
+      copySetupBtn.textContent = 'Copy command';
+    }, 1500);
+  } catch {
+    setStatus(`Run: ${INSTALL_CMD}`);
+  }
+});
 sendBtn.addEventListener('click', send);
 $('close').addEventListener('click', cancel);
 $('history').addEventListener('click', () => {

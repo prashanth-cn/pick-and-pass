@@ -442,33 +442,63 @@ async function stagePick(tabId, info, shotUrl, imagePromise, sceneAt) {
     text: info.text,
     image: guardImage(image, shotPng.length + rest),
   };
-  const staged = await native({ op: 'stage', pick });
+  let staged;
+  try {
+    staged = await native({ op: 'stage', pick });
+  } catch (err) {
+    // Bridge not installed yet: fall back to browser-only clipboard mode so users can copy picks immediately.
+    if (!String(err?.message ?? '').startsWith('Bridge not installed.')) throw err;
+    staged = null;
+  }
   // A newer pick, a cancel or the tab going away replaced this one while it staged: drop it and record nothing.
   if (stagingTokens.get(tabId) !== info.token) {
-    await dropStaged(staged.pickId);
+    if (staged) await dropStaged(staged.pickId);
     throw new Error('This pick was replaced by a newer one');
   }
-  const record = {
-    pickId: staged.pickId,
-    thumb: `data:image/jpeg;base64,${toBase64(await thumbBlob.arrayBuffer())}`,
-    size: { width: Math.round(info.rect.width), height: Math.round(info.rect.height) },
-    ...(component
-      ? {
-          component: {
-            framework: component.framework,
-            name: component.name,
-            ...(component.file ? { file: component.file } : {}),
-            ...(component.line ? { line: component.line } : {}),
-          },
-        }
-      : {}),
-    nonce: info.nonce, // the secret of the prompt frame (survives a worker restart); never sent to a page or the prompt
-    token: info.token, // the picker's name for this pick; a cancel from it carries the same
-  };
-  await keepPick(record, pick);
+  const compSummary = component
+    ? {
+        framework: component.framework,
+        name: component.name,
+        ...(component.file ? { file: component.file } : {}),
+        ...(component.line ? { line: component.line } : {}),
+      }
+    : undefined;
+  const record = staged
+    ? {
+        pickId: staged.pickId,
+        thumb: `data:image/jpeg;base64,${toBase64(await thumbBlob.arrayBuffer())}`,
+        size: { width: Math.round(info.rect.width), height: Math.round(info.rect.height) },
+        ...(compSummary ? { component: compSummary } : {}),
+        nonce: info.nonce, // the secret of the prompt frame (survives a worker restart); never sent to a page or the prompt
+        token: info.token, // the picker's name for this pick; a cancel from it carries the same
+      }
+    : {
+        localOnly: true,
+        pickId: null,
+        thumb: `data:image/jpeg;base64,${toBase64(await thumbBlob.arrayBuffer())}`,
+        size: { width: Math.round(info.rect.width), height: Math.round(info.rect.height) },
+        ...(compSummary ? { component: compSummary } : {}),
+        localCtx: {
+          url: info.url,
+          selector: info.selector,
+          frame: info.frame,
+          rect: info.rect,
+          clipped: crop.clipped,
+          region: info.region,
+          regionSource: info.regionSource,
+          component,
+          scene,
+          html: typeof info.html === 'string' ? info.html.slice(0, 4000) : undefined,
+          text: typeof info.text === 'string' ? info.text.slice(0, 1000) : undefined,
+          styles: info.styles,
+        },
+        nonce: info.nonce,
+        token: info.token,
+      };
+  if (staged) await keepPick(record, pick);
   // A newer pick, a cancel or the tab going away replaced this one while it staged: drop it and record nothing.
   if (stagingTokens.get(tabId) !== info.token) {
-    await dropStaged(staged.pickId);
+    if (staged) await dropStaged(staged.pickId);
     throw new Error('This pick was replaced by a newer one');
   }
   await chrome.storage.session.set({ [`pending:${tabId}`]: record });
@@ -608,7 +638,7 @@ async function onCancel(tabId, notify, { pickId: named, token } = {}) {
     if (named === undefined ? current.token !== token : named !== null && named !== current.pickId) return;
     imageWaits.drop(tabId);
     const { pickId } = current;
-    if (!current.sent) await dropStaged(pickId);
+    if (pickId && !current.sent) await dropStaged(pickId);
   } catch {}
   await forget(tabId, { notify, only: seen });
 }
@@ -623,7 +653,7 @@ async function dropTab(tabId, token) {
   } catch {}
   const now = rec?.token ?? stagingTokens.get(tabId);
   if (token !== undefined && now !== undefined && now !== token) return;
-  if (rec && !rec.sent) await dropStaged(rec.pickId);
+  if (rec?.pickId && !rec.sent) await dropStaged(rec.pickId);
   await forget(tabId, { notify: false, only: seen });
 }
 

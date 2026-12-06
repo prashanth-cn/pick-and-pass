@@ -52,17 +52,18 @@ Supported browsers: Google Chrome, Chromium, Microsoft Edge, Brave, Vivaldi, Arc
 ### macOS
 
 ```bash
-# 1. Install prerequisites (Node.js 22+ and just)
-brew install node just
+# Quickest (once published to npm): install the bridge, Claude Code mod, and ~/.claude/settings.json Read rule
+npx pick-and-pass install --configure-claude
 
-# 2. Clone and install the bridge + Claude Code mod
+# Or from a git checkout:
+brew install node just
 git clone https://github.com/prashanth-cn/pick-and-pass.git
 cd pick-and-pass
 just setup
 just install
 ```
 
-*(Without `just`, skip `just setup` and run `node bridge/install.mjs` directly — the bridge has zero npm runtime dependencies.)*
+*(Without `just`, skip `just setup` and run `node bridge/install.mjs --configure-claude` directly — the bridge has zero npm runtime dependencies. Even before installing the bridge, **Copy to clipboard (browser)** works right away from the extension.)*
 
 Then finish in your browser & Claude settings:
 1. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the `extension` folder.
@@ -120,7 +121,7 @@ The effort list is: `low`, `medium`, `high`, `xhigh`, `max`.
 
 - **Running sessions:** Claude Code mod sessions appear first; Rex and Herdr panes running Claude Code, Codex, or Antigravity appear next. Pick and Pass never types into non-Rex/Herdr terminal windows.
 - **New session:** Pick a recent/open folder or click **Browse…** for the native OS folder picker, then choose the agent, terminal, model, and effort. macOS apps are auto-detected; CLI terminals and agents are discovered on `just install` (tmux and Zellij appear while a session is active; `x-terminal-emulator` is a Linux fallback).
-- **Clipboard & desktop apps:** **Copy to clipboard** works everywhere so you can paste into Cursor, Antigravity, Codex app, or Claude desktop; macOS also offers direct Claude desktop shortcuts.
+- **Clipboard & desktop apps:** **Copy to clipboard** works everywhere—even before installing the local bridge via a browser clipboard fallback—so you can paste into Cursor, Antigravity, Codex app, or Claude desktop; macOS also offers direct Claude desktop shortcuts.
 
 | Target | macOS | Linux | Windows |
 |---|---|---|---|

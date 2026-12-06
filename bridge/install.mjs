@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { agentById, agentsLine, extraAgentBins } from './agent-list.mjs';
 import { BROWSERS, hostDirs, onlyFromArgv, registeredLine } from './browsers.mjs';
 import { APP_DIR, DEFAULT_APP_DIRS, MIN_CLAUDE, NAME } from './config.mjs';
-import { allowedIds, extensionId, STORE_IDS } from './extension-id.mjs';
+import { allowedIds, extensionId, ID_RE, STORE_IDS } from './extension-id.mjs';
 import { platformPaths } from './platform.mjs';
 import { run } from './run.mjs';
 import { findTerminals } from './targets/terminals.mjs';
@@ -397,6 +397,65 @@ export function readRule(cacheDir, home) {
   return `Read(${shown.replaceAll('\\', '/')}/**)`;
 }
 
+// Safely adds `rule` to ~/.claude/settings.json permissions.allow (atomic write, idempotent, refuses corrupt JSON).
+export function configureClaudeSettings(settingsPath, rule) {
+  let data = {};
+  const existed = existsSync(settingsPath);
+  if (existed) {
+    let parsed;
+    try {
+      parsed = JSON.parse(readFileSync(settingsPath, 'utf8'));
+    } catch {
+      throw new Error(`Could not parse ${settingsPath} as JSON; add ${rule} by hand.`);
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`${settingsPath} must hold a JSON object; add ${rule} by hand.`);
+    }
+    data = parsed;
+  }
+  const perms = data.permissions ?? {};
+  if (!perms || typeof perms !== 'object' || Array.isArray(perms)) {
+    throw new Error(`${settingsPath} permissions is not an object; add ${rule} by hand.`);
+  }
+  const allow = perms.allow ?? [];
+  if (!Array.isArray(allow)) {
+    throw new Error(`${settingsPath} permissions.allow is not an array; add ${rule} by hand.`);
+  }
+  if (allow.includes(rule)) return { changed: false, path: settingsPath, rule };
+  const next = { ...data, permissions: { ...perms, allow: [...allow, rule] } };
+  mkdirSync(dirname(settingsPath), { recursive: true, mode: 0o700 });
+  const tmp = `${settingsPath}.pap-tmp-${process.pid}`;
+  writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  renameSync(tmp, settingsPath);
+  return { changed: true, path: settingsPath, rule };
+}
+
+// Optional --extension-id <32-char a-p ID> override for installs outside a full checkout.
+export function extensionIdFromArgv(argv) {
+  const i = argv.findIndex((a) => a === '--extension-id' || a.startsWith('--extension-id='));
+  if (i < 0) return undefined;
+  const val = (argv[i] === '--extension-id' ? (argv[i + 1] ?? '') : argv[i].slice('--extension-id='.length)).trim();
+  if (!ID_RE.test(val)) throw new Error('--extension-id must be a 32-character Chrome extension ID (a-p)');
+  return val;
+}
+
+// Reads extension ID and version from extension/manifest.json when present, else package.json + STORE_IDS.chrome / --extension-id.
+export function readPackageInfo(repo, { extraId, storeIds = STORE_IDS } = {}) {
+  const manifestPath = join(repo, 'extension', 'manifest.json');
+  if (existsSync(manifestPath)) {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    return { id: extensionId(manifest.key), version: manifest.version, hasExtension: true };
+  }
+  const pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
+  const id = [extraId, storeIds?.chrome].find((v) => typeof v === 'string' && ID_RE.test(v)) ?? '';
+  if (!id) {
+    throw new Error(
+      'No extension ID configured. Pass --extension-id <32-char Chrome extension ID> or set STORE_IDS.chrome in bridge/extension-id.mjs.',
+    );
+  }
+  return { id, version: pkg.version, hasExtension: false };
+}
+
 // The install warning for the output of `claude --version`, or null when it is new enough.
 export function claudeVersionWarning(stdout) {
   const v = String(stdout ?? '').match(/(\d+\.\d+\.\d+)/)?.[1];
@@ -405,13 +464,14 @@ export function claudeVersionWarning(stdout) {
   return `Warning: Claude Code ${v} is older than ${MIN_CLAUDE}; the Claude Code mod needs ${MIN_CLAUDE} or newer.`;
 }
 
-async function main() {
-  const only = onlyFromArgv(process.argv.slice(2));
+export async function runInstall(argv = process.argv.slice(2)) {
+  const only = onlyFromArgv(argv);
+  const extraId = extensionIdFromArgv(argv);
+  const configureClaude = argv.includes('--configure-claude');
   const win = process.platform === 'win32';
   const targets = win ? winRegKeys(only) : hostDirs({ only });
   const registered = registeredLine(targets.map((t) => t.name)); // throws before any write when empty
-  const manifest = JSON.parse(readFileSync(join(REPO, 'extension', 'manifest.json'), 'utf8'));
-  const id = extensionId(manifest.key);
+  const { id, version, hasExtension } = readPackageInfo(REPO, { extraId });
   const rex = win ? null : await which('rex'); // Rex is macOS-only
   const herdr = win ? null : ((await which('herdr-core')) ?? (await which('hc')));
   const herdrApp = win ? null : await which('herdr-app');
@@ -435,8 +495,8 @@ async function main() {
   const home = platformPaths().cacheDir;
   const config = {
     extensionId: id,
-    storeIds: allowedIds(id, Object.values(STORE_IDS)).slice(1),
-    version: manifest.version,
+    storeIds: allowedIds(id, [...Object.values(STORE_IDS), ...(extraId ? [extraId] : [])]).slice(1),
+    version,
     home,
     retentionDays: 7,
     bins: {
@@ -480,15 +540,38 @@ async function main() {
   console.log(installNote(dest));
   if (protectedNode(node, homedir())) console.log(nodeWarning(node));
   if (claude) for (const line of await installMod({ claude, repo: REPO })) console.log(line);
+  const rule = readRule(home, homedir());
+  let claudeConfigured = false;
+  if (configureClaude) {
+    const settingsPath = join(homedir(), '.claude', 'settings.json');
+    const res = configureClaudeSettings(settingsPath, rule);
+    claudeConfigured = true;
+    console.log(
+      res.changed
+        ? `Added ${rule} to ~/.claude/settings.json.`
+        : `Already configured: ${rule} in ~/.claude/settings.json.`,
+    );
+  }
   console.log('Next steps:');
-  console.log(`1. Open chrome://extensions, turn on Developer mode, choose "Load unpacked" and pick ${REPO}/extension`);
-  console.log('2. Check the shortcut at chrome://extensions/shortcuts (default Alt+Shift+C)');
-  console.log('3. Add this rule to ~/.claude/settings.json so Claude can read the picks:');
-  console.log(`   ${readRule(home, homedir())}`);
+  let step = 1;
+  if (hasExtension) {
+    console.log(
+      `${step++}. Open chrome://extensions, turn on Developer mode, choose "Load unpacked" and pick ${REPO}/extension`,
+    );
+  } else {
+    console.log(`${step++}. Install or reload the Pick and Pass extension in Chrome`);
+  }
+  console.log(`${step++}. Check the shortcut at chrome://extensions/shortcuts (default Alt+Shift+C)`);
+  if (!claudeConfigured) {
+    console.log(
+      `${step++}. Add this rule to ~/.claude/settings.json so Claude can read the picks (or re-run with --configure-claude):`,
+    );
+    console.log(`   ${rule}`);
+  }
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((err) => {
+  runInstall().catch((err) => {
     console.error(`Install failed: ${err.message}`);
     process.exit(1);
   });

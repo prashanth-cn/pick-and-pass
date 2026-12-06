@@ -105,6 +105,17 @@
         </div>
       </section>
 
+      <div id="setup-banner" class="setup-banner" hidden>
+        <div class="setup-copy">
+          <strong>Local bridge not installed</strong>
+          <span>Browser clipboard works now. For direct agent &amp; terminal sends, run:</span>
+        </div>
+        <div class="setup-cmd-row">
+          <code id="setup-cmd">npx pick-and-pass install</code>
+          <button id="copy-setup-cmd" class="secondary-btn" type="button">Copy command</button>
+        </div>
+      </div>
+
       <footer class="actions">
         <label class="submit-toggle"><input id="submit" type="checkbox" checked /><span>Press Enter after pasting</span></label>
         <div class="action-buttons">
@@ -155,6 +166,7 @@
     </div>
     <script src="lib/bytes.js"></script>
     <script src="lib/targets.js"></script>
+    <script src="lib/local-clipboard.js"></script>
     <script src="prompt.js"></script>
   </body>
 </html>
