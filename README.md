@@ -126,13 +126,14 @@ The effort list is: `low`, `medium`, `high`, `xhigh`, `max`.
 |---|---|---|---|
 | Claude Code session (mod) | yes | yes (beta) | yes (experimental) |
 | Rex pane | yes | untested (`rex` required) | no |
-| Herdr pane | yes (untested) | yes (beta) | no |
+| Herdr pane | yes | yes (beta) | no |
 | New session in Rex | yes | untested (`rex` required) | no |
-| New session in Herdr | yes (untested) | yes (beta) | no |
-| New session in Terminal, iTerm2, cmux | yes (untested) | no | no |
-| New session in Ghostty, Warp, kitty | yes (untested) | yes (beta) | no |
+| New session in Herdr | yes | yes (beta) | no |
+| New session in Terminal | yes | no | no |
+| New session in Ghostty, tmux | yes | yes (beta) | no |
+| New session in iTerm2, cmux | yes (untested) | no | no |
+| New session in Warp, kitty, Zellij | yes (untested) | yes (beta) | no |
 | New session in WezTerm, Alacritty, Rio, Contour | yes (untested) | yes (beta) | yes (experimental) |
-| New session in tmux, Zellij | yes (untested) | yes (beta) | no |
 | New session in Foot, Ptyxis, GNOME Console, GNOME Terminal, Konsole, Xfce Terminal, Terminator, Tilix, x-terminal-emulator | no | yes (beta) | no |
 | New session in Windows Terminal | no | no | yes (experimental) |
 | Copy to clipboard | yes | yes (beta) | yes (experimental) |

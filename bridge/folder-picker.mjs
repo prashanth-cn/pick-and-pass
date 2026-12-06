@@ -2,7 +2,7 @@
 export const PICK_FOLDER_TIMEOUT_MS = 120000;
 
 const MAC_JXA =
-  "const a=Application.currentApplication();a.includeStandardAdditions=true;try{a.chooseFolder({withPrompt:'Choose a folder for the new session'}).toString()}catch(e){if(e.errorNumber===-128)'';else throw e}";
+  "const a=Application.currentApplication();a.includeStandardAdditions=true;a.activate();try{a.chooseFolder({withPrompt:'Choose a folder for the new session'}).toString()}catch(e){if(e.errorNumber===-128)'';else throw e}";
 
 const WIN_PS =
   "Add-Type -AssemblyName System.Windows.Forms;$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.Description='Choose a folder for the new session';if($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK){Write-Output $d.SelectedPath}";
