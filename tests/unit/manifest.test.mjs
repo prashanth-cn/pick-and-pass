@@ -22,3 +22,10 @@ test('options_page is options.html and the file exists', () => {
   assert.equal(manifest.options_page, 'options.html');
   readFileSync(new URL('../../extension/options.html', import.meta.url));
 });
+
+test('store metadata: description is plain text <= 132 chars and sw.js DEFAULT_TITLE matches manifest', () => {
+  assert.equal(typeof manifest.description, 'string');
+  assert.ok(manifest.description.length > 0 && manifest.description.length <= 132);
+  const sw = readFileSync(new URL('../../extension/sw.js', import.meta.url), 'utf8');
+  assert.ok(sw.includes(`const DEFAULT_TITLE = '${manifest.action.default_title}';`));
+});

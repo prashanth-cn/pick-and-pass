@@ -62,6 +62,18 @@ test('plugin icon is a 512x512 PNG under 2 MB', () => {
   assert.ok(buf.length < 2 * 1024 * 1024);
 });
 
+test('plugin directory files: mod/README.md (>= 40 prose words), mod/LICENSE, and directory URLs', () => {
+  const plugin = json(join(REPO, 'mod/.claude-plugin/plugin.json'));
+  const readme = readFileSync(join(REPO, 'mod/README.md'), 'utf8');
+  const prose = readme.replace(/```[\s\S]*?```/g, ' ').trim();
+  assert.ok(prose.split(/\s+/).length >= 40, 'mod/README.md needs at least 40 words outside code blocks');
+  assert.match(readFileSync(join(REPO, 'mod/LICENSE'), 'utf8'), /^MIT License/);
+  assert.equal(plugin.displayName, 'Pick and Pass');
+  for (const key of ['documentationUrl', 'supportUrl', 'privacyPolicyUrl']) {
+    assert.match(plugin[key], /^https:\/\//, key);
+  }
+});
+
 test('a non-interactive session starts no timer and writes no heartbeat', async () => {
   const { s, beatPath } = setup();
   await s.start({ isInteractive: false });

@@ -1,10 +1,14 @@
 {
   "name": "pick-and-pass",
+  "displayName": "Pick and Pass",
   "version": "0.1.0",
-  "description": "Lets the pick-and-pass Chrome extension send picked page elements into this Claude Code session.",
+  "description": "Lets the Pick and Pass Chrome extension send picked page elements into this Claude Code session.",
   "author": { "name": "prashanth-cn" },
   "homepage": "https://github.com/prashanth-cn/pick-and-pass",
   "repository": "https://github.com/prashanth-cn/pick-and-pass",
+  "documentationUrl": "https://github.com/prashanth-cn/pick-and-pass#readme",
+  "supportUrl": "https://github.com/prashanth-cn/pick-and-pass/issues",
+  "privacyPolicyUrl": "https://github.com/prashanth-cn/pick-and-pass/blob/main/docs/privacy.md",
   "license": "MIT",
   "keywords": ["chrome", "browser", "screenshot", "ui", "picker"]
 }

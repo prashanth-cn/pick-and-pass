@@ -1,5 +1,6 @@
 {
   "name": "pick-and-pass",
+  "description": "Pick and Pass Claude Code mod for sending picked browser elements and screenshots into active Claude Code sessions.",
   "owner": { "name": "prashanth-cn" },
   "plugins": [
     {

@@ -1,4 +1,4 @@
-// Builds dist/pick-and-pass-<version>.zip from extension/ for the Chrome Web Store and Edge Add-ons (no manifest key).
+// Builds dist/pick-and-pass-<version>.zip from extension/ for the Chrome Web Store (no manifest key).
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +38,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     mkdirSync(join(root, 'dist'), { recursive: true });
     writeFileSync(join(root, file), zip);
     console.log(
-      `Wrote ${file} (${count} files, ${(zip.length / 1024).toFixed(1)} KB). Upload it to the Chrome Web Store and Edge Add-ons.`,
+      `Wrote ${file} (${count} files, ${(zip.length / 1024).toFixed(1)} KB). Upload it to the Chrome Web Store.`,
     );
   } catch (err) {
     console.error(err.message);

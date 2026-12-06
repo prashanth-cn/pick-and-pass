@@ -201,7 +201,7 @@ pick-and-pass/
 | `just check` | Run lint + all three test suites (required before landing) |
 | `just install` / `just uninstall` | Install or remove the local bridge copy, host manifest, and mod |
 | `just icons` | Re-render extension and mod PNG icons from SVG sources |
-| `just package` | Build the Chrome/Edge store zip in `dist/` |
+| `just package` | Build the Chrome Web Store zip in `dist/` |
 
 > After editing files in `bridge/`, re-run `just install` so Chrome uses the updated host copy. After editing `extension/`, reload the unpacked extension at `chrome://extensions`.
 

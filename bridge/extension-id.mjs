@@ -7,8 +7,8 @@ export function extensionId(base64Key) {
   return [...hex].map((c) => String.fromCharCode('a'.charCodeAt(0) + Number.parseInt(c, 16))).join('');
 }
 
-// The IDs the Chrome Web Store and Edge Add-ons give the published extension (the owner fills them in after the first upload).
-export const STORE_IDS = { chrome: '', edge: '' };
+// The ID the Chrome Web Store gives the published extension (the owner fills it in after the first upload).
+export const STORE_IDS = { chrome: '' };
 
 // Anchored: no trimming, no prefix or suffix match.
 export const ID_RE = /^[a-p]{32}$/;

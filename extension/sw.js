@@ -94,7 +94,7 @@ async function startFrom(tab) {
   }
 }
 
-const DEFAULT_TITLE = 'Pick an element for Claude'; // manifest action.default_title
+const DEFAULT_TITLE = 'Pick an element to pass to your coding agent'; // manifest action.default_title
 const blockedTimers = new Map();
 function showBlocked(tabId) {
   clearTimeout(blockedTimers.get(tabId));
