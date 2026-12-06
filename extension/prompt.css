@@ -31,6 +31,14 @@
   --error-bg-dark: rgba(248, 113, 113, 0.12);
   --scroll-thumb-light: rgba(15, 23, 42, 0.22);
   --scroll-thumb-dark: rgba(255, 255, 255, 0.24);
+  --picker-shadow-light: 0 12px 28px -6px rgba(15, 23, 42, 0.2), 0 4px 10px -2px rgba(15, 23, 42, 0.08);
+  --picker-shadow-dark: 0 16px 34px -6px rgba(0, 0, 0, 0.6), 0 4px 12px -2px rgba(0, 0, 0, 0.35);
+  --state-idle-light: #16a34a;
+  --state-idle-dark: #4ade80;
+  --state-working-light: #d97706;
+  --state-working-dark: #fbbf24;
+  --state-blocked-light: #dc2626;
+  --state-blocked-dark: #f87171;
 
   --bg: var(--bg-light);
   --surface: var(--surface-light);
@@ -47,6 +55,10 @@
   --error: var(--error-light);
   --error-bg: var(--error-bg-light);
   --scroll-thumb: var(--scroll-thumb-light);
+  --picker-shadow: var(--picker-shadow-light);
+  --state-idle: var(--state-idle-light);
+  --state-working: var(--state-working-light);
+  --state-blocked: var(--state-blocked-light);
 
   --icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><polyline points='3.2 8.4 6.6 11.6 12.8 4.6'/></svg>");
   --font-sans: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
@@ -73,6 +85,10 @@
     --error: var(--error-dark);
     --error-bg: var(--error-bg-dark);
     --scroll-thumb: var(--scroll-thumb-dark);
+    --picker-shadow: var(--picker-shadow-dark);
+    --state-idle: var(--state-idle-dark);
+    --state-working: var(--state-working-dark);
+    --state-blocked: var(--state-blocked-dark);
   }
 }
 
@@ -93,6 +109,9 @@
     --error: light-dark(var(--error-light), var(--error-dark));
     --error-bg: light-dark(var(--error-bg-light), var(--error-bg-dark));
     --scroll-thumb: light-dark(var(--scroll-thumb-light), var(--scroll-thumb-dark));
+    --state-idle: light-dark(var(--state-idle-light), var(--state-idle-dark));
+    --state-working: light-dark(var(--state-working-light), var(--state-working-dark));
+    --state-blocked: light-dark(var(--state-blocked-light), var(--state-blocked-dark));
   }
 }
 
@@ -118,9 +137,9 @@ body {
 .composer {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
   min-height: 100%;
-  padding: 10px 12px 12px;
+  padding: 9px 12px 10px;
 }
 
 /* Top preview & utility bar */
@@ -230,8 +249,8 @@ button:focus-visible {
 textarea {
   width: 100%;
   flex: 1 1 auto;
-  min-height: 76px;
-  padding: 9px 10px;
+  min-height: 70px;
+  padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 9px;
   background: var(--control);
@@ -308,10 +327,21 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px;
+  padding: 8px 9px;
   border-radius: 10px;
   background: var(--surface);
   border: 1px solid var(--border-subtle);
+}
+
+.target-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#target {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 select,
@@ -343,6 +373,177 @@ select {
   }
 }
 
+@supports (appearance: base-select) {
+  select,
+  select::picker(select) {
+    appearance: base-select;
+  }
+
+  select {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 9px;
+    background-image: none;
+    overflow: hidden;
+  }
+
+  select selectedcontent {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  select::picker-icon {
+    content: "";
+    display: block;
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin-inline-start: auto;
+    margin-inline-end: 2px;
+    border-right: 1.6px solid var(--muted);
+    border-bottom: 1.6px solid var(--muted);
+    transform: translateY(-1.5px) rotate(45deg);
+  }
+
+  select:open::picker-icon {
+    transform: translateY(1.5px) rotate(225deg);
+  }
+
+  select::picker(select) {
+    box-sizing: border-box;
+    min-width: anchor-size(width);
+    max-width: calc(100vw - 24px);
+    max-height: min(230px, calc(100dvh - 16px));
+    margin-block: 4px;
+    padding: 5px;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    background: var(--control);
+    color: var(--fg);
+    box-shadow: var(--picker-shadow);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  #target::picker(select),
+  #folder-select::picker(select) {
+    width: anchor-size(width);
+  }
+
+  select optgroup {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    padding: 2px 0;
+  }
+
+  select optgroup + optgroup {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  select option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 30px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--fg);
+    cursor: pointer;
+  }
+
+  select option:hover,
+  select option:focus-visible {
+    background: var(--control-hover);
+    outline: none;
+  }
+
+  select option:checked {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+
+  select option:checked .opt-icon {
+    color: var(--accent);
+  }
+
+  select option:checked .opt-title {
+    font-weight: 600;
+  }
+
+  select option:checked .opt-detail {
+    color: color-mix(in srgb, var(--fg) 72%, transparent);
+  }
+
+  select option::checkmark {
+    order: 2;
+    margin-inline-start: auto;
+    padding-inline-start: 6px;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+  }
+}
+
+.opt-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--muted);
+}
+
+.opt-text {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.opt-title {
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.opt-detail {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.state-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.state-dot[data-state="idle"] {
+  background: var(--state-idle);
+}
+
+.state-dot[data-state="working"] {
+  background: var(--state-working);
+}
+
+.state-dot[data-state="blocked"] {
+  background: var(--state-blocked);
+}
+
 select:focus-visible,
 textarea:focus-visible,
 input[type="text"]:focus-visible {
@@ -371,6 +572,9 @@ input[type="text"]:focus:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding-top: 7px;
+  margin-top: 1px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 #folder-select {
@@ -474,6 +678,36 @@ input[type="text"]:focus:not(:disabled) {
   flex: none;
 }
 
+.secondary-btn.icon-only-btn {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.secondary-btn.icon-only-btn:hover:not(:disabled) {
+  color: var(--fg);
+}
+
+#copy .copy-icon-done {
+  display: none;
+}
+
+#copy[data-copied="true"] .copy-icon-default {
+  display: none;
+}
+
+#copy[data-copied="true"] .copy-icon-done {
+  display: block;
+}
+
+#copy[data-copied="true"] {
+  opacity: 1;
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--control));
+}
+
 .secondary-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -572,6 +806,26 @@ input[hidden],
   display: none;
 }
 
+@keyframes p2c-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (max-width: 390px) {
+  #attach,
+  #copy {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  #attach span,
+  #copy span {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .icon-btn {
     transition:
@@ -587,7 +841,8 @@ input[hidden],
     transition:
       border-color 120ms ease,
       background-color 120ms ease,
-      box-shadow 120ms ease;
+      box-shadow 120ms ease,
+      color 120ms ease;
   }
 
   .submit-toggle input[type="checkbox"]::before {
@@ -599,11 +854,35 @@ input[hidden],
       background-color 120ms ease,
       transform 80ms ease;
   }
+
+  select::picker-icon {
+    transition: transform 150ms ease;
+  }
+
+  #refresh-targets.is-spinning svg {
+    animation: p2c-spin 700ms linear infinite;
+  }
 }
 
 @media (forced-colors: active) {
   .submit-toggle input[type="checkbox"]::before {
     background-color: CanvasText;
+  }
+
+  select::picker-icon {
+    border-color: CanvasText;
+  }
+
+  select::picker(select) option:checked {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  select::picker(select) option:checked .opt-title,
+  select::picker(select) option:checked .opt-detail,
+  select::picker(select) option:checked .opt-icon,
+  select::picker(select) option::checkmark {
+    color: HighlightText;
   }
 }
 

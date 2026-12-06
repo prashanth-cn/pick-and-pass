@@ -1,6 +1,62 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect x="4" y="4" width="120" height="120" rx="28" fill="#F4EDE4"/>
-  <circle cx="56" cy="56" r="28" fill="none" stroke="#D97757" stroke-width="10"/>
-  <path d="M56 12v18M56 82v18M12 56h18M82 56h18" stroke="#D97757" stroke-width="10" stroke-linecap="round"/>
-  <path d="M74 74v42l11-11 9 19 9-4-9-19h16z" fill="#2B2B2B" stroke="#F4EDE4" stroke-width="5" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#292524"/>
+      <stop offset="55%" stop-color="#1E1B1A"/>
+      <stop offset="100%" stop-color="#161413"/>
+    </linearGradient>
+    <radialGradient id="ambient" cx="46%" cy="44%" r="50%">
+      <stop offset="0%" stop-color="#F29A78" stop-opacity="0.18"/>
+      <stop offset="60%" stop-color="#D97757" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#D97757" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="4" y1="4" x2="124" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF4EB" stop-opacity="0.18"/>
+      <stop offset="50%" stop-color="#FFF4EB" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#FFF4EB" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="terracotta" x1="22" y1="20" x2="96" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F29A78"/>
+      <stop offset="55%" stop-color="#E48462"/>
+      <stop offset="100%" stop-color="#D97757"/>
+    </linearGradient>
+    <linearGradient id="zone-fill" x1="32" y1="30" x2="84" y2="82" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F29A78" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#D97757" stop-opacity="0.09"/>
+    </linearGradient>
+    <linearGradient id="ivory" x1="70" y1="66" x2="100" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#FFF3E9"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="98" y1="18" x2="112" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7B396"/>
+      <stop offset="100%" stop-color="#D97757"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Warm obsidian squircle container -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#ambient)"/>
+  <rect x="5" y="5" width="118" height="118" rx="27" fill="none" stroke="url(#rim)" stroke-width="2"/>
+
+  <!-- Precision corner selection brackets (clean channel around inner target zone) -->
+  <g fill="none" stroke="url(#terracotta)" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M24 41V33A11 11 0 0 1 35 22H43"/>
+    <path d="M73 22H81A11 11 0 0 1 92 33V41"/>
+    <path d="M43 90H35A11 11 0 0 1 24 79V71"/>
+  </g>
+
+  <!-- Soft glowing selected element zone -->
+  <rect x="33" y="31" width="50" height="50" rx="10" fill="url(#zone-fill)" stroke="#F29A78" stroke-opacity="0.34" stroke-width="1.75"/>
+
+  <!-- Precision center reticle dot -->
+  <circle cx="58" cy="56" r="10.5" fill="#F29A78" fill-opacity="0.16"/>
+  <circle cx="58" cy="56" r="4.6" fill="url(#terracotta)"/>
+
+  <!-- Subtle top-right pass spark accent -->
+  <path d="M104.5 17.5C105.2 22.3 106.7 23.8 111.5 24.5C106.7 25.2 105.2 26.7 104.5 31.5C103.8 26.7 102.3 25.2 97.5 24.5C102.3 23.8 103.8 22.3 104.5 17.5Z" fill="url(#spark)"/>
+
+  <!-- Razor-sharp geometric cursor arrow strictly inside safe bounds (x: 14..114, y: 14..114) -->
+  <path d="M71 65.5L71 101L80.2 92.7L86.4 106.1L93 103L86.8 89.7L100.5 89.7Z" fill="url(#bg)" stroke="url(#bg)" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M71 65.5L71 101L80.2 92.7L86.4 106.1L93 103L86.8 89.7L100.5 89.7Z" fill="url(#ivory)" stroke="url(#ivory)" stroke-width="1.4" stroke-linejoin="round"/>
 </svg>

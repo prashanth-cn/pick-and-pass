@@ -131,3 +131,48 @@ test('Name chart objects: on by default, saved when changed, and read back on re
   await box.check();
   assert.equal(await saved(), true);
 });
+
+test('custom selects render button/selectedcontent and inline SVG option icons', async () => {
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('#bridge').textContent.startsWith('Bridge OK'));
+  for (const id of ['#agent', '#terminal']) {
+    const info = await page.locator(id).evaluate((sel) => ({
+      hasSelectedContent: !!sel.querySelector(':scope > button > selectedcontent'),
+      options: [...sel.querySelectorAll('option')].map((o) => ({
+        value: o.value,
+        text: o.textContent,
+        hasSvg: !!o.querySelector('svg'),
+      })),
+    }));
+    assert.equal(info.hasSelectedContent, true, `${id} has <button><selectedcontent>`);
+    assert.ok(info.options.length >= 2, `${id} lists Automatic plus detected entries`);
+    assert.deepEqual(info.options[0], { value: '', text: 'Automatic', hasSvg: true });
+    for (const opt of info.options) {
+      assert.equal(opt.hasSvg, true, `${id} option "${opt.text}" has an inline SVG icon`);
+    }
+  }
+});
+
+test('recheck bridge button re-pings the native host and updates status indicator', async () => {
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('#bridge').textContent.startsWith('Bridge OK'));
+  assert.equal(await page.locator('#bridge-dot').getAttribute('data-state'), 'ok');
+  await page.evaluate(() => {
+    const orig = chrome.runtime.sendMessage.bind(chrome.runtime);
+    window.pingCount = 0;
+    chrome.runtime.sendMessage = (msg, ...rest) => {
+      if (msg?.type === 'ping') window.pingCount++;
+      return orig(msg, ...rest);
+    };
+  });
+  await page.locator('#recheck-bridge').click();
+  await page.waitForFunction(
+    () =>
+      window.pingCount >= 1 &&
+      !document.querySelector('#recheck-bridge').disabled &&
+      document.querySelector('#bridge').textContent.startsWith('Bridge OK'),
+  );
+  assert.equal(await page.evaluate(() => window.pingCount), 1);
+  assert.equal(await statusText(), 'Bridge OK (v0.1.0), rex found, claude found');
+  assert.equal(await page.locator('#bridge-dot').getAttribute('data-state'), 'ok');
+});
