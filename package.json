@@ -1,6 +1,6 @@
 {
   "name": "pick-and-pass",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local native messaging bridge and Claude Code mod installer for the Pick and Pass browser extension.",
   "license": "MIT",
   "homepage": "https://github.com/prashanth-cn/pick-and-pass#readme",

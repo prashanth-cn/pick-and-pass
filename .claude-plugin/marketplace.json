@@ -7,7 +7,7 @@
       "name": "pick-and-pass",
       "source": "./mod",
       "description": "Lets the pick-and-pass Chrome extension send picked page elements into this Claude Code session.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": { "name": "prashanth-cn" },
       "homepage": "https://github.com/prashanth-cn/pick-and-pass",
       "repository": "https://github.com/prashanth-cn/pick-and-pass",
