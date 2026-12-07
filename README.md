@@ -238,7 +238,7 @@ pick-and-pass/
 ├── mod/              # Claude Code plugin/mod (hooks/register.mjs, .claude-plugin/)
 ├── tests/            # unit/, dom/ (Playwright), e2e/ (Chromium + extension), fixtures/, smoke/
 ├── scripts/          # Setup, icon rendering, version bump, zip packaging, review & land helpers
-└── docs/             # Architecture flow, privacy policy, store listing, screenshots & publishing guide
+└── docs/             # Architecture flow, privacy policy & screenshots
 ```
 
 ### Command reference
