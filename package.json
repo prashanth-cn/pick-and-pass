@@ -3,6 +3,23 @@
   "version": "0.1.0",
   "description": "Local native messaging bridge and Claude Code mod installer for the Pick and Pass browser extension.",
   "license": "MIT",
+  "homepage": "https://github.com/prashanth-cn/pick-and-pass#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/prashanth-cn/pick-and-pass.git"
+  },
+  "bugs": {
+    "url": "https://github.com/prashanth-cn/pick-and-pass/issues"
+  },
+  "keywords": [
+    "chrome-extension",
+    "claude-code",
+    "codex",
+    "antigravity",
+    "native-messaging",
+    "ui-picker",
+    "screenshot"
+  ],
   "bin": {
     "pick-and-pass": "./bridge/cli.mjs"
   },

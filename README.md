@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="extension/icons/icon-128.png" alt="Pick and Pass icon" width="88" height="88" />
+  <img src="https://raw.githubusercontent.com/prashanth-cn/pick-and-pass/main/extension/icons/icon-128.png" alt="Pick and Pass icon" width="88" height="88" />
   <h1>Pick and Pass</h1>
   <p>
     <strong>Point at any UI element on a web page, write a prompt, and pass its cropped screenshot, DOM/CSS context, and frontend component stack straight to your local coding agent.</strong>
@@ -30,11 +30,11 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/assets/01-picker-overlay.png" alt="Element picker overlay with viewport shimmer cue" />
+      <img src="https://raw.githubusercontent.com/prashanth-cn/pick-and-pass/main/docs/assets/01-picker-overlay.png" alt="Element picker overlay with viewport shimmer cue" />
       <br /><sub><strong>1. Pick any element or region</strong> with live shimmer &amp; outline</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/assets/02-prompt-modal.png" alt="Isolated prompt modal with React component badge and live Claude Code session target" />
+      <img src="https://raw.githubusercontent.com/prashanth-cn/pick-and-pass/main/docs/assets/02-prompt-modal.png" alt="Isolated prompt modal with React component badge and live Claude Code session target" />
       <br /><sub><strong>2. Route your prompt</strong> with React/Vue/Svelte component context</sub>
     </td>
   </tr>
@@ -46,11 +46,11 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/assets/03-options-page.png" alt="Extension options page showing Bridge OK and detected agents and terminals" />
+      <img src="https://raw.githubusercontent.com/prashanth-cn/pick-and-pass/main/docs/assets/03-options-page.png" alt="Extension options page showing Bridge OK and detected agents and terminals" />
       <br /><sub><strong>Options:</strong> bridge health, agents, terminals &amp; retention</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/assets/04-history-page.png" alt="Local send history with screenshots and resend controls" />
+      <img src="https://raw.githubusercontent.com/prashanth-cn/pick-and-pass/main/docs/assets/04-history-page.png" alt="Local send history with screenshots and resend controls" />
       <br /><sub><strong>History:</strong> local searchable log with one-click Resend</sub>
     </td>
   </tr>
