@@ -68,7 +68,7 @@ test('onb-e2e-a: without the bridge, picking shows setup banner and copies fence
 
   const frame = await waitFor(() => promptFrame(page), { what: 'prompt iframe' });
   await frame.waitForFunction(() => !document.getElementById('setup-banner').hidden);
-  assert.equal(await frame.locator('#setup-cmd').textContent(), 'npx pick-and-pass install');
+  assert.equal(await frame.locator('#setup-cmd').textContent(), 'npx pick-and-pass install --configure-claude');
   assert.equal(await frame.locator('#attach').isDisabled(), true);
   assert.equal(await frame.locator('#component-badge').textContent(), 'React · HeroCard · HeroCard.tsx:15');
 
@@ -87,7 +87,7 @@ test('onb-e2e-a: without the bridge, picking shows setup banner and copies fence
 
   await frame.locator('#copy-setup-cmd').click();
   await frame.waitForFunction(() => document.getElementById('copy-setup-cmd').textContent === 'Copied');
-  assert.equal((await frame.evaluate(() => window.__copied))[0], 'npx pick-and-pass install');
+  assert.equal((await frame.evaluate(() => window.__copied))[0], 'npx pick-and-pass install --configure-claude');
 
   await frame.locator('#prompt').fill('make this card stand out');
   await frame.locator('#prompt').press('Enter');
@@ -104,7 +104,7 @@ test('onb-e2e-b: options page shows one-command install helper when bridge is mi
   const opt = await h.context.newPage();
   await opt.goto(`chrome-extension://${h.extensionId}/options.html`);
   await opt.waitForFunction(() => !document.getElementById('bridge-setup').hidden);
-  assert.equal(await opt.locator('#bridge-setup-cmd').textContent(), 'npx pick-and-pass install');
+  assert.equal(await opt.locator('#bridge-setup-cmd').textContent(), 'npx pick-and-pass install --configure-claude');
   await opt.evaluate(() => {
     window.__copied = [];
     Object.defineProperty(navigator, 'clipboard', {
@@ -118,6 +118,6 @@ test('onb-e2e-b: options page shows one-command install helper when bridge is mi
   });
   await opt.locator('#copy-bridge-cmd').click();
   await opt.waitForFunction(() => document.getElementById('copy-bridge-cmd').textContent === 'Copied');
-  assert.equal((await opt.evaluate(() => window.__copied))[0], 'npx pick-and-pass install');
+  assert.equal((await opt.evaluate(() => window.__copied))[0], 'npx pick-and-pass install --configure-claude');
   await opt.close();
 });

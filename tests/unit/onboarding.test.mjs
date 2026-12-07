@@ -21,7 +21,8 @@ test('onb-a: parseCli handles install, uninstall, help, version, and unknown com
   assert.deepEqual(parseCli(['uninstall']), { cmd: 'uninstall', args: [] });
   assert.throws(() => parseCli(['bogus']), /Unknown command "bogus"/);
   const help = helpText('0.1.0');
-  assert.ok(help.includes(INSTALL_CMD));
+  assert.ok(help.includes('npx pick-and-pass install'));
+  assert.ok(INSTALL_CMD.includes('--configure-claude'));
   assert.ok(help.includes('--configure-claude'));
   assert.ok(help.includes('--extension-id'));
   assert.match(packageVersion(), /^\d+\.\d+\.\d+$/);

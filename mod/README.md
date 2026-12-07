@@ -22,18 +22,13 @@ The mod opens no network sockets, makes no external HTTP requests, and never run
 /plugin install pick-and-pass --marketplace prashanth-cn/pick-and-pass
 ```
 
-2. Install the [Pick and Pass](https://github.com/prashanth-cn/pick-and-pass) Chrome extension and run the local bridge installer:
+2. Install the [Pick and Pass](https://github.com/prashanth-cn/pick-and-pass) Chrome extension and run the one-command local bridge installer (Node.js 22+):
 
 ```bash
-git clone https://github.com/prashanth-cn/pick-and-pass.git
-cd pick-and-pass
-node bridge/install.mjs
+npx pick-and-pass install --configure-claude
 ```
 
-3. Add the read permission rule printed by the installer to `~/.claude/settings.json` so Claude Code can read staged pick screenshots and context files:
-   - macOS: `Read(~/Library/Caches/pick-and-pass/**)`
-   - Linux: `Read(~/.cache/pick-and-pass/**)`
-   - Windows: `Read(~/AppData/Local/pick-and-pass-cache/**)`
+This installs the local bridge, registers Chrome's native messaging host, and automatically adds the cache `Read(...)` permission rule to `~/.claude/settings.json` so Claude Code can read staged pick screenshots and context files. (If you prefer to add the rule manually instead of passing `--configure-claude`, add `Read(~/Library/Caches/pick-and-pass/**)` on macOS, `Read(~/.cache/pick-and-pass/**)` on Linux, or `Read(~/AppData/Local/pick-and-pass-cache/**)` on Windows.)
 
 ## Example use cases
 
@@ -49,10 +44,11 @@ node bridge/install.mjs
    - Press `Alt+Shift+C`, select the checkout form modal, attach a reference PNG mockup via drag-and-drop in the Pick and Pass prompt box, and send:
    - *"Update this modal's spacing, button contrast, and focus states to match the attached reference mockup while keeping all form inputs keyboard-accessible."*
 
-## Troubleshooting
+## Troubleshooting & debugging
 
-- **Session does not appear in the extension target list:** Confirm Claude Code is running interactively (non-interactive runs do not register a heartbeat) and that `node bridge/install.mjs` succeeded.
-- **Claude cannot read the staged screenshot or context:** Make sure the `Read(...)` cache path rule for your OS is present in `~/.claude/settings.json`.
+- **Session does not appear in the extension target list:** Confirm Claude Code is running interactively (non-interactive runs do not register a heartbeat), run `/reload-plugins` in an already-open session, and check that `npx pick-and-pass install --configure-claude` succeeded and the extension **Options** page reports `Bridge OK`.
+- **Inspect bridge & mod state:** Check `<cache>/bridge.log` for sanitized operation logs (`op`, `ok`, `error`), `<cache>/mod/sessions/` for active session heartbeat files, and `<cache>/picks/<latest>/context.json` for staged pick metadata.
+- **Claude cannot read the staged screenshot or context:** Re-run `npx pick-and-pass install --configure-claude` or confirm the `Read(...)` cache path rule for your OS is present in `~/.claude/settings.json`.
 - **Fill-only send refused because a dialog is open:** Close the active modal/dialog in Claude Code (or enable auto-submit in the extension) and send again.
 - **Need help or found a bug:** Open an issue at https://github.com/prashanth-cn/pick-and-pass/issues.
 

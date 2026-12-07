@@ -49,56 +49,63 @@ Supported browsers: Google Chrome, Chromium, Microsoft Edge, Brave, Vivaldi, Arc
 
 > Use `--browser chrome,edge` with `node bridge/install.mjs` to register specific browsers. Arc (macOS only) is untested; Vivaldi works on macOS and Linux; Windows supports Chrome, Chromium, Edge and Brave.
 
-### macOS
+### Simple 2-step install
+
+1. **Install the Chrome extension** from the Chrome Web Store (or load `extension/` unpacked at `chrome://extensions` with **Developer mode** on).
+   - **Works immediately with zero CLI setup:** press `Alt+Shift+C`, click any element, and press `Enter` to copy structured context (including React/Vue/Svelte component stacks and source `file:line`) straight to your clipboard.
+2. **Install the local bridge** (unlocks direct sends to live Claude Code / Rex / Herdr sessions, new terminal sessions, file attachments, and screenshots):
 
 ```bash
-# Quickest (once published to npm): install the bridge, Claude Code mod, and ~/.claude/settings.json Read rule
 npx pick-and-pass install --configure-claude
+```
 
-# Or from a git checkout:
+That single command copies the zero-dependency bridge to your OS app folder, registers Chrome's native messaging host, discovers your installed agents and terminals, installs the Claude Code mod, and adds the cache `Read(...)` rule to `~/.claude/settings.json`.
+
+> In an already-open Claude Code session, run `/reload-plugins` (or start a new session) so the mod registers. Customize the pick shortcut anytime at `chrome://extensions/shortcuts`.
+
+### Installing from a git checkout
+
+**macOS:**
+```bash
 brew install node just
 git clone https://github.com/prashanth-cn/pick-and-pass.git
 cd pick-and-pass
 just setup
-just install
+just install          # or: node bridge/install.mjs --configure-claude
 ```
-
-*(Without `just`, skip `just setup` and run `node bridge/install.mjs --configure-claude` directly — the bridge has zero npm runtime dependencies. Even before installing the bridge, **Copy to clipboard (browser)** works right away from the extension.)*
-
-Then finish in your browser & Claude settings:
 1. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the `extension` folder.
-2. Add `Read(~/Library/Caches/pick-and-pass/**)` to `~/.claude/settings.json` so Claude Code can read staged picks.
+2. If you didn't pass `--configure-claude`, add `Read(~/Library/Caches/pick-and-pass/**)` to `~/.claude/settings.json`.
+3. Re-run `just install` (or `npx pick-and-pass install`) after updating bridge code or installing a new agent/terminal.
 
-> This installs the bridge to `~/Library/Application Support/pick-and-pass`, registers the native messaging host, and installs the Claude Code mod. Check or customize shortcuts at `chrome://extensions/shortcuts`, and re-run `just install` after updating bridge code or installing a new agent/terminal.
->
-> Mod-only install from GitHub: `claude plugin marketplace add prashanth-cn/pick-and-pass` then `claude plugin install pick-and-pass@pick-and-pass`.
+> Mod-only install from GitHub: `/plugin install pick-and-pass --marketplace prashanth-cn/pick-and-pass` (or `claude plugin marketplace add prashanth-cn/pick-and-pass` then `claude plugin install pick-and-pass@pick-and-pass`).
 
 <details>
 <summary>Linux (beta) and Windows (experimental)</summary>
 
 **Linux (beta)** — tested on Ubuntu (Wayland); supports the Claude Code mod, Herdr live panes, new terminal sessions, and Copy to clipboard.
 ```bash
-# Install Node.js 22+ (example for Debian/Ubuntu; or use your distro package manager / nvm)
-# Optional: install zenity or kdialog (folder picker) and wl-copy, xclip or xsel (clipboard)
+# Prerequisites: Node.js 22+
+# Optional: zenity or kdialog (folder picker) and wl-copy, xclip or xsel (clipboard)
+npx pick-and-pass install --configure-claude
+# Or from a git checkout:
 git clone https://github.com/prashanth-cn/pick-and-pass.git
 cd pick-and-pass
-node bridge/install.mjs
+node bridge/install.mjs --configure-claude
 ```
-1. The installer copies the bridge to `~/.local/share/pick-and-pass`, registers under `~/.config/<browser>/NativeMessagingHosts`, and honors absolute `XDG_*` paths.
-2. Load `extension` unpacked at `chrome://extensions`.
-3. Add `Read(~/.cache/pick-and-pass/**)` (or the printed `XDG_CACHE_HOME` path) to `~/.claude/settings.json`.
+1. Copies the bridge to `~/.local/share/pick-and-pass`, registers under `~/.config/<browser>/NativeMessagingHosts`, and honors absolute `XDG_*` paths.
+2. Without `--configure-claude`, add `Read(~/.cache/pick-and-pass/**)` (or the printed `XDG_CACHE_HOME` path) to `~/.claude/settings.json`.
 
 **Windows (experimental)** — untested on a real machine; supports the Claude Code mod, new sessions in Windows Terminal, WezTerm, Alacritty or Rio, and Copy to clipboard (requires native `claude.exe`, not `.cmd`).
 ```powershell
-# Install Node.js 22+ (PowerShell)
 winget install OpenJS.NodeJS.LTS
+npx pick-and-pass install --configure-claude
+# Or from a git checkout:
 git clone https://github.com/prashanth-cn/pick-and-pass.git
 cd pick-and-pass
-node bridge/install.mjs
+node bridge/install.mjs --configure-claude
 ```
-1. The installer copies the bridge to `%LOCALAPPDATA%\pick-and-pass` and registers under `HKCU`.
-2. Load `extension` unpacked at `chrome://extensions`.
-3. Add the printed rule (e.g. `Read(~/AppData/Local/pick-and-pass-cache/**)`) to `~/.claude/settings.json`.
+1. Copies the bridge to `%LOCALAPPDATA%\pick-and-pass` and registers under `HKCU`.
+2. Without `--configure-claude`, add the printed rule (e.g. `Read(~/AppData/Local/pick-and-pass-cache/**)`) to `~/.claude/settings.json`.
 
 </details>
 
@@ -149,20 +156,32 @@ The effort list is: `low`, `medium`, `high`, `xhigh`, `max`.
 
 Full details: [docs/privacy.md](docs/privacy.md) · [SECURITY.md](SECURITY.md)
 
-## Troubleshooting & uninstall
+## Troubleshooting, debugging & uninstall
+
+### Quick health check
+1. Open the extension **Options** page (right-click the toolbar icon → **Options**) and verify the **Native Bridge** card shows **`Bridge OK`** plus your expected agents and terminals (click **Recheck** after installing or updating).
+2. Inspect the structured bridge log (`t`, `op`, `ms`, `ok`, `kind`, `origin`, `error` — never contains prompts or page text):
+   - **macOS:** `tail -n 30 ~/Library/Caches/pick-and-pass/bridge.log`
+   - **Linux:** `tail -n 30 "${XDG_CACHE_HOME:-$HOME/.cache}/pick-and-pass/bridge.log"`
+   - **Windows:** `Get-Content "$env:LOCALAPPDATA\pick-and-pass-cache\bridge.log" -Tail 30`
+3. Inspect the staged pick files (`shot.png`, `element.html`, `context.json`) under `<cache>/picks/<latest>/` to see the exact DOM/CSS/component/chart payload sent to your agent.
+4. For extension-side errors, open `chrome://extensions` → **Pick and Pass** → **Inspect views: service worker** (and check Console).
 
 <details>
 <summary>Common fixes</summary>
 
-- **Bridge not installed / missing agent or terminal:** Run `just install` (or `node bridge/install.mjs`) again and reload the extension. tmux and Zellij only appear while a session is running.
-- **Claude cannot read the pick:** Add the OS `Read(...)` rule printed by `just install` to `~/.claude/settings.json`.
-- **macOS protected folder / Automation prompt:** Node.js must not live in `~/Documents`, `~/Desktop`, or `~/Downloads` (use Homebrew). If a terminal times out, allow your browser under **System Settings → Privacy & Security → Automation**.
-- **`unknown caller` or forbidden native host (store build):** Add the store extension ID to `STORE_IDS` in `bridge/extension-id.mjs` and re-run `just install`.
+- **Bridge not installed / missing agent or terminal:** Run `npx pick-and-pass install --configure-claude` (or `just install` / `node bridge/install.mjs --configure-claude`), then click **Recheck** in Options or **Refresh** in the prompt modal. `tmux` and `Zellij` only appear while a session is active.
+- **Running Claude Code session not listed:** Make sure Claude Code is running interactively (non-interactive runs don't register a heartbeat), run `/reload-plugins` in an already-open session, and check `<cache>/mod/sessions/` for a fresh heartbeat JSON file.
+- **Claude cannot read the staged screenshot or context:** Re-run with `--configure-claude`, or manually add the OS `Read(...)` rule to `~/.claude/settings.json`.
+- **Component badge or `source: file:line` missing:** Production builds often strip dev debug metadata (`_debugSource` / `_debugStack` / `__svelte_meta`). On local dev servers (Vite, Next.js, CRA, Vue, Svelte), confirm **Read framework components** is enabled in Options.
+- **macOS protected folder / Automation prompt:** Node.js must not live in `~/Documents`, `~/Desktop`, or `~/Downloads` (use Homebrew). If a terminal launch times out, allow your browser under **System Settings → Privacy & Security → Automation**.
+- **Linux folder picker or clipboard fails:** Install `zenity` or `kdialog` for **Browse…**, and `wl-copy` (Wayland) or `xclip`/`xsel` (X11) for clipboard copy.
+- **`unknown caller` or forbidden native host (store build):** Ensure the Chrome Web Store extension ID is in `STORE_IDS.chrome` in `bridge/extension-id.mjs` (or pass `--extension-id <id>`) and re-run install.
 - **Windows `.cmd` shims:** Install native `claude.exe` (the bridge never invokes a shell).
 
 </details>
 
-To uninstall, run `just uninstall` (or `node bridge/uninstall.mjs`) and remove the extension at `chrome://extensions`. Optionally delete the local pick cache folder (`~/Library/Caches/pick-and-pass`, `~/.cache/pick-and-pass`, or `%LOCALAPPDATA%\pick-and-pass-cache`).
+To uninstall, run `npx pick-and-pass uninstall` (or `just uninstall` / `node bridge/uninstall.mjs`) and remove the extension at `chrome://extensions`. Optionally delete the local pick cache folder (`~/Library/Caches/pick-and-pass`, `~/.cache/pick-and-pass`, or `%LOCALAPPDATA%\pick-and-pass-cache`).
 
 ## Development
 

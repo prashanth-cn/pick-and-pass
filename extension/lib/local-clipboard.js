@@ -1,7 +1,7 @@
 (() => {
   // Pure: formats a picked element for browser-native clipboard copy when the local bridge is not installed yet.
   // Mirrors bridge/message.mjs fencing (Law L4): page data stays strictly inside <picked-element trust="...">.
-  const INSTALL_CMD = 'npx pick-and-pass install';
+  const INSTALL_CMD = 'npx pick-and-pass install --configure-claude';
   const FW_LABEL = { react: 'React', vue: 'Vue', svelte: 'Svelte', angular: 'Angular', astro: 'Astro' };
 
   // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point
