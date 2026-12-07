@@ -2,7 +2,7 @@
 
 All notable changes to this project are written here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-07
 
 ### Added
 - **Chrome MV3 extension (`Pick and Pass`):** on-demand closed Shadow DOM picker (`Alt+Shift+C`) with viewport shimmer cue, element/region selection, arrow-key parent/child & SVG navigation, cross-frame picking, smart canvas/video object outlining, region handle adjustment, opt-in React 18/19, Vue, Svelte, Angular & Astro component stack + source `file:line` inspection (with safe redacted prop summaries in `context.json` and prompt preview badge), and opt-in Chart.js / Konva / lottie-web / D3 scene adapters.

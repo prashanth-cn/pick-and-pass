@@ -563,20 +563,17 @@ async function onPicked(msg, sender) {
     return { type: 'error', error: 'The pick has no valid prompt secret' };
   const tabId = sender.tab.id;
   stagingNonces.set(tabId, msg.nonce); // before the capture: a page-framed prompt of this tab must find the secret already
-  const imagePromise = msg.imageUrl ? imageWaits.expect(tabId, msg.token, msg.imageUrl) : undefined;
   let shotUrl;
   const probe = probes.get(tabId);
   probes.delete(tabId);
   try {
     shotUrl = msg.probeToken && probe?.token === msg.probeToken ? probe.shotUrl : await captureTab(sender.tab.windowId);
   } catch (err) {
-    if (stagingNonces.get(tabId) === msg.nonce) {
-      imageWaits.drop(tabId);
-      stagingNonces.delete(tabId);
-    }
+    if (stagingNonces.get(tabId) === msg.nonce) stagingNonces.delete(tabId);
     return { type: 'error', error: err.message };
   }
   if (stagingNonces.get(tabId) !== msg.nonce) return { type: 'error', error: 'This pick was replaced by a newer one' };
+  const imagePromise = msg.imageUrl ? imageWaits.expect(tabId, msg.token, msg.imageUrl) : undefined;
   const staged = stagePick(tabId, msg, shotUrl, imagePromise, sender.frameId === 0 ? msg.sceneAt : undefined);
   staged.catch(() => {});
   staging.set(tabId, staged);
@@ -610,6 +607,7 @@ async function currentPick(tabId) {
 async function forget(tabId, opts = {}) {
   const { notify = true } = opts;
   if ('only' in opts && staging.get(tabId) !== opts.only) return;
+  if ('onlyNonce' in opts && stagingNonces.get(tabId) !== opts.onlyNonce) return;
   imageWaits.drop(tabId);
   probes.delete(tabId);
   staging.delete(tabId);
@@ -630,23 +628,25 @@ async function onCancel(tabId, notify, { pickId: named, token } = {}) {
     return;
   }
   const seen = staging.get(tabId);
+  const seenNonce = stagingNonces.get(tabId);
   // A pick still in staging that this cancel names (stagingTokens is a cache of the record's token): a cancel must not
   // wait for its slow image. A named pickId only exists once staging is over, so there is no image wait to drop.
   if (named === null || (token !== undefined && stagingTokens.get(tabId) === token)) imageWaits.drop(tabId);
   try {
     const current = await currentPick(tabId);
     if (named === undefined ? current.token !== token : named !== null && named !== current.pickId) return;
-    imageWaits.drop(tabId);
+    if (stagingNonces.get(tabId) === seenNonce) imageWaits.drop(tabId);
     const { pickId } = current;
     if (pickId && !current.sent) await dropStaged(pickId);
   } catch {}
-  await forget(tabId, { notify, only: seen });
+  await forget(tabId, { notify, only: seen, onlyNonce: seenNonce });
 }
 
 // The tab closed or its page went away: the prompt went with it. The pick goes like a cancel, unless it was sent (D1, D2).
 // `token`: the pick the caller decided on; a newer pick that landed meanwhile is left alone.
 async function dropTab(tabId, token) {
   const seen = staging.get(tabId);
+  const seenNonce = stagingNonces.get(tabId);
   let rec;
   try {
     rec = await currentPick(tabId);
@@ -654,7 +654,7 @@ async function dropTab(tabId, token) {
   const now = rec?.token ?? stagingTokens.get(tabId);
   if (token !== undefined && now !== undefined && now !== token) return;
   if (rec?.pickId && !rec.sent) await dropStaged(rec.pickId);
-  await forget(tabId, { notify: false, only: seen });
+  await forget(tabId, { notify: false, only: seen, onlyNonce: seenNonce });
 }
 
 // Drops the tab's pick when the picker in its top frame no longer holds it (a reload or navigation removed it).
@@ -793,12 +793,13 @@ const handlers = {
   close: promptOnly(async (msg) => {
     const tabId = msg.tabId;
     const seen = staging.get(tabId);
+    const seenNonce = stagingNonces.get(tabId);
     // A close names its pick; one for an older pick leaves the current one open.
     if (msg.pickId !== undefined) {
       const current = await currentPick(tabId).catch(() => undefined);
       if (current && current.pickId !== msg.pickId) return { ok: true };
     }
-    await forget(tabId, { only: seen });
+    await forget(tabId, { only: seen, onlyNonce: seenNonce });
     return { ok: true };
   }, true),
   cancel: async (msg, sender) => {

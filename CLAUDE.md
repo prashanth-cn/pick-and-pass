@@ -1,6 +1,6 @@
 # pick-and-pass
 
-Chrome MV3 extension: pick an element on a page, type a prompt, and pass the prompt plus a screenshot and context to Claude Code, Codex, Antigravity (`agy`), Claude desktop, or the OS clipboard. Plans: `tasks/plans/v1.md`–`v5-component-context.md`.
+Chrome MV3 extension: pick an element on a page, type a prompt, and pass the prompt plus a screenshot and context to Claude Code, Codex, Antigravity (`agy`), Claude desktop, or the OS clipboard.
 
 ## Layout
 
@@ -10,7 +10,7 @@ Chrome MV3 extension: pick an element on a page, type a prompt, and pass the pro
 - `bridge/`: Node `.mjs`, zero runtime dependencies. `host.mjs` is the native messaging host (one request per process); `protocol, validate, store, message, run, config, log, extension-id, claude-bin, session, launch-file, terminal-list, agent-list, folder-picker`; `targets/{clipboard,desktop,rex,mod,terminals,index}.mjs`; `install.mjs`, `uninstall.mjs`. `launch.mjs` is a second entry point: a terminal window the bridge opened runs it to start the chosen coding agent (`claude`, `codex`, or `agy`); install copies it and its imports. `install.mjs` copies `host.mjs` and its imports to `~/Library/Application Support/pick-and-pass/bridge/` (macOS keeps Chrome out of ~/Documents) and points Chrome's host manifest there; `uninstall.mjs` removes it.
 - `tests/unit` (logic), `tests/dom` (Playwright pages), `tests/e2e` (Chromium with the extension and a fake `rex`), `tests/fixtures`, `tests/smoke` (owner only).
 - `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `LICENSE`: the public docs; `tests/unit/docs.test.mjs` checks them against the sources.
-- `scripts/` and `.config/review-steps`: the build and review flow. `tasks/`: plan, todo, lessons, retro, builder checklist.
+- `scripts/` and `.config/review-steps`: the build and review flow.
 
 ## Commands
 
@@ -30,5 +30,5 @@ Chrome MV3 extension: pick an element on a page, type a prompt, and pass the pro
 
 - Builders run `just fmt`, `just lint`, the unit files they touched, and `just test-dom` + `just e2e` when they touch `extension/` or `tests/e2e`.
 - Builders never run `just install`, `just uninstall`, `just smoke-rex`, `just smoke-mod`, `just smoke-desktop`, `just smoke-launch`, or a real `rex`, `claude` (`claude plugin validate`/`test` included), `codex`, `agy`, `osascript`, `open`, `zenity`, `kdialog`, `wl-copy`, `xclip`, `xsel`, `powershell.exe` or terminal (`tmux`, `zellij`, `kitty`, `wezterm`, `ghostty`, `alacritty`, `rio`, `gnome-terminal`, `konsole`, `x-terminal-emulator`, `wt`); the review's `mod` step runs `claude plugin validate --strict mod`.
-- The review runs `just check`. Follow `tasks/builder-checklist.md`. Builders do not edit `tasks/todo.md`, `retro.md`, `lessons.md` or the checklist.
+- The review runs `just check`.
 - Sign every commit (`git commit -S`); no Co-Authored-By or other attribution.

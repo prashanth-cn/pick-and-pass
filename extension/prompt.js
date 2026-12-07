@@ -850,7 +850,7 @@ async function copyToClipboard() {
     return;
   }
   await deliver({
-    target: { kind: 'clipboard', label: '' },
+    target: { kind: 'clipboard', label: 'Copy to clipboard' },
     submit: false,
     updateRecent: false,
     pendingText: 'Copying…',
