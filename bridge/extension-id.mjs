@@ -8,7 +8,7 @@ export function extensionId(base64Key) {
 }
 
 // The ID the Chrome Web Store gives the published extension (the owner fills it in after the first upload).
-export const STORE_IDS = { chrome: '' };
+export const STORE_IDS = { chrome: 'enfeeikjjmfcfcolidmhdkngdaojljjb' };
 
 // Anchored: no trimming, no prefix or suffix match.
 export const ID_RE = /^[a-p]{32}$/;
