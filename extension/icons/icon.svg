@@ -1,62 +1,104 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#292524"/>
-      <stop offset="55%" stop-color="#1E1B1A"/>
-      <stop offset="100%" stop-color="#161413"/>
+    <!-- Deep obsidian body with crisp directional studio lighting -->
+    <linearGradient id="bg" x1="20" y1="4" x2="108" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2D2927"/>
+      <stop offset="48%" stop-color="#1B1817"/>
+      <stop offset="100%" stop-color="#110F0E"/>
     </linearGradient>
-    <radialGradient id="ambient" cx="46%" cy="44%" r="50%">
-      <stop offset="0%" stop-color="#F29A78" stop-opacity="0.18"/>
-      <stop offset="60%" stop-color="#D97757" stop-opacity="0.05"/>
-      <stop offset="100%" stop-color="#D97757" stop-opacity="0"/>
+
+    <!-- Focused warm coral ambient glow behind target -->
+    <radialGradient id="ambient" cx="45%" cy="43%" r="48%">
+      <stop offset="0%" stop-color="#FF9B73" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#E5744F" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#D96B47" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="rim" x1="4" y1="4" x2="124" y2="124" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFF4EB" stop-opacity="0.18"/>
-      <stop offset="50%" stop-color="#FFF4EB" stop-opacity="0.12"/>
-      <stop offset="100%" stop-color="#FFF4EB" stop-opacity="0.06"/>
+
+    <!-- Crisp top-lit glass rim -->
+    <linearGradient id="rim" x1="64" y1="4" x2="64" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF5EE" stop-opacity="0.34"/>
+      <stop offset="28%" stop-color="#FFE6D6" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.05"/>
     </linearGradient>
-    <linearGradient id="terracotta" x1="22" y1="20" x2="96" y2="92" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#F29A78"/>
-      <stop offset="55%" stop-color="#E48462"/>
-      <stop offset="100%" stop-color="#D97757"/>
+
+    <!-- High-clarity luminous terracotta-coral for selection brackets -->
+    <linearGradient id="coral" x1="22" y1="18" x2="96" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFB494"/>
+      <stop offset="48%" stop-color="#F2855E"/>
+      <stop offset="100%" stop-color="#DC6742"/>
     </linearGradient>
-    <linearGradient id="zone-fill" x1="32" y1="30" x2="84" y2="82" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#F29A78" stop-opacity="0.20"/>
-      <stop offset="100%" stop-color="#D97757" stop-opacity="0.09"/>
+
+    <!-- Crisp selected element glass tile -->
+    <linearGradient id="tile-fill" x1="34" y1="32" x2="82" y2="80" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4A3229" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#2B1E1A" stop-opacity="0.95"/>
     </linearGradient>
-    <linearGradient id="ivory" x1="70" y1="66" x2="100" y2="108" gradientUnits="userSpaceOnUse">
+    <linearGradient id="tile-stroke" x1="34" y1="32" x2="82" y2="80" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFBEA3" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#E27651" stop-opacity="0.32"/>
+    </linearGradient>
+
+    <!-- Luminous reticle dot -->
+    <radialGradient id="dot-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFB99B" stop-opacity="0.45"/>
+      <stop offset="65%" stop-color="#F2855E" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#F2855E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="dot-core" x1="52" y1="50" x2="64" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFD4C0"/>
+      <stop offset="50%" stop-color="#FA9670"/>
+      <stop offset="100%" stop-color="#E36E47"/>
+    </linearGradient>
+
+    <!-- Razor-sharp pure ivory cursor -->
+    <linearGradient id="cursor-fill" x1="70" y1="62" x2="102" y2="108" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="100%" stop-color="#FFF3E9"/>
+      <stop offset="72%" stop-color="#FFF9F5"/>
+      <stop offset="100%" stop-color="#F2E2D8"/>
     </linearGradient>
-    <linearGradient id="spark" x1="98" y1="18" x2="112" y2="32" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#F7B396"/>
-      <stop offset="100%" stop-color="#D97757"/>
+
+    <!-- High-clarity champagne-coral spark -->
+    <linearGradient id="spark" x1="97" y1="15" x2="112" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE6D6"/>
+      <stop offset="55%" stop-color="#FFAE8C"/>
+      <stop offset="100%" stop-color="#E2724B"/>
     </linearGradient>
+
+    <!-- Subtle elevation shadows for crisp foreground separation -->
+    <filter id="bracket-shadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.2" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <filter id="cursor-shadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="3.5" stdDeviation="3.2" flood-color="#000000" flood-opacity="0.65"/>
+    </filter>
   </defs>
 
-  <!-- Warm obsidian squircle container -->
+  <!-- Squircle container -->
   <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
   <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#ambient)"/>
-  <rect x="5" y="5" width="118" height="118" rx="27" fill="none" stroke="url(#rim)" stroke-width="2"/>
+  <rect x="4.75" y="4.75" width="118.5" height="118.5" rx="27.25" fill="none" stroke="url(#rim)" stroke-width="1.5"/>
 
-  <!-- Precision corner selection brackets (clean channel around inner target zone) -->
-  <g fill="none" stroke="url(#terracotta)" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M24 41V33A11 11 0 0 1 35 22H43"/>
-    <path d="M73 22H81A11 11 0 0 1 92 33V41"/>
-    <path d="M43 90H35A11 11 0 0 1 24 79V71"/>
+  <!-- Precision corner selection brackets -->
+  <g fill="none" stroke="url(#coral)" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#bracket-shadow)">
+    <path d="M23 42V32A10 10 0 0 1 33 22H43"/>
+    <path d="M73 22H83A10 10 0 0 1 93 32V42"/>
+    <path d="M43 92H33A10 10 0 0 1 23 82V72"/>
   </g>
 
-  <!-- Soft glowing selected element zone -->
-  <rect x="33" y="31" width="50" height="50" rx="10" fill="url(#zone-fill)" stroke="#F29A78" stroke-opacity="0.34" stroke-width="1.75"/>
+  <!-- Crisp selected UI element card -->
+  <rect x="34" y="33" width="48" height="48" rx="11" fill="url(#tile-fill)" stroke="url(#tile-stroke)" stroke-width="1.75"/>
 
-  <!-- Precision center reticle dot -->
-  <circle cx="58" cy="56" r="10.5" fill="#F29A78" fill-opacity="0.16"/>
-  <circle cx="58" cy="56" r="4.6" fill="url(#terracotta)"/>
+  <!-- Precision target reticle -->
+  <circle cx="58" cy="57" r="14" fill="url(#dot-glow)"/>
+  <circle cx="58" cy="57" r="10.5" fill="none" stroke="#FFB899" stroke-opacity="0.42" stroke-width="1.5"/>
+  <circle cx="58" cy="57" r="5" fill="url(#dot-core)"/>
 
-  <!-- Subtle top-right pass spark accent -->
-  <path d="M104.5 17.5C105.2 22.3 106.7 23.8 111.5 24.5C106.7 25.2 105.2 26.7 104.5 31.5C103.8 26.7 102.3 25.2 97.5 24.5C102.3 23.8 103.8 22.3 104.5 17.5Z" fill="url(#spark)"/>
+  <!-- Sharp top-right pass spark -->
+  <path d="M104 16C104.9 21.4 106.6 23.1 112 24C106.6 24.9 104.9 26.6 104 32C103.1 26.6 101.4 24.9 96 24C101.4 23.1 103.1 21.4 104 16Z" fill="url(#spark)"/>
 
-  <!-- Razor-sharp geometric cursor arrow strictly inside safe bounds (x: 14..114, y: 14..114) -->
-  <path d="M71 65.5L71 101L80.2 92.7L86.4 106.1L93 103L86.8 89.7L100.5 89.7Z" fill="url(#bg)" stroke="url(#bg)" stroke-width="8" stroke-linejoin="round"/>
-  <path d="M71 65.5L71 101L80.2 92.7L86.4 106.1L93 103L86.8 89.7L100.5 89.7Z" fill="url(#ivory)" stroke="url(#ivory)" stroke-width="1.4" stroke-linejoin="round"/>
+  <!-- Razor-sharp pointer cursor with clean dark cutout + drop shadow -->
+  <g filter="url(#cursor-shadow)">
+    <path d="M69 63.5L69 102.5L79.2 93.1L86.1 107.6L93.4 104.2L86.6 89.8L101.5 89.8Z" fill="#141110" stroke="#141110" stroke-width="5.5" stroke-linejoin="round"/>
+    <path d="M69 63.5L69 102.5L79.2 93.1L86.1 107.6L93.4 104.2L86.6 89.8L101.5 89.8Z" fill="url(#cursor-fill)"/>
+  </g>
 </svg>
