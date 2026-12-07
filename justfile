@@ -53,6 +53,10 @@ bump *args:
 package:
     node scripts/package.mjs
 
+# Run the local release workflow (bump, check, package, signed tag, GitHub Release, npm, CWS API)
+release *args:
+    node scripts/release.mjs "$@"
+
 # Remove the native messaging host, the bridge copy and the Claude Code mod (owner only)
 uninstall:
     node bridge/uninstall.mjs

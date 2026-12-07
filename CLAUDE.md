@@ -14,7 +14,7 @@ Chrome MV3 extension: pick an element on a page, type a prompt, and pass the pro
 
 ## Commands
 
-`just setup|fmt|lint|icons|test|test-dom|e2e|check|install|uninstall|bump|package|smoke-rex|smoke-mod|smoke-desktop|smoke-launch|review|land|worktree|clean`
+`just setup|fmt|lint|icons|test|test-dom|e2e|check|install|uninstall|bump|package|release|smoke-rex|smoke-mod|smoke-desktop|smoke-launch|review|land|worktree|clean`
 
 ## Laws
 

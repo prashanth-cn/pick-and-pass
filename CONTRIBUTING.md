@@ -26,6 +26,7 @@ You need Node.js 22.2 or newer. [just](https://github.com/casey/just) is optiona
 - `just icons`: Render extension/icons/*.png and mod/.claude-plugin/icon.png from the SVG sources
 - `just bump`: Set one version in the manifest, plugin, marketplace and package.json
 - `just package`: Build the store zip (no manifest key)
+- `just release`: Run the local release workflow (`node scripts/release.mjs`: bump, check, package, signed tag, GitHub Release, npm publish, Chrome Web Store API upload, local install; supports `--dry-run`, `--setup-cws`, `--skip-cws`, `--skip-npm`, `--skip-check`)
 - `just clean`: Remove test output (the land step calls this with --all after a lock file change)
 - `just review`: Review feat/<f> in the main folder: merge into release/<f>, run .config/review-steps (--reuse, --dry-run, --status)
 - `just land`: Land a reviewed release/<f> into main, tidy branches and worktrees, clean (--dry-run)

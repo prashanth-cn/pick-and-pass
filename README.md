@@ -257,6 +257,7 @@ pick-and-pass/
 | `just icons` | `npm run icons` | Renders `extension/icons/*.png` and `mod/.claude-plugin/icon.png` from SVGs |
 | `just package` | `npm run package` | Builds the Chrome Web Store zip (without manifest `key`) in `dist/` |
 | `just bump <x.y.z>` | `node scripts/bump.mjs <x.y.z>` | Syncs version across `manifest.json`, `plugin.json`, `marketplace.json`, `package.json` |
+| `just release [<x.y.z>]` | `npm run release -- [<x.y.z>]` | Runs the local release pipeline: bump, checks, package, signed tag, GitHub Release, npm publish & CWS upload (`--dry-run`, `--setup-cws`) |
 
 ## Contributing & License
 
